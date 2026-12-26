@@ -13,10 +13,11 @@ import { useApp } from '../store';
 import { BusinessDocument, DocType, ExpenseCategory } from '../types';
 import { formatMAD, todayDate } from '../components/Brand';
 import { SignaturePad } from '../components/SignaturePad';
+import { isRtlLanguage, translateTerm } from '../i18n';
 
 /* ---------------- 10. DOCUMENTS CHAIN ---------------- */
 export const DocumentsPage: React.FC = () => {
-  const { state, setState, currentUser, setPrintDoc, showToast, t } = useApp();
+  const { state, setState, currentUser, setPrintDoc, showToast, t, language } = useApp();
   const [filter, setFilter] = useState<'ALL' | DocType>('ALL');
   const [signingDocId, setSigningDocId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -57,7 +58,14 @@ export const DocumentsPage: React.FC = () => {
     };
     setState((prev) => ({ ...prev, documents: [created, ...prev.documents] }));
     setCreating(false);
-    showToast(`${created.number} (${newDocType}) créé`, 'success');
+    showToast(
+      t(
+        `${created.number} (${newDocType}) créé`,
+        `تم إنشاء ${created.number} (${translateTerm(newDocType, language)})`,
+        `${created.number} (${translateTerm(newDocType, language)}) created`
+      ),
+      'success'
+    );
   };
 
   const nextInChain = (type: DocType): DocType | null => {
@@ -81,7 +89,14 @@ export const DocumentsPage: React.FC = () => {
       createdBy: currentUser?.name || 'Owner',
     };
     setState((prev) => ({ ...prev, documents: [created, ...prev.documents] }));
-    showToast(`${doc.number} → ${created.number} (${next}) généré sans ressaisie`, 'success');
+    showToast(
+      t(
+        `${doc.number} → ${created.number} (${next}) généré sans ressaisie`,
+        `تم تحويل ${doc.number} ← ${created.number} (${translateTerm(next, language)}) تلقائيًا`,
+        `${doc.number} → ${created.number} (${translateTerm(next, language)}) generated automatically`
+      ),
+      'success'
+    );
   };
 
   const docs = state.documents.filter((d) => filter === 'ALL' || d.type === filter);
@@ -90,22 +105,26 @@ export const DocumentsPage: React.FC = () => {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#000000] dark:text-white">
-            {t('Documents & Facturation', 'الوثائق والفواتير')}
+          <h1 className="text-[28px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
+            {t('Documents & Facturation', 'الوثائق والفواتير', 'Documents & Invoicing')}
           </h1>
           <p className="text-xs sm:text-sm text-[#777777] dark:text-neutral-300">
-            Devis → Bon Commande → Facture → Bon Sortie → Bon Livraison (infos société auto)
+            {t(
+              'Devis → Bon Commande → Facture → Bon Sortie → Bon Livraison (infos société auto)',
+              'عرض سعر ← طلب شراء ← فاتورة ← إذن صرف ← إذن تسليم (بيانات الشركة تلقائيًا)',
+              'Quote → Purchase Order → Invoice → Dispatch Note → Delivery Note (auto company details)'
+            )}
           </p>
         </div>
         <button onClick={() => setCreating(!creating)} className="mx-btn-primary px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5">
-          <Plus className="w-4 h-4" /> Nouveau document
+          <Plus className="w-4 h-4" /> {t('Nouveau document', 'وثيقة جديدة', 'New Document')}
         </button>
       </div>
 
       {creating && (
         <form onSubmit={createDocument} className="mx-card p-4 grid grid-cols-1 sm:grid-cols-5 gap-2.5 text-xs items-center">
           <select value={newDocType} onChange={(e) => setNewDocType(e.target.value as DocType)} className="mx-input px-3 py-2">
-            {chain.map((dt) => <option key={dt}>{dt}</option>)}
+            {chain.map((dt) => <option key={dt} value={dt}>{translateTerm(dt, language)}</option>)}
           </select>
           <select value={newClientId} onChange={(e) => setNewClientId(e.target.value)} className="mx-input px-3 py-2">
             {state.clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
@@ -114,7 +133,7 @@ export const DocumentsPage: React.FC = () => {
             {state.products.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.size})</option>)}
           </select>
           <input type="number" min={1} value={newQty} onChange={(e) => setNewQty(Number(e.target.value))} className="mx-input px-3 py-2 tabular-nums" />
-          <button type="submit" className="mx-btn-primary px-4 py-2 font-semibold">Créer</button>
+          <button type="submit" className="mx-btn-primary px-4 py-2 font-semibold">{t('Créer', 'إنشاء', 'Create')}</button>
         </form>
       )}
 
@@ -124,17 +143,15 @@ export const DocumentsPage: React.FC = () => {
           <React.Fragment key={step}>
             <button
               onClick={() => setFilter(filter === step ? 'ALL' : step)}
-              className={`px-3.5 py-2 rounded-full font-semibold whitespace-nowrap ${
-                filter === step ? 'mx-btn-primary' : 'bg-[#F8F6F1] text-[#000000]'
-              }`}
+              className={`px-3.5 py-2 rounded-full font-semibold whitespace-nowrap ${ filter === step ? 'mx-btn-primary' : 'bg-[#F2F6FC] text-[#000000]' }`}
             >
-              {step}
+              {translateTerm(step, language)}
             </button>
-            {i < chain.length - 1 && <ArrowRight className="w-4 h-4 text-[#111111] shrink-0" />}
+            {i < chain.length - 1 && <ArrowRight className={`w-4 h-4 text-[#1A3A7A] shrink-0 ${isRtlLanguage(language) ? 'rotate-180' : ''}`} />}
           </React.Fragment>
         ))}
-        <button onClick={() => setFilter('ALL')} className="ml-auto text-[#111111] font-semibold whitespace-nowrap px-2">
-          Voir tout
+        <button onClick={() => setFilter('ALL')} className="ms-auto text-[#1A3A7A] font-semibold whitespace-nowrap px-2">
+          {t('Voir tout', 'عرض الكل', 'View All')}
         </button>
       </div>
 
@@ -145,21 +162,27 @@ export const DocumentsPage: React.FC = () => {
             <div key={doc.id} className="mx-card p-5 space-y-3">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
-                  <div className="text-[11px] font-semibold text-[#111111]">
-                    {doc.type} · {doc.date}{doc.sourceDocNumber ? ` · Depuis ${doc.sourceDocNumber}` : ''}
+                  <div className="text-[11px] font-semibold text-[#1A3A7A]">
+                    {translateTerm(doc.type, language)} · {doc.date}{doc.sourceDocNumber ? ` · ${t('Depuis', 'من', 'From')} ${doc.sourceDocNumber}` : ''}
                   </div>
-                  <div className="font-serif text-lg font-bold text-[#000000] dark:text-white tabular-nums">
+                  <div className="text-[16px] font-semibold text-[#0F2A4A] dark:text-white tabular-nums">
                     {doc.number} — {doc.partyName}
                   </div>
-                  <div className="text-xs text-[#64748B]">{doc.address}, {doc.city} · Paiement : {doc.payment}</div>
+                  <div className="text-xs text-[#64748B]">
+                    {doc.address}, {doc.city} · {t('Paiement', 'الدفع', 'Payment')} : {translateTerm(doc.payment, language)}
+                  </div>
                 </div>
-                <div className="text-right">
+                <div className="text-end">
                   <div className="text-xl font-bold tabular-nums text-[#000000] dark:text-white">{formatMAD(doc.total)}</div>
-                  {doc.deliveryStatus && <div className="text-[11px] font-semibold text-[#8A6D2B]">Statut: {doc.deliveryStatus}</div>}
+                  {doc.deliveryStatus && (
+                    <div className="text-[11px] font-semibold text-[#1A3A7A]">
+                      {t('Statut', 'الحالة', 'Status')}: {translateTerm(doc.deliveryStatus, language)}
+                    </div>
+                  )}
                 </div>
               </div>
 
-              <div className="text-xs text-[#334155] border-t border-[#F4F2EC] pt-2">
+              <div className="text-xs text-[#334155] border-t border-[#F2F6FC] pt-2">
                 {doc.items.map((it, idx) => (
                   <span key={idx}>{it.qty}× {it.name}{idx < doc.items.length - 1 ? ' · ' : ''}</span>
                 ))}
@@ -175,7 +198,7 @@ export const DocumentsPage: React.FC = () => {
                         documents: prev.documents.map((d) => (d.id === doc.id ? { ...d, signatureDataUrl: url, deliveryStatus: 'Livré' } : d)),
                       }));
                       setSigningDocId(null);
-                      showToast('Signature client enregistrée sur le BL', 'success');
+                      showToast(t('Signature client enregistrée sur le BL', 'تم حفظ توقيع العميل على إذن التسليم', 'Client signature saved on delivery note'), 'success');
                     }}
                   />
                 </div>
@@ -183,16 +206,17 @@ export const DocumentsPage: React.FC = () => {
 
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 <button onClick={() => setPrintDoc(doc)} className="mx-btn-outline px-3.5 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5">
-                  <Printer className="w-3.5 h-3.5" /> Imprimer / WhatsApp
+                  <Printer className="w-3.5 h-3.5" /> {t('Imprimer / WhatsApp', 'طباعة / واتساب', 'Print / WhatsApp')}
                 </button>
                 {doc.type === 'Bon Livraison' && (
                   <button onClick={() => setSigningDocId(signingDocId === doc.id ? null : doc.id)} className="mx-btn-outline px-3.5 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5">
-                    <FileSignature className="w-3.5 h-3.5 text-[#111111]" /> {doc.signatureDataUrl ? 'Modifier signature' : 'Signer BL'}
+                    <FileSignature className="w-3.5 h-3.5 text-[#1A3A7A]" /> {doc.signatureDataUrl ? t('Modifier signature', 'تعديل التوقيع', 'Edit Signature') : t('Signer BL', 'توقيع إذن التسليم', 'Sign Delivery Note')}
                   </button>
                 )}
                 {next && (
-                  <button onClick={() => convertDoc(doc)} className="mx-btn-primary px-4 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5 ml-auto">
-                    Convertir en {next} <ArrowRight className="w-3.5 h-3.5" />
+                  <button onClick={() => convertDoc(doc)} className="mx-btn-primary px-4 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5 ms-auto">
+                    {t(`Convertir en ${next}`, `تحويل إلى ${translateTerm(next, language)}`, `Convert to ${translateTerm(next, language)}`)}
+                    <ArrowRight className={`w-3.5 h-3.5 ${isRtlLanguage(language) ? 'rotate-180' : ''}`} />
                   </button>
                 )}
               </div>
@@ -206,7 +230,7 @@ export const DocumentsPage: React.FC = () => {
 
 /* ---------------- 11. CAISSE ---------------- */
 export const CaissePage: React.FC = () => {
-  const { state, setState, currentUser, showToast, t } = useApp();
+  const { state, setState, currentUser, showToast, t, language } = useApp();
   const today = todayDate();
   const cashIn = state.sales.filter((s) => s.payment === 'Cash').reduce((a, b) => a + b.total, 0);
   const virementIn = state.sales.filter((s) => s.payment === 'Virement').reduce((a, b) => a + b.total, 0);
@@ -243,70 +267,85 @@ export const CaissePage: React.FC = () => {
         ...prev.caisseHistory,
       ],
     }));
-    showToast(`Caisse clôturée : ${status} (${diff >= 0 ? '+' : ''}${diff} DH)`, status === 'Manquant' ? 'error' : 'success');
+    showToast(
+      t(
+        `Caisse clôturée : ${status} (${diff >= 0 ? '+' : ''}${diff} DH)`,
+        `تم إغلاق الصندوق: ${translateTerm(status, language)} (${diff >= 0 ? '+' : ''}${diff} درهم)`,
+        `Register closed: ${translateTerm(status, language)} (${diff >= 0 ? '+' : ''}${diff} MAD)`
+      ),
+      status === 'Manquant' ? 'error' : 'success'
+    );
     setNote('');
   };
 
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#000000] dark:text-white">{t('Caisse Journalière', 'الصندوق اليومي')}</h1>
-        <p className="text-xs sm:text-sm text-[#777777]">Cash, virement, crédit, dépenses et clôture avec écart automatique</p>
+        <h1 className="text-[28px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
+          {t('Caisse Journalière', 'الصندوق اليومي', 'Daily Cash Register')}
+        </h1>
+        <p className="text-xs sm:text-sm text-[#777777]">
+          {t(
+            'Cash, virement, crédit, dépenses et clôture avec écart automatique',
+            'نقدًا، تحويل بنكي، آجل، مصاريف وإغلاق الصندوق مع حساب الفارق تلقائيًا',
+            'Cash, bank transfer, credit, expenses and closing with automatic variance'
+          )}
+        </p>
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <div className="mx-card p-4"><div className="text-xs text-[#64748B]">Cash entré</div><div className="text-xl font-bold tabular-nums text-[#000000] mt-1">{formatMAD(cashIn)}</div></div>
-        <div className="mx-card p-4"><div className="text-xs text-[#64748B]">Virement</div><div className="text-xl font-bold tabular-nums text-[#111111] mt-1">{formatMAD(virementIn)}</div></div>
-        <div className="mx-card p-4"><div className="text-xs text-[#64748B]">Crédit</div><div className="text-xl font-bold tabular-nums text-[#8A6D2B] mt-1">{formatMAD(creditIn)}</div></div>
-        <div className="mx-card p-4"><div className="text-xs text-[#64748B]">Dépenses Cash</div><div className="text-xl font-bold tabular-nums text-red-600 mt-1">−{formatMAD(expensesOut)}</div></div>
+        <div className="mx-card p-4"><div className="text-xs text-[#64748B]">{t('Cash entré', 'النقد الداخل', 'Cash In')}</div><div className="text-xl font-bold tabular-nums text-[#000000] mt-1">{formatMAD(cashIn)}</div></div>
+        <div className="mx-card p-4"><div className="text-xs text-[#64748B]">{t('Virement', 'تحويل بنكي', 'Bank Transfer')}</div><div className="text-xl font-bold tabular-nums text-[#1A3A7A] mt-1">{formatMAD(virementIn)}</div></div>
+        <div className="mx-card p-4"><div className="text-xs text-[#64748B]">{t('Crédit', 'آجل', 'Credit')}</div><div className="text-xl font-bold tabular-nums text-[#1A3A7A] mt-1">{formatMAD(creditIn)}</div></div>
+        <div className="mx-card p-4"><div className="text-xs text-[#64748B]">{t('Dépenses Cash', 'مصاريف نقدية', 'Cash Expenses')}</div><div className="text-xl font-bold tabular-nums text-[#FF7A00] mt-1">−{formatMAD(expensesOut)}</div></div>
       </div>
 
       <form onSubmit={closeCaisse} className="mx-card p-5 space-y-4">
-        <div className="flex items-center gap-2 font-serif text-lg font-bold text-[#000000] dark:text-white">
-          <Calculator className="w-5 h-5 text-[#111111]" /> Fermer la caisse du jour
+        <div className="flex items-center gap-2 text-[16px] font-semibold text-[#0F2A4A] dark:text-white">
+          <Calculator className="w-5 h-5 text-[#1A3A7A]" /> {t('Fermer la caisse du jour', 'إغلاق صندوق اليوم', 'Close Today’s Register')}
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
-          <div className="p-3.5 rounded-2xl bg-[#FAF9F6] border border-[#F0EDE6]">
-            <div className="text-xs text-[#64748B]">Attendu dans la caisse</div>
-            <div className="text-2xl font-bold tabular-nums text-[#000000]">{formatMAD(expectedCash)}</div>
+          <div className="p-3.5 rounded-2xl bg-[#F8FAFD] border border-[#E2EAF4]">
+            <div className="text-xs text-[#64748B]">{t('Attendu dans la caisse', 'المبلغ المتوقع في الصندوق', 'Expected in Register')}</div>
+            <div className="text-[24px] font-bold tabular-nums text-[#000000]">{formatMAD(expectedCash)}</div>
           </div>
           <label className="space-y-1 text-xs">
-            <span className="font-semibold text-[#000000]">Montant réel compté (DH)</span>
+            <span className="font-semibold text-[#000000]">{t('Montant réel compté (DH)', 'المبلغ الفعلي المعدود (درهم)', 'Actual Counted Amount (MAD)')}</span>
             <input type="number" value={actualCash} onChange={(e) => setActualCash(e.target.value)} className="mx-input w-full px-3 py-2.5 text-lg font-bold tabular-nums" />
           </label>
-          <div className={`p-3.5 rounded-2xl border ${diff === 0 ? 'bg-[#F8F6F1] border-[#E5E1D8] text-[#000000]' : diff < 0 ? 'bg-red-50 border-red-200 text-red-800' : 'bg-[#FFF3D6] border-[#EBDAB0] text-[#8A6D2B]'}`}>
-            <div className="text-xs font-medium">{status}</div>
-            <div className="text-2xl font-bold tabular-nums">{diff > 0 ? '+' : ''}{formatMAD(diff)}</div>
+          <div className={`p-3.5 rounded-2xl border ${diff === 0 ? 'bg-[#F2F6FC] border-[#D6E2F0] text-[#000000]' : diff < 0 ? 'bg-[#F2F6FC] border-[#C7D6EA] text-[#1A3A7A]' : 'bg-[#FFF4E8] border-[#D6E2F0] text-[#1A3A7A]'}`}>
+            <div className="text-xs font-medium">{translateTerm(status, language)}</div>
+            <div className="text-[24px] font-bold tabular-nums">{diff > 0 ? '+' : ''}{formatMAD(diff)}</div>
           </div>
         </div>
         <div className="flex flex-col sm:flex-row gap-3">
-          <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Remarque de clôture..." className="mx-input flex-1 px-3 py-2 text-xs" />
-          <button type="submit" className="mx-btn-primary px-6 py-2.5 text-xs font-semibold">Clôturer la caisse</button>
+          <input value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('Remarque de clôture...', 'ملاحظة الإغلاق...', 'Closing note...')} className="mx-input flex-1 px-3 py-2 text-xs" />
+          <button type="submit" className="mx-btn-primary px-6 py-2.5 text-xs font-semibold">{t('Clôturer la caisse', 'إغلاق الصندوق', 'Close Register')}</button>
         </div>
       </form>
 
       <div className="mx-card p-5 overflow-x-auto">
-        <h2 className="font-serif text-lg font-bold text-[#000000] dark:text-white mb-3">Historique des clôtures</h2>
-        <table className="w-full text-left border-collapse text-xs">
+        <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start mb-3">{t('Historique des clôtures', 'سجل الإغلاقات', 'Closing History')}</h2>
+        <table className="w-full text-start border-collapse text-xs">
           <thead>
-            <tr className="border-b border-[#F0EDE6] text-[#777777]">
-              <th className="py-2 pr-2">Date</th>
-              <th className="py-2 px-2 text-right">Attendu</th>
-              <th className="py-2 px-2 text-right">Trouvé</th>
-              <th className="py-2 px-2 text-right">Écart</th>
-              <th className="py-2 px-2">État</th>
-              <th className="py-2 pl-2">Par</th>
+            <tr className="border-b border-[#E2EAF4] text-[#777777]">
+              <th className="py-2 pe-2 text-start">{t('Date', 'التاريخ', 'Date')}</th>
+              <th className="py-2 px-2 text-end">{t('Attendu', 'المتوقع', 'Expected')}</th>
+              <th className="py-2 px-2 text-end">{t('Trouvé', 'الموجود', 'Counted')}</th>
+              <th className="py-2 px-2 text-end">{t('Écart', 'الفارق', 'Variance')}</th>
+              <th className="py-2 px-2 text-start">{t('État', 'الحالة', 'Status')}</th>
+              <th className="py-2 ps-2 text-start">{t('Par', 'بواسطة', 'By')}</th>
             </tr>
           </thead>
           <tbody>
             {state.caisseHistory.map((c) => (
-              <tr key={c.id} className="border-b border-[#F8F6F1] last:border-0">
-                <td className="py-2.5 pr-2 tabular-nums">{c.date}</td>
-                <td className="py-2.5 px-2 text-right tabular-nums">{formatMAD(c.expectedCash)}</td>
-                <td className="py-2.5 px-2 text-right tabular-nums font-bold">{formatMAD(c.actualCash)}</td>
-                <td className={`py-2.5 px-2 text-right tabular-nums font-bold ${c.difference < 0 ? 'text-red-600' : 'text-[#000000]'}`}>{c.difference > 0 ? '+' : ''}{formatMAD(c.difference)}</td>
-                <td className="py-2.5 px-2 font-semibold">{c.status}</td>
-                <td className="py-2.5 pl-2 text-[#64748B]">{c.closedBy}</td>
+              <tr key={c.id} className="border-b border-[#F2F6FC] last:border-0">
+                <td className="py-2.5 pe-2 tabular-nums">{c.date}</td>
+                <td className="py-2.5 px-2 text-end tabular-nums">{formatMAD(c.expectedCash)}</td>
+                <td className="py-2.5 px-2 text-end tabular-nums font-bold">{formatMAD(c.actualCash)}</td>
+                <td className={`py-2.5 px-2 text-end tabular-nums font-bold ${c.difference < 0 ? 'text-[#FF7A00]' : 'text-[#000000]'}`}>{c.difference > 0 ? '+' : ''}{formatMAD(c.difference)}</td>
+                <td className="py-2.5 px-2 font-semibold">{translateTerm(c.status, language)}</td>
+                <td className="py-2.5 ps-2 text-[#64748B]">{c.closedBy}</td>
               </tr>
             ))}
           </tbody>
@@ -318,13 +357,13 @@ export const CaissePage: React.FC = () => {
 
 /* ---------------- 12. RETURNS (Bon de Retour) ---------------- */
 export const ReturnsPage: React.FC = () => {
-  const { state, setState, currentUser, showToast, t } = useApp();
+  const { state, setState, currentUser, showToast, t, language } = useApp();
   const [clientId, setClientId] = useState(state.clients[0]?.id || '');
   const [productId, setProductId] = useState(state.products[0]?.id || '');
   const [qty, setQty] = useState(1);
   const [condition, setCondition] = useState<'Bon état' | 'Endommagé'>('Bon état');
   const [refundMethod, setRefundMethod] = useState<'Cash' | 'Déduit dette' | 'Échange'>('Déduit dette');
-  const [reason, setReason] = useState('Erreur taille');
+  const [reason, setReason] = useState(translateTerm('Erreur taille', language));
 
   const submitReturn = (e: React.FormEvent) => {
     e.preventDefault();
@@ -366,64 +405,85 @@ export const ReturnsPage: React.FC = () => {
         cl.id === c.id && refundMethod === 'Déduit dette' ? { ...cl, debt: Math.max(0, cl.debt - total) } : cl
       ),
     }));
-    showToast(`Bon de retour créé (${condition === 'Bon état' ? 'retourné en stock' : 'placé en stock endommagé'})`, 'success');
+    showToast(
+      condition === 'Bon état'
+        ? t('Bon de retour créé (retourné en stock)', 'تم إنشاء إذن الإرجاع (أُعيد إلى المخزون)', 'Return note created (returned to stock)')
+        : t('Bon de retour créé (placé en stock endommagé)', 'تم إنشاء إذن الإرجاع (وُضع في المخزون التالف)', 'Return note created (moved to damaged stock)'),
+      'success'
+    );
   };
 
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#000000] dark:text-white">{t('Retours (Bon de Retour)', 'المرجوعات')}</h1>
-        <p className="text-xs sm:text-sm text-[#777777]">Bon état → stock normal · Endommagé → stock abîmé · Cash / Déduit dette / Échange</p>
+        <h1 className="text-[28px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
+          {t('Retours (Bon de Retour)', 'المرتجعات (إذن إرجاع)', 'Returns (Return Note)')}
+        </h1>
+        <p className="text-xs sm:text-sm text-[#777777]">
+          {t(
+            'Bon état → stock normal · Endommagé → stock abîmé · Cash / Déduit dette / Échange',
+            'حالة جيدة ← المخزون العادي · تالف ← المخزون التالف · نقدًا / خصم من الدين / استبدال',
+            'Good condition → normal stock · Damaged → damaged stock · Cash / Deducted from Debt / Exchange'
+          )}
+        </p>
       </div>
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         <form onSubmit={submitReturn} className="mx-card p-5 space-y-3 text-xs h-fit">
-          <label className="block space-y-1"><span className="font-semibold text-[#000000]">Client</span>
+          <label className="block space-y-1"><span className="font-semibold text-[#000000]">{t('Client', 'العميل', 'Client')}</span>
             <select value={clientId} onChange={(e) => setClientId(e.target.value)} className="mx-input w-full px-3 py-2">
               {state.clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
           </label>
-          <label className="block space-y-1"><span className="font-semibold text-[#000000]">Produit</span>
+          <label className="block space-y-1"><span className="font-semibold text-[#000000]">{t('Produit', 'المنتج', 'Product')}</span>
             <select value={productId} onChange={(e) => setProductId(e.target.value)} className="mx-input w-full px-3 py-2">
               {state.products.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.size})</option>)}
             </select>
           </label>
           <div className="grid grid-cols-2 gap-2">
-            <label className="space-y-1"><span className="font-semibold text-[#000000]">Quantité</span>
+            <label className="space-y-1"><span className="font-semibold text-[#000000]">{t('Quantité', 'الكمية', 'Quantity')}</span>
               <input type="number" min={1} value={qty} onChange={(e) => setQty(Number(e.target.value))} className="mx-input w-full px-3 py-2 tabular-nums" />
             </label>
-            <label className="space-y-1"><span className="font-semibold text-[#000000]">État</span>
+            <label className="space-y-1"><span className="font-semibold text-[#000000]">{t('État', 'الحالة', 'Condition')}</span>
               <select value={condition} onChange={(e) => setCondition(e.target.value as 'Bon état' | 'Endommagé')} className="mx-input w-full px-3 py-2">
-                <option>Bon état</option><option>Endommagé</option>
+                <option value="Bon état">{translateTerm('Bon état', language)}</option>
+                <option value="Endommagé">{translateTerm('Endommagé', language)}</option>
               </select>
             </label>
           </div>
-          <label className="block space-y-1"><span className="font-semibold text-[#000000]">Remboursement</span>
+          <label className="block space-y-1"><span className="font-semibold text-[#000000]">{t('Remboursement', 'طريقة التعويض', 'Refund Method')}</span>
             <select value={refundMethod} onChange={(e) => setRefundMethod(e.target.value as 'Cash' | 'Déduit dette' | 'Échange')} className="mx-input w-full px-3 py-2">
-              <option>Déduit dette</option><option>Cash</option><option>Échange</option>
+              <option value="Déduit dette">{translateTerm('Déduit dette', language)}</option>
+              <option value="Cash">{translateTerm('Cash', language)}</option>
+              <option value="Échange">{translateTerm('Échange', language)}</option>
             </select>
           </label>
-          <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Motif du retour" className="mx-input w-full px-3 py-2" />
+          <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder={t('Motif du retour', 'سبب الإرجاع', 'Return reason')} className="mx-input w-full px-3 py-2" />
           <button type="submit" className="mx-btn-primary w-full py-2.5 font-semibold inline-flex items-center justify-center gap-1.5">
-            <RotateCcw className="w-3.5 h-3.5" /> Créer Bon de Retour
+            <RotateCcw className="w-3.5 h-3.5" /> {t('Créer Bon de Retour', 'إنشاء إذن إرجاع', 'Create Return Note')}
           </button>
         </form>
 
         <div className="mx-card p-5 lg:col-span-2 overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
+          <table className="w-full text-start border-collapse text-xs">
             <thead>
-              <tr className="border-b border-[#F0EDE6] text-[#777777]">
-                <th className="py-2 pr-2">N°</th><th className="py-2 px-2">Client</th><th className="py-2 px-2">Produit</th><th className="py-2 px-2">État</th><th className="py-2 px-2">Règlement</th><th className="py-2 pl-2 text-right">Montant</th>
+              <tr className="border-b border-[#E2EAF4] text-[#777777]">
+                <th className="py-2 pe-2 text-start">{t('N°', 'الرقم', 'No.')}</th>
+                <th className="py-2 px-2 text-start">{t('Client', 'العميل', 'Client')}</th>
+                <th className="py-2 px-2 text-start">{t('Produit', 'المنتج', 'Product')}</th>
+                <th className="py-2 px-2 text-start">{t('État', 'الحالة', 'Condition')}</th>
+                <th className="py-2 px-2 text-start">{t('Règlement', 'التسوية', 'Settlement')}</th>
+                <th className="py-2 ps-2 text-end">{t('Montant', 'المبلغ', 'Amount')}</th>
               </tr>
             </thead>
             <tbody>
               {state.returns.map((r) => (
-                <tr key={r.id} className="border-b border-[#F8F6F1] last:border-0">
-                  <td className="py-2.5 pr-2 font-semibold text-[#000000] tabular-nums">{r.number}</td>
+                <tr key={r.id} className="border-b border-[#F2F6FC] last:border-0">
+                  <td className="py-2.5 pe-2 font-semibold text-[#000000] tabular-nums">{r.number}</td>
                   <td className="py-2.5 px-2">{r.clientName}</td>
                   <td className="py-2.5 px-2">{r.qty}× {r.productName}</td>
-                  <td className={`py-2.5 px-2 font-semibold ${r.condition === 'Endommagé' ? 'text-red-600' : 'text-[#111111]'}`}>{r.condition}</td>
-                  <td className="py-2.5 px-2">{r.refundMethod}</td>
-                  <td className="py-2.5 pl-2 text-right tabular-nums font-bold">{formatMAD(r.totalAmount)}</td>
+                  <td className={`py-2.5 px-2 font-semibold ${r.condition === 'Endommagé' ? 'text-[#FF7A00]' : 'text-[#1A3A7A]'}`}>{translateTerm(r.condition, language)}</td>
+                  <td className="py-2.5 px-2">{translateTerm(r.refundMethod, language)}</td>
+                  <td className="py-2.5 ps-2 text-end tabular-nums font-bold">{formatMAD(r.totalAmount)}</td>
                 </tr>
               ))}
             </tbody>
@@ -436,7 +496,7 @@ export const ReturnsPage: React.FC = () => {
 
 /* ---------------- 13. EXPENSES ---------------- */
 export const ExpensesPage: React.FC = () => {
-  const { state, setState, currentUser, showToast, t } = useApp();
+  const { state, setState, currentUser, showToast, t, language } = useApp();
   const [cat, setCat] = useState<ExpenseCategory>('Carburant');
   const [desc, setDesc] = useState('');
   const [amount, setAmount] = useState(200);
@@ -454,44 +514,65 @@ export const ExpensesPage: React.FC = () => {
       expenses: [{ id: `ex-${Date.now()}`, date: todayDate(), category: cat, description: desc.trim(), amount, payment, by: currentUser?.name || 'Owner' }, ...prev.expenses],
     }));
     setDesc('');
-    showToast('Dépense enregistrée', 'success');
+    showToast(t('Dépense enregistrée', 'تم تسجيل المصروف', 'Expense saved'), 'success');
   };
 
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#000000] dark:text-white">{t('Dépenses', 'المصاريف')}</h1>
-        <p className="text-xs sm:text-sm text-[#777777]">Marchandise, loyer, livraison, publicité, voiture (carburant, vidange, réparation)</p>
+        <h1 className="text-[28px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
+          {t('Dépenses', 'المصاريف', 'Expenses')}
+        </h1>
+        <p className="text-xs sm:text-sm text-[#777777]">
+          {t(
+            'Marchandise, loyer, livraison, publicité, voiture (carburant, vidange, réparation)',
+            'بضاعة، إيجار، توصيل، إعلانات، سيارة (وقود، تغيير الزيت، إصلاح)',
+            'Merchandise, rent, delivery, advertising, vehicle (fuel, oil change, repair)'
+          )}
+        </p>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="mx-card p-4"><div className="text-xs text-[#64748B]">Ventes totales</div><div className="text-xl font-bold tabular-nums text-[#000000]">{formatMAD(totalSales)}</div></div>
-        <div className="mx-card p-4"><div className="text-xs text-[#64748B]">Total dépenses</div><div className="text-xl font-bold tabular-nums text-red-600">−{formatMAD(totalExpenses)}</div></div>
-        <div className="mx-card p-4 bg-gradient-to-br from-[#000000] to-[#111111] text-white"><div className="text-xs text-neutral-300">Net (Ventes − Dépenses)</div><div className="text-xl font-bold tabular-nums">{formatMAD(net)}</div></div>
+        <div className="mx-card p-4"><div className="text-xs text-[#64748B]">{t('Ventes totales', 'إجمالي المبيعات', 'Total Sales')}</div><div className="text-xl font-bold tabular-nums text-[#000000]">{formatMAD(totalSales)}</div></div>
+        <div className="mx-card p-4"><div className="text-xs text-[#64748B]">{t('Total dépenses', 'إجمالي المصاريف', 'Total Expenses')}</div><div className="text-xl font-bold tabular-nums text-[#FF7A00]">−{formatMAD(totalExpenses)}</div></div>
+        <div className="mx-card p-4 bg-[#FF7A00] text-white border-[#FF7A00]"><div className="text-xs text-[#F2F6FC]">{t('Net (Ventes − Dépenses)', 'الصافي (المبيعات − المصاريف)', 'Net (Sales − Expenses)')}</div><div className="text-xl font-bold tabular-nums">{formatMAD(net)}</div></div>
       </div>
 
       <form onSubmit={addExpense} className="mx-card p-4 flex flex-wrap items-center gap-2.5 text-xs">
         <select value={cat} onChange={(e) => setCat(e.target.value as ExpenseCategory)} className="mx-input px-3 py-2">
-          {(['Marchandise', 'Loyer', 'Livraison', 'Publicité', 'Carburant', 'Vidange', 'Réparation'] as ExpenseCategory[]).map((c) => <option key={c}>{c}</option>)}
+          {(['Marchandise', 'Loyer', 'Livraison', 'Publicité', 'Carburant', 'Vidange', 'Réparation'] as ExpenseCategory[]).map((c) => (
+            <option key={c} value={c}>{translateTerm(c, language)}</option>
+          ))}
         </select>
-        <input required value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Description de la dépense..." className="mx-input flex-1 min-w-[180px] px-3 py-2" />
+        <input required value={desc} onChange={(e) => setDesc(e.target.value)} placeholder={t('Description de la dépense...', 'وصف المصروف...', 'Expense description...')} className="mx-input flex-1 min-w-[180px] px-3 py-2" />
         <input type="number" min={1} value={amount} onChange={(e) => setAmount(Number(e.target.value))} className="mx-input w-28 px-3 py-2 tabular-nums" />
         <select value={payment} onChange={(e) => setPayment(e.target.value as 'Cash' | 'Virement')} className="mx-input px-3 py-2">
-          <option>Cash</option><option>Virement</option>
+          <option value="Cash">{translateTerm('Cash', language)}</option>
+          <option value="Virement">{translateTerm('Virement', language)}</option>
         </select>
-        <button type="submit" className="mx-btn-primary px-5 py-2 font-semibold inline-flex items-center gap-1"><Plus className="w-3.5 h-3.5" /> Ajouter</button>
+        <button type="submit" className="mx-btn-primary px-5 py-2 font-semibold inline-flex items-center gap-1">
+          <Plus className="w-3.5 h-3.5" /> {t('Ajouter', 'إضافة', 'Add')}
+        </button>
       </form>
 
       <div className="mx-card p-5 overflow-x-auto">
-        <table className="w-full text-left border-collapse text-xs">
-          <thead><tr className="border-b border-[#F0EDE6] text-[#777777]"><th className="py-2 pr-2">Date</th><th className="py-2 px-2">Catégorie</th><th className="py-2 px-2">Description</th><th className="py-2 px-2">Mode</th><th className="py-2 pl-2 text-right">Montant</th></tr></thead>
+        <table className="w-full text-start border-collapse text-xs">
+          <thead>
+            <tr className="border-b border-[#E2EAF4] text-[#777777]">
+              <th className="py-2 pe-2 text-start">{t('Date', 'التاريخ', 'Date')}</th>
+              <th className="py-2 px-2 text-start">{t('Catégorie', 'الفئة', 'Category')}</th>
+              <th className="py-2 px-2 text-start">{t('Description', 'الوصف', 'Description')}</th>
+              <th className="py-2 px-2 text-start">{t('Mode', 'طريقة الدفع', 'Method')}</th>
+              <th className="py-2 ps-2 text-end">{t('Montant', 'المبلغ', 'Amount')}</th>
+            </tr>
+          </thead>
           <tbody>
             {state.expenses.map((ex) => (
-              <tr key={ex.id} className="border-b border-[#F8F6F1] last:border-0">
-                <td className="py-2.5 pr-2 tabular-nums text-[#64748B]">{ex.date}</td>
-                <td className="py-2.5 px-2 font-semibold text-[#000000]">{ex.category}</td>
-                <td className="py-2.5 px-2">{ex.description}</td>
-                <td className="py-2.5 px-2">{ex.payment}</td>
-                <td className="py-2.5 pl-2 text-right tabular-nums font-bold text-red-600">−{formatMAD(ex.amount)}</td>
+              <tr key={ex.id} className="border-b border-[#F2F6FC] last:border-0">
+                <td className="py-2.5 pe-2 tabular-nums text-[#64748B]">{ex.date}</td>
+                <td className="py-2.5 px-2 font-semibold text-[#000000]">{translateTerm(ex.category, language)}</td>
+                <td className="py-2.5 px-2">{translateTerm(ex.description, language)}</td>
+                <td className="py-2.5 px-2">{translateTerm(ex.payment, language)}</td>
+                <td className="py-2.5 ps-2 text-end tabular-nums font-bold text-[#FF7A00]">−{formatMAD(ex.amount)}</td>
               </tr>
             ))}
           </tbody>
@@ -521,7 +602,14 @@ export const DebtsPage: React.FC = () => {
       ...prev,
       clients: prev.clients.map((c) => (c.id === id ? { ...c, debt: Math.max(0, c.debt - amt) } : c)),
     }));
-    showToast(`Paiement partiel de ${formatMAD(amt)} enregistré`, 'success');
+    showToast(
+      t(
+        `Paiement partiel de ${formatMAD(amt)} enregistré`,
+        `تم تسجيل دفعة جزئية بقيمة ${formatMAD(amt)}`,
+        `Partial payment of ${formatMAD(amt)} recorded`
+      ),
+      'success'
+    );
   };
 
   const updateLimit = (id: string, nextLimit: number) => {
@@ -530,47 +618,79 @@ export const DebtsPage: React.FC = () => {
       ...prev,
       clients: prev.clients.map((c) => (c.id === id ? { ...c, creditLimit: Math.max(0, nextLimit) } : c)),
     }));
-    showToast(`Plafond crédit mis à jour : ${formatMAD(nextLimit)}`, 'success');
+    showToast(
+      t(
+        `Plafond crédit mis à jour : ${formatMAD(nextLimit)}`,
+        `تم تحديث سقف الائتمان: ${formatMAD(nextLimit)}`,
+        `Credit limit updated: ${formatMAD(nextLimit)}`
+      ),
+      'success'
+    );
   };
 
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#000000] dark:text-white">{t('Dettes & Plafond Crédit', 'الديون والسقف')}</h1>
-        <p className="text-xs sm:text-sm text-[#777777]">Alerte à 80% · Blocage automatique au-delà du plafond (seul le propriétaire modifie le plafond)</p>
+        <h1 className="text-[28px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
+          {t('Dettes & Plafond Crédit', 'الديون وسقف الائتمان', 'Debts & Credit Limit')}
+        </h1>
+        <p className="text-xs sm:text-sm text-[#777777]">
+          {t(
+            'Alerte à 80% · Blocage automatique au-delà du plafond (seul le propriétaire modifie le plafond)',
+            'تنبيه عند 80% · حظر تلقائي عند تجاوز السقف (المالك فقط يعدّل السقف)',
+            '80% alert · Automatic block above limit (only the owner can modify the limit)'
+          )}
+        </p>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div className="mx-card p-5"><div className="text-xs text-[#64748B]">Clients qui nous doivent</div><div className="text-2xl font-bold tabular-nums text-[#8A6D2B] mt-1">{formatMAD(totalWeAreOwed)}</div></div>
-        <div className="mx-card p-5"><div className="text-xs text-[#64748B]">Fournisseurs que nous devons</div><div className="text-2xl font-bold tabular-nums text-[#000000] mt-1">{formatMAD(totalWeOwe)}</div></div>
+        <div className="mx-card p-5"><div className="text-xs text-[#64748B]">{t('Clients qui nous doivent', 'مستحقاتنا لدى العملاء', 'Receivable from Clients')}</div><div className="text-[24px] font-bold tabular-nums text-[#1A3A7A] mt-1">{formatMAD(totalWeAreOwed)}</div></div>
+        <div className="mx-card p-5"><div className="text-xs text-[#64748B]">{t('Fournisseurs que nous devons', 'مستحقات المورّدين علينا', 'Payable to Suppliers')}</div><div className="text-[24px] font-bold tabular-nums text-[#000000] mt-1">{formatMAD(totalWeOwe)}</div></div>
       </div>
 
       {/* Interactive Plafond Guard Simulator */}
       <div className="mx-card p-5 space-y-3">
-        <div className="font-serif font-bold text-lg text-[#000000] dark:text-white">Testeur de blocage plafond</div>
+        <div className="text-[16px] font-semibold text-[#0F2A4A] dark:text-white">
+          {t('Testeur de blocage plafond', 'مختبر حظر سقف الائتمان', 'Credit Limit Block Simulator')}
+        </div>
         <div className="flex flex-wrap gap-3 text-xs items-center">
           <select value={simClientId} onChange={(e) => setSimClientId(e.target.value)} className="mx-input px-3 py-2">
-            {state.clients.map((c) => <option key={c.id} value={c.id}>{c.name} (dette {c.debt} / plafond {c.creditLimit})</option>)}
+            {state.clients.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name} ({t('dette', 'الدين', 'debt')} {c.debt} / {t('plafond', 'السقف', 'limit')} {c.creditLimit})
+              </option>
+            ))}
           </select>
           <input type="number" value={simOrderAmount} onChange={(e) => setSimOrderAmount(Number(e.target.value))} className="mx-input w-32 px-3 py-2 tabular-nums" />
-          <span className="text-[#777777] tabular-nums">Total projeté : <strong>{formatMAD(projected)}</strong></span>
+          <span className="text-[#777777] tabular-nums">{t('Total projeté', 'المجموع المتوقع', 'Projected Total')} : <strong>{formatMAD(projected)}</strong></span>
         </div>
         {blocked ? (
-          <div className="p-3.5 rounded-2xl bg-red-50 border border-red-200 text-xs text-red-800 flex flex-wrap items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 font-semibold"><AlertTriangle className="w-4 h-4" /> BLOQUÉ : Client dépasse le plafond ({formatMAD(projected)} &gt; {formatMAD(simClient?.creditLimit || 0)}). Il doit payer l’ancien d’abord.</span>
+          <div className="p-3.5 rounded-2xl bg-[#F2F6FC] border border-[#C7D6EA] text-xs text-[#1A3A7A] flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 font-semibold">
+              <AlertTriangle className="w-4 h-4" />
+              {t(
+                `BLOQUÉ : Client dépasse le plafond (${formatMAD(projected)} > ${formatMAD(simClient?.creditLimit || 0)}). Il doit payer l’ancien d’abord.`,
+                `محظور: العميل تجاوز السقف (${formatMAD(projected)} > ${formatMAD(simClient?.creditLimit || 0)}). يجب تسديد الرصيد السابق أولًا.`,
+                `BLOCKED: Client exceeds credit limit (${formatMAD(projected)} > ${formatMAD(simClient?.creditLimit || 0)}). Must settle previous balance first.`
+              )}
+            </span>
             {isOwner && simClient && (
-              <button onClick={() => updateLimit(simClient.id, projected + 1000)} className="px-3 py-1.5 rounded-full bg-[#000000] text-white font-semibold">
-                Augmenter plafond
+              <button onClick={() => updateLimit(simClient.id, projected + 1000)} className="px-3 py-1.5 rounded-full bg-[#FF7A00] text-white font-semibold">
+                {t('Augmenter plafond', 'رفع السقف', 'Increase Limit')}
               </button>
             )}
           </div>
         ) : nearLimit ? (
-          <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-800 font-semibold">
-            Alerte 80% : Client presque au plafond ({formatMAD((simClient?.creditLimit || 0) - projected)} restants).
+          <div className="p-3.5 rounded-2xl bg-[#F2F6FC] border border-[#C7D6EA] text-xs text-[#1A3A7A] font-semibold">
+            {t(
+              `Alerte 80% : Client presque au plafond (${formatMAD((simClient?.creditLimit || 0) - projected)} restants).`,
+              `تنبيه 80%: العميل قريب من السقف (المتبقي ${formatMAD((simClient?.creditLimit || 0) - projected)}).`,
+              `80% Alert: Client near credit limit (${formatMAD((simClient?.creditLimit || 0) - projected)} remaining).`
+            )}
           </div>
         ) : (
-          <div className="p-3.5 rounded-2xl bg-[#F8F6F1] border border-[#E5E1D8] text-xs text-[#000000] font-semibold inline-flex items-center gap-1.5">
-            <CheckCircle2 className="w-4 h-4" /> Autorisé dans le plafond crédit.
+          <div className="p-3.5 rounded-2xl bg-[#F2F6FC] border border-[#D6E2F0] text-xs text-[#000000] font-semibold inline-flex items-center gap-1.5">
+            <CheckCircle2 className="w-4 h-4" /> {t('Autorisé dans le plafond crédit.', 'مسموح ضمن سقف الائتمان.', 'Allowed within credit limit.')}
           </div>
         )}
       </div>
@@ -578,52 +698,52 @@ export const DebtsPage: React.FC = () => {
       {/* Clients Debt Table */}
       <div className="mx-card p-5 space-y-3 overflow-x-auto">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="font-serif text-lg font-bold text-[#000000] dark:text-white">Détail par client</h2>
+          <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">{t('Détail par client', 'التفاصيل حسب العميل', 'Breakdown by Client')}</h2>
           <div className="flex items-center gap-2 text-xs">
-            <span>Montant encaissé :</span>
+            <span>{t('Montant encaissé', 'المبلغ المحصّل', 'Payment Amount')} :</span>
             <input type="number" value={payAmount} onChange={(e) => setPayAmount(Number(e.target.value))} className="mx-input w-24 px-2.5 py-1 tabular-nums" />
           </div>
         </div>
-        <table className="w-full text-left border-collapse text-xs">
+        <table className="w-full text-start border-collapse text-xs">
           <thead>
-            <tr className="border-b border-[#F0EDE6] text-[#777777]">
-              <th className="py-2 pr-2">Client</th>
-              <th className="py-2 px-2">Depuis</th>
-              <th className="py-2 px-2 text-right">Dette</th>
-              <th className="py-2 px-2 text-right">Plafond</th>
-              <th className="py-2 px-2">Utilisation</th>
-              <th className="py-2 pl-2 text-right">Actions</th>
+            <tr className="border-b border-[#E2EAF4] text-[#777777]">
+              <th className="py-2 pe-2 text-start">{t('Client', 'العميل', 'Client')}</th>
+              <th className="py-2 px-2 text-start">{t('Depuis', 'منذ', 'Since')}</th>
+              <th className="py-2 px-2 text-end">{t('Dette', 'الدين', 'Debt')}</th>
+              <th className="py-2 px-2 text-end">{t('Plafond', 'السقف', 'Limit')}</th>
+              <th className="py-2 px-2 text-start">{t('Utilisation', 'الاستخدام', 'Usage')}</th>
+              <th className="py-2 ps-2 text-end">{t('Actions', 'إجراءات', 'Actions')}</th>
             </tr>
           </thead>
           <tbody>
             {state.clients.map((c) => {
               const pct = c.creditLimit > 0 ? Math.min(100, Math.round((c.debt / c.creditLimit) * 100)) : c.debt > 0 ? 100 : 0;
               return (
-                <tr key={c.id} className="border-b border-[#F8F6F1] last:border-0">
-                  <td className="py-3 pr-2 font-semibold text-[#000000] dark:text-white">{c.name}</td>
+                <tr key={c.id} className="border-b border-[#F2F6FC] last:border-0">
+                  <td className="py-3 pe-2 font-semibold text-[#000000] dark:text-white">{c.name}</td>
                   <td className="py-3 px-2 tabular-nums text-[#64748B]">{c.debtSince || '—'}</td>
-                  <td className="py-3 px-2 text-right tabular-nums font-bold text-[#8A6D2B]">{formatMAD(c.debt)}</td>
-                  <td className="py-3 px-2 text-right tabular-nums">
+                  <td className="py-3 px-2 text-end tabular-nums font-bold text-[#1A3A7A]">{formatMAD(c.debt)}</td>
+                  <td className="py-3 px-2 text-end tabular-nums">
                     {isOwner ? (
                       <input
                         type="number"
                         value={c.creditLimit}
                         onChange={(e) => updateLimit(c.id, Number(e.target.value))}
-                        className="mx-input w-24 px-2 py-1 text-right tabular-nums"
+                        className="mx-input w-24 px-2 py-1 text-end tabular-nums"
                       />
                     ) : (
                       formatMAD(c.creditLimit)
                     )}
                   </td>
                   <td className="py-3 px-2 w-32">
-                    <div className="h-2 bg-[#EDECE8] rounded-full overflow-hidden">
-                      <div className={`h-full rounded-full ${pct >= 100 ? 'bg-red-500' : pct >= 80 ? 'bg-[#8A6D2B]' : 'bg-[#111111]'}`} style={{ width: `${pct}%` }} />
+                    <div className="h-2 bg-[#E8EEF8] rounded-full overflow-hidden">
+                      <div className="h-full rounded-full bg-[#FF7A00]" style={{ width: `${pct}%` }} />
                     </div>
                     <div className="text-[10px] tabular-nums text-[#64748B] mt-0.5">{pct}%</div>
                   </td>
-                  <td className="py-3 pl-2 text-right">
+                  <td className="py-3 ps-2 text-end">
                     <button disabled={c.debt === 0} onClick={() => payClientDebt(c.id, payAmount)} className="mx-btn-outline px-3 py-1 text-[11px] font-semibold disabled:opacity-40">
-                      Encaisser
+                      {t('Encaisser', 'تحصيل', 'Collect')}
                     </button>
                   </td>
                 </tr>

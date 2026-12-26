@@ -4,6 +4,7 @@ import {
   AppState,
   BackupEntry,
   BusinessDocument,
+  Language,
   PageId,
   PermissionMatrix,
   Product,
@@ -12,6 +13,16 @@ import {
 } from './types';
 import { INITIAL_STATE } from './seedData';
 import { nowTimestamp } from './components/Brand';
+import {
+  getSavedLanguage,
+  isRtlLanguage,
+  LANGUAGE_OPTIONS,
+  normalizeLanguage,
+  saveLanguage,
+  tr,
+  translateTerm,
+  getRoleLabel,
+} from './i18n';
 
 const STORAGE_KEY = 'motorxia_erp_site2_v2_catalog';
 
@@ -35,9 +46,11 @@ interface AppContextValue {
   triggerBackup: (destination: BackupEntry['destination'], trigger: BackupEntry['trigger']) => void;
   exportFullExcel: () => void;
   exportReportExcel: (rows: Record<string, string | number>[], sheetName: string) => void;
+  language: Language;
+  setLanguage: (lang: Language) => void;
   toggleLanguage: () => void;
   toggleDarkMode: () => void;
-  t: (fr: string, darija: string) => string;
+  t: (fr: string, ar: string, en?: string) => string;
   getStockLevel: (p: Product) => { label: string; color: 'green' | 'yellow' | 'red' | 'blue'; total: number };
   resetDemoData: () => void;
 }
@@ -103,15 +116,28 @@ export const defaultLandingPage = (role: UserRole): PageId => {
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [state, setState] = useState<AppState>(() => {
+    const savedLang = getSavedLanguage();
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved) {
-        return { ...INITIAL_STATE, ...JSON.parse(saved) };
+        const parsed = JSON.parse(saved) as Partial<AppState>;
+        const mergedSettings = {
+          ...INITIAL_STATE.settings,
+          ...(parsed.settings || {}),
+          language: savedLang || normalizeLanguage(parsed.settings?.language),
+        };
+        return { ...INITIAL_STATE, ...parsed, settings: mergedSettings };
       }
     } catch {
       // Fallback to initial demo state
     }
-    return INITIAL_STATE;
+    return {
+      ...INITIAL_STATE,
+      settings: {
+        ...INITIAL_STATE.settings,
+        language: savedLang,
+      },
+    };
   });
 
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
@@ -119,6 +145,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [toast, setToast] = useState<{ message: string; type: 'info' | 'success' | 'error' } | null>(null);
   const [printDoc, setPrintDoc] = useState<BusinessDocument | null>(null);
 
+  const language: Language = normalizeLanguage(state.settings.language);
   const currentUser = state.users.find((u) => u.id === currentUserId) || null;
 
   useEffect(() => {
@@ -139,12 +166,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [state.settings.darkMode]);
 
-  // Keep document direction and lang synced with Darija (RTL) / Français (LTR)
+  // Keep document direction and lang synced across RTL (Darija, Arabic) and LTR languages
   useEffect(() => {
-    const isDarija = state.settings.language === 'darija';
-    document.documentElement.dir = isDarija ? 'rtl' : 'ltr';
-    document.documentElement.lang = isDarija ? 'ar' : 'fr';
-  }, [state.settings.language]);
+    document.documentElement.dir = isRtlLanguage(language) ? 'rtl' : 'ltr';
+    document.documentElement.lang = language;
+    saveLanguage(language);
+  }, [language]);
 
   const showToast = (message: string, type: 'info' | 'success' | 'error' = 'info') => {
     setToast({ message, type });
@@ -153,9 +180,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }, 3200);
   };
 
+  const t = (fr: string, ar: string, en?: string) => tr(language, fr, ar, en ?? fr);
+
   const setActivePage = (page: PageId) => {
     if (currentUser && !canUserAccessPage(currentUser, page)) {
-      showToast('Accès refusé pour ce rôle / ما عندكش الصلاحية', 'error');
+      showToast(
+        tr(language, 'Accès refusé pour ce rôle', 'غير مسموح بالدخول لهذا الدور', 'Access denied for this role'),
+        'error'
+      );
       return;
     }
     setActivePageRaw(page);
@@ -164,10 +196,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const loginWithPin = (pin: string, method: 'PIN' | 'Empreinte' = 'PIN') => {
     const user = state.users.find((u) => u.pin === pin);
     if (!user) {
-      return { ok: false, error: 'Code PIN incorrect / الكود غالط' };
+      return {
+        ok: false,
+        error: tr(language, 'Code PIN incorrect', 'رمز PIN غير صحيح', 'Incorrect PIN code'),
+      };
     }
     if (user.blocked) {
-      return { ok: false, error: 'Compte bloqué — contactez le propriétaire' };
+      return {
+        ok: false,
+        error: tr(
+          language,
+          'Compte bloqué — contactez le propriétaire',
+          'الحساب محظور — تواصل مع المالك',
+          'Account blocked — contact the owner'
+        ),
+      };
     }
     const ts = nowTimestamp();
     setCurrentUserId(user.id);
@@ -187,7 +230,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ...prev.securityLogs.slice(0, 99),
       ],
     }));
-    showToast(`Marhba ${user.name} (${user.roleLabel})`, 'success');
+    const roleTranslated = getRoleLabel(user.role, user.roleLabel, language);
+    showToast(
+      tr(
+        language,
+        `Bienvenue ${user.name} (${roleTranslated})`,
+        `مرحبًا ${user.name} (${roleTranslated})`,
+        `Welcome ${user.name} (${roleTranslated})`
+      ),
+      'success'
+    );
     return { ok: true };
   };
 
@@ -235,7 +287,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         lastBackupLabel: `Aujourd'hui ${timeShort}, sauvegardé (${destination})`,
       },
     }));
-    showToast(`Backup enregistré → ${destination}`, 'success');
+    const destLabel = translateTerm(destination, language);
+    showToast(
+      tr(
+        language,
+        `Sauvegarde enregistrée → ${destLabel}`,
+        `تم حفظ النسخة الاحتياطية ← ${destLabel}`,
+        `Backup saved → ${destLabel}`
+      ),
+      'success'
+    );
   };
 
   const exportFullExcel = () => {
@@ -285,25 +346,49 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }));
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(stockRows), 'Mouvements_Stock');
 
-    XLSX.writeFile(wb, `MOTORXIA-Backup-${nowTimestamp().slice(0, 10)}.xlsx`);
-    showToast('Export Excel complet téléchargé', 'success');
+    XLSX.writeFile(wb, `STE-BELHAJ-SUD-Backup-${nowTimestamp().slice(0, 10)}.xlsx`);
+    showToast(
+      tr(
+        language,
+        'Export Excel complet téléchargé',
+        'تم تحميل ملف إكسل الكامل',
+        'Full Excel export downloaded'
+      ),
+      'success'
+    );
   };
 
   const exportReportExcel = (rows: Record<string, string | number>[], sheetName: string) => {
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), sheetName.slice(0, 30));
-    XLSX.writeFile(wb, `MOTORXIA-${sheetName}-${nowTimestamp().slice(0, 10)}.xlsx`);
-    showToast(`Fichier Excel "${sheetName}" exporté`, 'success');
+    XLSX.writeFile(wb, `STE-BELHAJ-SUD-${sheetName}-${nowTimestamp().slice(0, 10)}.xlsx`);
+    showToast(
+      tr(
+        language,
+        `Fichier Excel "${sheetName}" exporté`,
+        `تم تصدير ملف إكسل "${sheetName}"`,
+        `Excel file "${sheetName}" exported`
+      ),
+      'success'
+    );
   };
 
-  const toggleLanguage = () => {
+  const setLanguage = (nextLang: Language) => {
+    const clean = normalizeLanguage(nextLang);
+    saveLanguage(clean);
     setState((prev) => ({
       ...prev,
       settings: {
         ...prev.settings,
-        language: prev.settings.language === 'fr' ? 'darija' : 'fr',
+        language: clean,
       },
     }));
+  };
+
+  const toggleLanguage = () => {
+    const idx = LANGUAGE_OPTIONS.findIndex((o) => o.code === language);
+    const next = LANGUAGE_OPTIONS[(idx + 1) % LANGUAGE_OPTIONS.length].code;
+    setLanguage(next);
   };
 
   const toggleDarkMode = () => {
@@ -316,22 +401,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }));
   };
 
-  const t = (fr: string, darija: string) => (state.settings.language === 'darija' ? darija : fr);
-
   const getStockLevel = (p: Product) => {
     const total = p.stockShop + p.stockWarehouse;
     if (p.isNew && total > 0 && p.soldThisMonth === 0) {
-      return { label: 'Nouveau', color: 'blue' as const, total };
+      return { label: translateTerm('Nouveau', language), color: 'blue' as const, total };
     }
-    if (total === 0) return { label: 'Rupture', color: 'red' as const, total };
-    if (total < state.settings.stockLowThreshold) return { label: 'Faible', color: 'yellow' as const, total };
-    return { label: 'Bon', color: 'green' as const, total };
+    if (total === 0) return { label: translateTerm('Rupture', language), color: 'red' as const, total };
+    if (total < state.settings.stockLowThreshold) return { label: translateTerm('Faible', language), color: 'yellow' as const, total };
+    return { label: translateTerm('Bon', language), color: 'green' as const, total };
   };
 
   const resetDemoData = () => {
-    setState(INITIAL_STATE);
+    const currentLang = language;
+    const resetState: AppState = {
+      ...INITIAL_STATE,
+      settings: {
+        ...INITIAL_STATE.settings,
+        language: currentLang,
+      },
+    };
+    setState(resetState);
     localStorage.removeItem(STORAGE_KEY);
-    showToast('Données de démonstration réinitialisées', 'info');
+    saveLanguage(currentLang);
+    showToast(
+      tr(
+        currentLang,
+        'Données de démonstration réinitialisées',
+        'تمت إعادة تعيين البيانات التجريبية',
+        'Demo data reset'
+      ),
+      'info'
+    );
   };
 
   const isOwner = currentUser?.role === 'owner';
@@ -360,6 +460,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         triggerBackup,
         exportFullExcel,
         exportReportExcel,
+        language,
+        setLanguage,
         toggleLanguage,
         toggleDarkMode,
         t,

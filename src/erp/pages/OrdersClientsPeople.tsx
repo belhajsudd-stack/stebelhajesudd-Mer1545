@@ -14,10 +14,11 @@ import {
 import { useApp } from '../store';
 import { Order, OrderStatus, Worker } from '../types';
 import { formatMAD, nowTimestamp, todayDate } from '../components/Brand';
+import { translateTerm } from '../i18n';
 
 /* ---------------- 5. ORDERS (Site 1 + Chat) ---------------- */
 export const OrdersPage: React.FC = () => {
-  const { state, setState, currentUser, showToast, t } = useApp();
+  const { state, setState, currentUser, showToast, t, language } = useApp();
   const [statusFilter, setStatusFilter] = useState<'ALL' | OrderStatus>('ALL');
   const [activeOrderId, setActiveOrderId] = useState<string>(state.orders[0]?.id || '');
   const [msgText, setMsgText] = useState('');
@@ -31,7 +32,14 @@ export const OrdersPage: React.FC = () => {
       ...prev,
       orders: prev.orders.map((x) => (x.id === o.id ? { ...x, status: next } : x)),
     }));
-    showToast(`Commande ${o.id} → ${next}`, 'success');
+    showToast(
+      t(
+        `Commande ${o.id} → ${next}`,
+        `الطلب ${o.id} ← ${translateTerm(next, language)}`,
+        `Order ${o.id} → ${translateTerm(next, language)}`
+      ),
+      'success'
+    );
   };
 
   const sendMessage = (e: React.FormEvent) => {
@@ -48,7 +56,7 @@ export const OrdersPage: React.FC = () => {
                 {
                   id: `m-${Date.now()}`,
                   sender: 'team',
-                  author: currentUser?.name || 'MOTORXIA',
+                  author: currentUser?.name || 'STE BELHAJ SUD',
                   text: msgText.trim(),
                   time: nowTimestamp().slice(11, 16),
                 },
@@ -63,11 +71,15 @@ export const OrdersPage: React.FC = () => {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#000000] dark:text-white">
-          {t('Commandes Site 1', 'كوموندات الموقع 1')}
+        <h1 className="text-[28px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
+          {t('Commandes Site 1', 'طلبات الموقع 1', 'Site 1 Orders')}
         </h1>
         <p className="text-xs sm:text-sm text-[#777777] dark:text-neutral-300">
-          Nouveau → Appelé → Vendu → Livré → Annulé · Chat client intégré
+          {t(
+            'Nouveau → Appelé → Vendu → Livré → Annulé · Chat client intégré',
+            'جديد ← تم الاتصال ← مباع ← تم التوصيل ← ملغى · محادثة العميل المدمجة',
+            'New → Called → Sold → Delivered → Cancelled · Integrated client chat'
+          )}
         </p>
       </div>
 
@@ -76,9 +88,11 @@ export const OrdersPage: React.FC = () => {
           <button
             key={s}
             onClick={() => setStatusFilter(s)}
-            className={`px-3.5 py-1.5 rounded-full text-xs font-medium ${statusFilter === s ? 'mx-btn-primary' : 'bg-white border border-[#EAE7E0] text-[#000000]'}`}
+            className={`px-3.5 py-1.5 rounded-full text-xs font-medium ${statusFilter === s ? 'mx-btn-primary' : 'bg-white border border-[#D6E2F0] text-[#000000]'}`}
           >
-            {s === 'ALL' ? `Toutes (${state.orders.length})` : s}
+            {s === 'ALL'
+              ? t(`Toutes (${state.orders.length})`, `الكل (${state.orders.length})`, `All (${state.orders.length})`)
+              : translateTerm(s, language)}
           </button>
         ))}
       </div>
@@ -89,17 +103,19 @@ export const OrdersPage: React.FC = () => {
             <div
               key={o.id}
               onClick={() => setActiveOrderId(o.id)}
-              className={`mx-card p-4 cursor-pointer transition-all ${activeOrder?.id === o.id ? 'border-2 border-[#111111]' : 'hover:border-[#9EC5F2]'}`}
+              className={`mx-card p-4 cursor-pointer transition-all ${activeOrder?.id === o.id ? 'border-2 border-[#1A3A7A]' : 'hover:border-[#C7D6EA]'}`}
             >
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
-                  <div className="text-xs text-[#64748B] tabular-nums">{o.id} · {o.source} · {o.createdAt}</div>
-                  <div className="font-serif font-bold text-base text-[#000000] dark:text-white mt-0.5">{o.clientName}</div>
+                  <div className="text-xs text-[#64748B] tabular-nums">{o.id} · {translateTerm(o.source, language)} · {o.createdAt}</div>
+                  <div className="font-bold text-base text-[#000000] dark:text-white mt-0.5">{o.clientName}</div>
                   <div className="text-xs text-[#777777]">{o.city} — {o.address} · {o.phone}</div>
                 </div>
-                <div className="text-right">
+                <div className="text-end">
                   <div className="text-lg font-bold tabular-nums text-[#000000] dark:text-white">{formatMAD(o.total)}</div>
-                  <div className="text-[11px] text-[#64748B] tabular-nums">Livraison: {formatMAD(o.deliveryFee)}</div>
+                  <div className="text-[11px] text-[#64748B] tabular-nums">
+                    {t('Livraison', 'التوصيل', 'Delivery')}: {formatMAD(o.deliveryFee)}
+                  </div>
                 </div>
               </div>
               <div className="mt-2.5 text-xs text-[#334155] dark:text-neutral-200">
@@ -107,16 +123,14 @@ export const OrdersPage: React.FC = () => {
                   <span key={idx}>{it.qty}× {it.name}{idx < o.items.length - 1 ? ' · ' : ''}</span>
                 ))}
               </div>
-              <div className="mt-3 pt-3 border-t border-[#F4F2EC] flex items-center gap-1.5 flex-wrap">
+              <div className="mt-3 pt-3 border-t border-[#F2F6FC] flex items-center gap-1.5 flex-wrap">
                 {statuses.map((st) => (
                   <button
                     key={st}
                     onClick={(e) => { e.stopPropagation(); updateStatus(o, st); }}
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors ${
-                      o.status === st ? 'bg-[#000000] text-white' : 'bg-[#F8F6F1] text-[#777777] hover:bg-[#F0EDE6]'
-                    }`}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors ${ o.status === st ? 'bg-[#FF7A00] text-white' : 'bg-[#F2F6FC] text-[#777777] hover:bg-[#E2EAF4]' }`}
                   >
-                    {st}
+                    {translateTerm(st, language)}
                   </button>
                 ))}
               </div>
@@ -126,44 +140,42 @@ export const OrdersPage: React.FC = () => {
 
         {/* Chat panel */}
         <div className="mx-card p-5 lg:col-span-2 flex flex-col h-[460px]">
-          <div className="flex items-center gap-2 pb-3 border-b border-[#F0EDE6]">
-            <MessageSquare className="w-4 h-4 text-[#111111]" />
+          <div className="flex items-center gap-2 pb-3 border-b border-[#E2EAF4]">
+            <MessageSquare className="w-4 h-4 text-[#1A3A7A]" />
             <div className="min-w-0">
-              <div className="font-serif font-bold text-sm text-[#000000] dark:text-white truncate">
-                Chat · {activeOrder?.clientName || 'Sélectionner'}
+              <div className="font-bold text-sm text-[#000000] dark:text-white truncate">
+                {t('Chat', 'محادثة', 'Chat')} · {activeOrder?.clientName || t('Sélectionner', 'اختر طلبًا', 'Select')}
               </div>
               <div className="text-[11px] text-[#64748B]">{activeOrder?.phone}</div>
             </div>
           </div>
           <div className="flex-1 overflow-y-auto py-3 space-y-2.5">
             {activeOrder?.messages.length === 0 ? (
-              <div className="text-center text-xs text-[#64748B] py-10">Aucun message pour cette commande</div>
+              <div className="text-center text-xs text-[#64748B] py-10">
+                {t('Aucun message pour cette commande', 'لا توجد رسائل لهذا الطلب', 'No messages for this order')}
+              </div>
             ) : (
               activeOrder?.messages.map((m) => (
                 <div
                   key={m.id}
-                  className={`max-w-[85%] rounded-2xl px-3.5 py-2 text-xs ${
-                    m.sender === 'team'
-                      ? 'ml-auto bg-gradient-to-br from-[#111111] to-[#000000] text-white'
-                      : 'bg-[#F8F6F1] text-[#0F172A] border border-[#F0EDE6]'
-                  }`}
+                  className={`max-w-[85%] rounded-2xl px-3.5 py-2 text-xs ${ m.sender === 'team' ? 'ms-auto bg-[#FF7A00] text-white' : 'bg-[#F2F6FC] text-[#0F172A] border border-[#E2EAF4]' }`}
                 >
-                  <div className="font-medium leading-snug">{m.text}</div>
-                  <div className={`text-[10px] mt-1 ${m.sender === 'team' ? 'text-neutral-400' : 'text-[#64748B]'}`}>
+                  <div className="font-medium">{m.text}</div>
+                  <div className={`text-[10px] mt-1 ${m.sender === 'team' ? 'text-white/80' : 'text-[#64748B]'}`}>
                     {m.author} · {m.time}
                   </div>
                 </div>
               ))
             )}
           </div>
-          <form onSubmit={sendMessage} className="pt-2 border-t border-[#F0EDE6] flex gap-2">
+          <form onSubmit={sendMessage} className="pt-2 border-t border-[#E2EAF4] flex gap-2">
             <input
               value={msgText}
               onChange={(e) => setMsgText(e.target.value)}
-              placeholder="Écrire au client..."
+              placeholder={t('Écrire au client...', 'اكتب رسالة للعميل...', 'Write to client...')}
               className="mx-input flex-1 px-3 py-2 text-xs"
             />
-            <button type="submit" aria-label="Envoyer" className="mx-btn-primary w-9 h-9 flex items-center justify-center shrink-0">
+            <button type="submit" aria-label={t('Envoyer', 'إرسال', 'Send')} className="mx-btn-primary w-9 h-9 flex items-center justify-center shrink-0">
               <Send className="w-4 h-4" />
             </button>
           </form>
@@ -175,7 +187,7 @@ export const OrdersPage: React.FC = () => {
 
 /* ---------------- 6. CLIENTS ---------------- */
 export const ClientsPage: React.FC = () => {
-  const { state, setState, currentUser, showToast, t } = useApp();
+  const { state, setState, currentUser, showToast, t, language } = useApp();
   const [search, setSearch] = useState('');
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState({ name: '', phone: '', city: 'Agadir', address: '', type: 'Garage' as const, creditLimit: 2000, notes: '' });
@@ -209,35 +221,43 @@ export const ClientsPage: React.FC = () => {
     }));
     setAdding(false);
     setForm({ name: '', phone: '', city: 'Agadir', address: '', type: 'Garage', creditLimit: 2000, notes: '' });
-    showToast('Client ajouté', 'success');
+    showToast(t('Client ajouté', 'تمت إضافة العميل', 'Client added'), 'success');
   };
 
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#000000] dark:text-white">{t('Clients', 'الزبناء')}</h1>
-          <p className="text-xs sm:text-sm text-[#777777] dark:text-neutral-300">Historique, points fidélité, notes et note client</p>
+          <h1 className="text-[28px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
+            {t('Clients', 'العملاء', 'Clients')}
+          </h1>
+          <p className="text-xs sm:text-sm text-[#777777] dark:text-neutral-300">
+            {t(
+              'Historique, points fidélité, notes et note client',
+              'السجل، نقاط الولاء، الملاحظات وتقييم العميل',
+              'Purchase history, loyalty points, notes and client rating'
+            )}
+          </p>
         </div>
         <button onClick={() => setAdding(!adding)} className="mx-btn-primary px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5">
-          <Plus className="w-4 h-4" /> Nouveau client
+          <Plus className="w-4 h-4" /> {t('Nouveau client', 'عميل جديد', 'New Client')}
         </button>
       </div>
 
       {adding && (
         <form onSubmit={addClient} className="mx-card p-5 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-          <input required placeholder="Nom client / Garage" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="mx-input px-3 py-2" />
-          <input placeholder="Téléphone" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className="mx-input px-3 py-2" />
-          <input placeholder="Ville" value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} className="mx-input px-3 py-2" />
-          <input placeholder="Adresse" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} className="mx-input px-3 py-2 sm:col-span-2" />
-          <button type="submit" className="mx-btn-primary px-4 py-2 font-semibold">Enregistrer</button>
+          <input required placeholder={t('Nom client / Garage', 'اسم العميل / الكراج', 'Client / Garage Name')} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="mx-input px-3 py-2" />
+          <input placeholder={t('Téléphone', 'الهاتف', 'Phone')} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className="mx-input px-3 py-2" />
+          <input placeholder={t('Ville', 'المدينة', 'City')} value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} className="mx-input px-3 py-2" />
+          <input placeholder={t('Adresse', 'العنوان', 'Address')} value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} className="mx-input px-3 py-2 sm:col-span-2" />
+          <button type="submit" className="mx-btn-primary px-4 py-2 font-semibold">{t('Enregistrer', 'حفظ', 'Save')}</button>
         </form>
       )}
 
       <input
         value={search}
         onChange={(e) => setSearch(e.target.value)}
-        placeholder="Rechercher par nom ou ville..."
+        placeholder={t('Rechercher par nom ou ville...', 'البحث بالاسم أو المدينة...', 'Search by name or city...')}
         className="mx-input w-full max-w-md px-4 py-2.5 text-sm"
       />
 
@@ -246,29 +266,29 @@ export const ClientsPage: React.FC = () => {
           <div key={c.id} className="mx-card p-5 space-y-3">
             <div className="flex items-start justify-between gap-2">
               <div>
-                <div className="text-[11px] font-medium text-[#111111]">{c.type} · {c.city}</div>
-                <h3 className="font-serif font-bold text-lg text-[#000000] dark:text-white">{c.name}</h3>
+                <div className="text-[11px] font-medium text-[#1A3A7A]">{translateTerm(c.type, language)} · {c.city}</div>
+                <h3 className="text-[16px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">{c.name}</h3>
                 <div className="text-xs text-[#64748B] flex items-center gap-1 mt-0.5"><Phone className="w-3 h-3" /> {c.phone} · {c.address}</div>
               </div>
-              <div className="flex items-center gap-0.5 text-[#8A6D2B]" aria-label={`${c.rating} étoiles`}>
+              <div className="flex items-center gap-0.5 text-[#1A3A7A]" aria-label={t(`${c.rating} étoiles`, `${c.rating} نجوم`, `${c.rating} stars`)}>
                 {Array.from({ length: c.rating }).map((_, i) => <Star key={i} className="w-3.5 h-3.5 fill-current" />)}
               </div>
             </div>
-            <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[#F4F2EC] text-xs tabular-nums">
+            <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[#F2F6FC] text-xs tabular-nums">
               <div>
-                <div className="text-[#64748B]">Achats ({c.purchasesCount})</div>
+                <div className="text-[#64748B]">{t('Achats', 'المشتريات', 'Purchases')} ({c.purchasesCount})</div>
                 <div className="font-bold text-[#000000] dark:text-white">{formatMAD(c.totalSpent)}</div>
               </div>
               <div>
-                <div className="text-[#64748B]">Fidélité</div>
-                <div className="font-bold text-[#111111]">{c.loyaltyPoints} pts</div>
+                <div className="text-[#64748B]">{t('Fidélité', 'الولاء', 'Loyalty')}</div>
+                <div className="font-bold text-[#1A3A7A]">{c.loyaltyPoints} {t('pts', 'نقطة', 'pts')}</div>
               </div>
               <div>
-                <div className="text-[#64748B]">Dette / Plafond</div>
-                <div className={`font-bold ${c.debt > 0 ? 'text-[#8A6D2B]' : 'text-[#111111]'}`}>{formatMAD(c.debt)}</div>
+                <div className="text-[#64748B]">{t('Dette / Plafond', 'الدين / السقف', 'Debt / Limit')}</div>
+                <div className="font-bold text-[#1A3A7A]">{formatMAD(c.debt)}</div>
               </div>
             </div>
-            {c.notes && <div className="text-xs text-[#777777] bg-[#FAF9F6] rounded-xl px-3 py-2">{c.notes}</div>}
+            {c.notes && <div className="text-xs text-[#777777] bg-[#F8FAFD] rounded-xl px-3 py-2">{c.notes}</div>}
           </div>
         ))}
       </div>
@@ -278,10 +298,10 @@ export const ClientsPage: React.FC = () => {
 
 /* ---------------- 7. WORKERS (HR + Self-Sheet for Worker/Guard) ---------------- */
 export const WorkersPage: React.FC = () => {
-  const { state, setState, currentUser, isOwner, showToast, t } = useApp();
+  const { state, setState, currentUser, isOwner, showToast, t, language } = useApp();
   const [advanceModal, setAdvanceModal] = useState<Worker | null>(null);
   const [advAmount, setAdvAmount] = useState(200);
-  const [advReason, setAdvReason] = useState('Avance salaire');
+  const [advReason, setAdvReason] = useState(translateTerm('Avance salaire', language));
 
   const isWorkerRole = currentUser?.role === 'worker';
   const workersToShow = isWorkerRole
@@ -317,20 +337,27 @@ export const WorkersPage: React.FC = () => {
           : w
       ),
     }));
-    showToast(`Avance de ${formatMAD(advAmount)} déduite automatiquement`, 'success');
+    showToast(
+      t(
+        `Avance de ${formatMAD(advAmount)} déduite automatiquement`,
+        `تم خصم سلفة ${formatMAD(advAmount)} تلقائيًا`,
+        `Advance of ${formatMAD(advAmount)} deducted automatically`
+      ),
+      'success'
+    );
     setAdvanceModal(null);
   };
 
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#000000] dark:text-white">
-          {isWorkerRole ? t('Ma Fiche Employé', 'الورقة ديالي') : t('Employés & Paie', 'الخدامة والخلاص')}
+        <h1 className="text-[28px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
+          {isWorkerRole ? t('Ma Fiche Employé', 'ملفي الوظيفي', 'My Employee Sheet') : t('Employés & Paie', 'الموظفون والرواتب', 'Employees & Payroll')}
         </h1>
         <p className="text-xs sm:text-sm text-[#777777] dark:text-neutral-300">
           {isWorkerRole
-            ? 'Jours travaillés, avances, reste à payer et congés'
-            : 'Ouvrier / Employé / Chauffeur / Gardien · Calcul salaire auto, avances, CNSS, CDD/CDI'}
+            ? t('Jours travaillés, avances, reste à payer et congés', 'أيام العمل، السلف، الصافي المستحق والإجازات', 'Days worked, advances, net balance due and leave')
+            : t('Ouvrier / Employé / Chauffeur / Gardien · Calcul salaire auto, avances, CNSS, CDD/CDI', 'عامل / موظف / سائق / حارس · حساب الراتب التلقائي، السلف، CNSS، CDD/CDI', 'Worker / Employee / Driver / Guard · Auto salary calc, advances, CNSS, CDD/CDI')}
         </p>
       </div>
 
@@ -343,55 +370,53 @@ export const WorkersPage: React.FC = () => {
             <div key={w.id} className="mx-card p-5 space-y-4">
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <div className="text-[11px] font-semibold text-[#111111]">
-                    {w.type} · {w.contractType}{w.contractEnd ? ` (fin ${w.contractEnd})` : ''} · {w.cnss ? 'CNSS Oui' : 'Sans CNSS'}
+                  <div className="text-[11px] font-semibold text-[#1A3A7A]">
+                    {translateTerm(w.type, language)} · {w.contractType}{w.contractEnd ? ` (${t('fin', 'نهاية', 'ends')} ${w.contractEnd})` : ''} · {w.cnss ? t('CNSS Oui', 'CNSS نعم', 'CNSS Yes') : t('Sans CNSS', 'بدون CNSS', 'No CNSS')}
                   </div>
-                  <h3 className="font-serif text-xl font-bold text-[#000000] dark:text-white">{w.name}</h3>
+                  <h3 className="text-[16px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">{w.name}</h3>
                   <div className="text-xs text-[#64748B]">{w.phone}</div>
                 </div>
                 {isOwner && (
                   <button
                     onClick={() => togglePresence(w.id)}
-                    className={`px-3 py-1 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 ${
-                      w.presentToday ? 'bg-[#F8F6F1] text-[#000000] border border-[#E5E1D8]' : 'bg-red-50 text-red-700 border border-red-200'
-                    }`}
+                    className={`px-3 py-1 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 ${ w.presentToday ? 'bg-[#F2F6FC] text-[#000000] border border-[#D6E2F0]' : 'bg-[#F2F6FC] text-[#1A3A7A] border border-[#C7D6EA]' }`}
                   >
                     {w.presentToday ? <CheckCircle2 className="w-3.5 h-3.5" /> : <XCircle className="w-3.5 h-3.5" />}
-                    {w.presentToday ? 'Présent' : 'Absent'}
+                    {w.presentToday ? t('Présent', 'حاضر', 'Present') : t('Absent', 'غائب', 'Absent')}
                   </button>
                 )}
               </div>
 
-              <div className="grid grid-cols-3 gap-2 text-xs tabular-nums bg-[#FAF9F6] dark:bg-[#1A1A1A] rounded-2xl p-3">
+              <div className="grid grid-cols-3 gap-2 text-xs tabular-nums bg-[#F8FAFD] dark:bg-[#1A1A1A] rounded-2xl p-3">
                 <div>
-                  <div className="text-[#64748B]">Jours</div>
-                  <div className="font-bold text-[#000000] dark:text-white">{w.daysWorked} j</div>
+                  <div className="text-[#64748B]">{t('Jours', 'الأيام', 'Days')}</div>
+                  <div className="font-bold text-[#000000] dark:text-white">{w.daysWorked} {t('j', 'ي', 'd')}</div>
                 </div>
                 <div>
-                  <div className="text-[#64748B]">Brut ({w.salaryMode})</div>
+                  <div className="text-[#64748B]">{t('Brut', 'الإجمالي', 'Gross')} ({translateTerm(w.salaryMode, language)})</div>
                   <div className="font-bold text-[#000000] dark:text-white">{formatMAD(gross)}</div>
                 </div>
                 <div>
-                  <div className="text-[#64748B]">Congé restant</div>
-                  <div className="font-bold text-[#111111]">{w.leaveDaysLeft} j</div>
+                  <div className="text-[#64748B]">{t('Congé restant', 'رصيد الإجازة', 'Leave Left')}</div>
+                  <div className="font-bold text-[#1A3A7A]">{w.leaveDaysLeft} {t('j', 'ي', 'd')}</div>
                 </div>
                 <div>
-                  <div className="text-[#64748B]">Déplacement</div>
+                  <div className="text-[#64748B]">{t('Déplacement', 'بدل التنقل', 'Travel')}</div>
                   <div className="font-semibold">+{formatMAD(w.deplacement)}</div>
                 </div>
                 <div>
-                  <div className="text-[#64748B]">Primes</div>
+                  <div className="text-[#64748B]">{t('Primes', 'المكافآت', 'Bonuses')}</div>
                   <div className="font-semibold">+{formatMAD(w.primes)}</div>
                 </div>
                 <div>
-                  <div className="text-[#64748B]">Avances</div>
-                  <div className="font-semibold text-red-600">−{formatMAD(w.advances)}</div>
+                  <div className="text-[#64748B]">{t('Avances', 'السلف', 'Advances')}</div>
+                  <div className="font-semibold text-[#FF7A00]">−{formatMAD(w.advances)}</div>
                 </div>
               </div>
 
               <div className="flex items-center justify-between pt-1">
                 <div>
-                  <div className="text-[11px] text-[#64748B]">Reste à payer net</div>
+                  <div className="text-[11px] text-[#64748B]">{t('Reste à payer net', 'الصافي المستحق للدفع', 'Net Balance Due')}</div>
                   <div className="text-xl font-bold tabular-nums text-[#000000] dark:text-white">{formatMAD(net)}</div>
                 </div>
                 <div className="flex gap-2">
@@ -400,22 +425,34 @@ export const WorkersPage: React.FC = () => {
                       onClick={() => {
                         setState((prev) => ({
                           ...prev,
-                          workers: prev.workers.map((x) => (x.id === w.id ? { ...x, leaveRequest: `Demande envoyée le ${todayDate()}` } : x)),
+                          workers: prev.workers.map((x) => (x.id === w.id ? { ...x, leaveRequest: t(`Demande envoyée le ${todayDate()}`, `تم إرسال الطلب يوم ${todayDate()}`, `Request sent on ${todayDate()}`) } : x)),
                         }));
-                        showToast('Demande de congé envoyée au Propriétaire', 'success');
+                        showToast(t('Demande de congé envoyée au Propriétaire', 'تم إرسال طلب الإجازة للمالك', 'Leave request sent to the Owner'), 'success');
                       }}
                       className="mx-btn-primary px-4 py-1.5 text-xs font-semibold"
                     >
-                      Demander congé
+                      {t('Demander congé', 'طلب إجازة', 'Request Leave')}
                     </button>
                   )}
                   {isOwner && (
                     <>
-                      <button onClick={() => setAdvanceModal(w)} className="mx-btn-outline px-3 py-1.5 text-xs font-semibold">
-                        + Avance
+                      <button onClick={() => { setAdvReason(translateTerm('Avance salaire', language)); setAdvanceModal(w); }} className="mx-btn-outline px-3 py-1.5 text-xs font-semibold">
+                        + {t('Avance', 'سلفة', 'Advance')}
                       </button>
-                      <button onClick={() => showToast(`Contrat ${w.contractType} PDF prêt pour ${w.name}`, 'info')} className="mx-btn-primary px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1">
-                        <FileText className="w-3.5 h-3.5" /> Contrat
+                      <button
+                        onClick={() =>
+                          showToast(
+                            t(
+                              `Contrat ${w.contractType} PDF prêt pour ${w.name}`,
+                              `عقد ${w.contractType} بصيغة PDF جاهز لـ ${w.name}`,
+                              `${w.contractType} contract PDF ready for ${w.name}`
+                            ),
+                            'info'
+                          )
+                        }
+                        className="mx-btn-primary px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1"
+                      >
+                        <FileText className="w-3.5 h-3.5" /> {t('Contrat', 'العقد', 'Contract')}
                       </button>
                     </>
                   )}
@@ -423,9 +460,9 @@ export const WorkersPage: React.FC = () => {
               </div>
 
               {(expiringSoon || w.leaveRequest) && (
-                <div className="text-[11px] text-[#8A6D2B] bg-[#FFF3D6] border border-[#EBDAB0] rounded-xl px-3 py-2">
-                  {expiringSoon && <div>Alerte fin CDD : {w.contractEnd}</div>}
-                  {w.leaveRequest && <div>Congé : {w.leaveRequest}</div>}
+                <div className="text-[11px] text-[#1A3A7A] bg-[#FFF4E8] border border-[#D6E2F0] rounded-xl px-3 py-2">
+                  {expiringSoon && <div>{t('Alerte fin CDD', 'تنبيه انتهاء عقد CDD', 'CDD end alert')} : {w.contractEnd}</div>}
+                  {w.leaveRequest && <div>{t('Congé', 'الإجازة', 'Leave')} : {w.leaveRequest}</div>}
                 </div>
               )}
             </div>
@@ -436,12 +473,14 @@ export const WorkersPage: React.FC = () => {
       {advanceModal && (
         <div className="fixed inset-0 z-50 bg-[#000000]/30 backdrop-blur-sm flex items-center justify-center p-4">
           <form onSubmit={addAdvance} className="mx-card w-full max-w-sm p-5 space-y-3 text-xs">
-            <h3 className="font-serif text-lg font-bold text-[#000000]">Nouvelle avance · {advanceModal.name}</h3>
+            <h3 className="text-[16px] font-semibold text-[#0F2A4A] leading-[1.5] text-start">
+              {t('Nouvelle avance', 'سلفة جديدة', 'New Advance')} · {advanceModal.name}
+            </h3>
             <input type="number" min={1} value={advAmount} onChange={(e) => setAdvAmount(Number(e.target.value))} className="mx-input w-full px-3 py-2 tabular-nums" />
-            <input value={advReason} onChange={(e) => setAdvReason(e.target.value)} className="mx-input w-full px-3 py-2" placeholder="Motif" />
+            <input value={advReason} onChange={(e) => setAdvReason(e.target.value)} className="mx-input w-full px-3 py-2" placeholder={t('Motif', 'السبب', 'Reason')} />
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setAdvanceModal(null)} className="mx-btn-outline px-4 py-2 font-semibold">Annuler</button>
-              <button type="submit" className="mx-btn-primary px-4 py-2 font-semibold">Déduire du salaire</button>
+              <button type="button" onClick={() => setAdvanceModal(null)} className="mx-btn-outline px-4 py-2 font-semibold">{t('Annuler', 'إلغاء', 'Cancel')}</button>
+              <button type="submit" className="mx-btn-primary px-4 py-2 font-semibold">{t('Déduire du salaire', 'خصم من الراتب', 'Deduct from Salary')}</button>
             </div>
           </form>
         </div>
@@ -480,38 +519,51 @@ export const SuppliersPage: React.FC = () => {
         ...prev.documents,
       ],
     }));
-    showToast(`Bon de commande envoyé à ${supName} (${moq}× ${prodName})`, 'success');
+    showToast(
+      t(
+        `Bon de commande envoyé à ${supName} (${moq}× ${prodName})`,
+        `تم إرسال طلب الشراء إلى ${supName} (${moq}× ${prodName})`,
+        `Purchase order sent to ${supName} (${moq}× ${prodName})`
+      ),
+      'success'
+    );
   };
 
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#000000] dark:text-white">{t('Fournisseurs', 'الموردين')}</h1>
-        <p className="text-xs sm:text-sm text-[#777777]">Comparaison des prix et commande directe</p>
+        <h1 className="text-[28px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
+          {t('Fournisseurs', 'المورّدون', 'Suppliers')}
+        </h1>
+        <p className="text-xs sm:text-sm text-[#777777]">
+          {t('Comparaison des prix et commande directe', 'مقارنة الأسعار والطلب المباشر', 'Price comparison and direct ordering')}
+        </p>
       </div>
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         {state.suppliers.map((s) => (
           <div key={s.id} className="mx-card p-5 space-y-3">
             <div className="flex items-start justify-between">
               <div>
-                <div className="text-[11px] font-semibold text-[#111111] inline-flex items-center gap-1"><Building2 className="w-3.5 h-3.5" /> {s.city}</div>
-                <h3 className="font-serif text-lg font-bold text-[#000000] dark:text-white">{s.name}</h3>
+                <div className="text-[11px] font-semibold text-[#1A3A7A] inline-flex items-center gap-1"><Building2 className="w-3.5 h-3.5" /> {s.city}</div>
+                <h3 className="text-[16px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">{s.name}</h3>
                 <div className="text-xs text-[#64748B]">{s.phone}</div>
               </div>
-              <div className="text-right text-xs">
-                <div className="text-[#64748B]">À payer</div>
-                <div className={`font-bold tabular-nums ${s.amountWeOwe > 0 ? 'text-[#8A6D2B]' : 'text-[#111111]'}`}>{formatMAD(s.amountWeOwe)}</div>
+              <div className="text-end text-xs">
+                <div className="text-[#64748B]">{t('À payer', 'المستحق دفعه', 'Amount Due')}</div>
+                <div className="font-bold tabular-nums text-[#1A3A7A]">{formatMAD(s.amountWeOwe)}</div>
               </div>
             </div>
-            <div className="space-y-2 border-t border-[#F4F2EC] pt-3">
+            <div className="space-y-2 border-t border-[#F2F6FC] pt-3">
               {s.products.map((p, idx) => (
-                <div key={idx} className="flex items-center justify-between text-xs bg-[#FAF9F6] rounded-xl px-3 py-2">
+                <div key={idx} className="flex items-center justify-between text-xs bg-[#F8FAFD] rounded-xl px-3 py-2">
                   <div>
                     <div className="font-semibold text-[#000000]">{p.name}</div>
-                    <div className="text-[11px] text-[#64748B] tabular-nums">MOQ: {p.moq} · {formatMAD(p.unitPrice)}/u.</div>
+                    <div className="text-[11px] text-[#64748B] tabular-nums">
+                      MOQ: {p.moq} · {formatMAD(p.unitPrice)}/{t('u.', 'وحدة', 'unit')}
+                    </div>
                   </div>
                   <button onClick={() => orderDirect(s.name, p.name, p.unitPrice, p.moq)} className="mx-btn-primary px-3 py-1 text-[11px] font-semibold">
-                    Commander
+                    {t('Commander', 'طلب', 'Order')}
                   </button>
                 </div>
               ))}
@@ -530,32 +582,40 @@ export const DistributorsPage: React.FC = () => {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#000000] dark:text-white">{t('Distributeurs', 'الموزعين')}</h1>
-        <p className="text-xs sm:text-sm text-[#777777]">Tarifs spéciaux, quantités et ventes mensuelles par distributeur</p>
+        <h1 className="text-[28px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
+          {t('Distributeurs', 'الموزّعون', 'Distributors')}
+        </h1>
+        <p className="text-xs sm:text-sm text-[#777777]">
+          {t(
+            'Tarifs spéciaux, quantités et ventes mensuelles par distributeur',
+            'الأسعار الخاصة، الكميات والمبيعات الشهرية لكل موزّع',
+            'Special pricing, volumes and monthly sales per distributor'
+          )}
+        </p>
       </div>
       <div className="mx-card p-5 overflow-x-auto">
-        <table className="w-full text-left border-collapse text-xs">
+        <table className="w-full text-start border-collapse text-xs">
           <thead>
-            <tr className="border-b border-[#F0EDE6] text-[#777777]">
-              <th className="py-2 pr-3">Distributeur</th>
-              <th className="py-2 px-2">Ville</th>
-              <th className="py-2 px-2">Remise spéciale</th>
-              <th className="py-2 px-2 text-right">Volume / mois</th>
-              <th className="py-2 px-2 text-right">CA mensuel</th>
-              <th className="py-2 pl-2 text-right">Fin contrat</th>
+            <tr className="border-b border-[#E2EAF4] text-[#777777]">
+              <th className="py-2 pe-3 text-start">{t('Distributeur', 'الموزّع', 'Distributor')}</th>
+              <th className="py-2 px-2 text-start">{t('Ville', 'المدينة', 'City')}</th>
+              <th className="py-2 px-2 text-start">{t('Remise spéciale', 'الخصم الخاص', 'Special Discount')}</th>
+              <th className="py-2 px-2 text-end">{t('Volume / mois', 'الحجم / شهر', 'Volume / mo')}</th>
+              <th className="py-2 px-2 text-end">{t('CA mensuel', 'المبيعات الشهرية', 'Monthly Revenue')}</th>
+              <th className="py-2 ps-2 text-end">{t('Fin contrat', 'نهاية العقد', 'Contract End')}</th>
             </tr>
           </thead>
           <tbody>
             {state.distributors.map((d) => (
-              <tr key={d.id} className="border-b border-[#F8F6F1] last:border-0">
-                <td className="py-3 pr-3 font-semibold text-[#000000] dark:text-white inline-flex items-center gap-2">
-                  <Truck className="w-4 h-4 text-[#111111]" /> {d.name}
+              <tr key={d.id} className="border-b border-[#F2F6FC] last:border-0">
+                <td className="py-3 pe-3 font-semibold text-[#000000] dark:text-white inline-flex items-center gap-2">
+                  <Truck className="w-4 h-4 text-[#1A3A7A]" /> {d.name}
                 </td>
                 <td className="py-3 px-2">{d.city}</td>
-                <td className="py-3 px-2 font-bold text-[#8A6D2B] tabular-nums">−{d.specialDiscountPct}%</td>
-                <td className="py-3 px-2 text-right tabular-nums">{d.qtyMonthly} u.</td>
-                <td className="py-3 px-2 text-right tabular-nums font-bold text-[#000000]">{formatMAD(d.salesMonthly)}</td>
-                <td className="py-3 pl-2 text-right tabular-nums text-[#64748B]">{d.contractEnd}</td>
+                <td className="py-3 px-2 font-bold text-[#1A3A7A] tabular-nums">−{d.specialDiscountPct}%</td>
+                <td className="py-3 px-2 text-end tabular-nums">{d.qtyMonthly} {t('u.', 'وحدة', 'u.')}</td>
+                <td className="py-3 px-2 text-end tabular-nums font-bold text-[#000000]">{formatMAD(d.salesMonthly)}</td>
+                <td className="py-3 ps-2 text-end tabular-nums text-[#64748B]">{d.contractEnd}</td>
               </tr>
             ))}
           </tbody>

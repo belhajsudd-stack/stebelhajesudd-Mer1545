@@ -44,7 +44,7 @@ app.post('/api/ai/assistant', async (req, res) => {
     const { prompt, context, language } = req.body as {
       prompt?: string;
       context?: Record<string, unknown>;
-      language?: 'darija' | 'fr';
+      language?: string;
     };
 
     if (!prompt || typeof prompt !== 'string') {
@@ -52,12 +52,25 @@ app.post('/api/ai/assistant', async (req, res) => {
       return;
     }
 
-    const langInstruction =
-      language === 'fr'
-        ? 'Réponds en français clair, direct et actionnable pour un gérant de magasin d’huile moteur à Marrakech.'
-        : 'Jawb b Darija Maghribiya sahla w mkhalt m3a Français technique (bhal: stock, rupture, prix, bénéfice, client, commande). Koun moukhtasar w 3ti نصائح عملية.';
+    const langInstructions: Record<string, string> = {
+      darija: 'جاوب بالدارجة المغربية الواضحة والمحترمة (ماشي الفصحى) مع مصطلحات مهنية بسيطة. كون مختصر وعطي نصائح عملية.',
+      tzm: 'Err s Tmaziɣt (ⵜⴰⵎⴰⵣⵉⵖⵜ - Tifinagh + Latin) s tɣawla d umeslay n tnezzut.',
+      ar: 'أجب باللغة العربية الواضحة والمهنية مع ذكر المصطلحات التقنية البسيطة عند الحاجة. كن مختصرًا وقدم نصائح عملية.',
+      en: 'Reply in clear, direct, actionable professional English for an engine oil store manager in Agadir, Morocco.',
+      fr: 'Réponds en français clair, direct et actionnable pour un gérant de magasin d’huile moteur à Agadir.',
+      es: 'Responde en español claro, directo y práctico para un gerente de tienda de aceites de motor en Agadir, Marruecos.',
+      de: 'Antworte auf klarem, direktem und praxisnahem Deutsch für einen Motoröl-Geschäftsführer in Agadir, Marokko.',
+      it: 'Rispondi in italiano chiaro, diretto e pratico per un gestore di negozio di oli motore ad Agadir, Marocco.',
+      pt: 'Responda em português claro, direto e prático para um gerente de loja de óleos de motor em Agadir, Marrocos.',
+      nl: 'Antwoord in duidelijk, direct en praktisch Nederlands voor een motorolie-winkelmanager in Agadir, Marokko.',
+      tr: 'Agadir, Fas’taki bir motor yağı mağaza müdürü için net, doğrudan ve uygulanabilir Türkçe yanıt verin.',
+      ru: 'Отвечайте на ясном, деловом и практичном русском языке для управляющего магазином моторных масел в Агадире, Марокко.',
+      zh: '请用清晰、直接、实用的中文为摩洛哥阿加迪尔的机油店经理提供建议。',
+      hi: 'अगादीर, मोरक्को के एक इंजन ऑयल स्टोर प्रबंधक के लिए स्पष्ट, सीधे और व्यावहारिक हिंदी में उत्तर दें।',
+    };
+    const langInstruction = langInstructions[language || 'darija'] || langInstructions.darija;
 
-    const systemInstruction = `Tu es l'assistant métier de MOTORXIA, société d'huiles moteur à Marrakech, Maroc (devise: MAD / DH).
+    const systemInstruction = `Tu es l'assistant métier de STE BELHAJ SUD, société d'huiles moteur à Agadir, Maroc (devise: MAD / DH).
 ${langInstruction}
 Analyse les données réelles fournies (stock magasin/dépôt, ventes, dettes clients, dépenses, commandes) pour:
 1. Prédire les ruptures de stock
@@ -68,7 +81,7 @@ Ne cite jamais d'API, de code ni de métadonnées système. Formate en texte cla
 
     const inputText = `Demande utilisateur: ${prompt.slice(0, 1500)}
 
-Données MOTORXIA actuelles (JSON):
+Données STE BELHAJ SUD actuelles (JSON):
 ${JSON.stringify(context ?? {}).slice(0, 12000)}`;
 
     const interaction = await ai.interactions.create({
@@ -105,18 +118,31 @@ app.post('/api/ai/daily-summary', async (req, res) => {
 
     const { context, language } = req.body as {
       context?: Record<string, unknown>;
-      language?: 'darija' | 'fr';
+      language?: string;
     };
 
-    const langInstruction =
-      language === 'fr'
-        ? 'Rédige un résumé vocal du jour en 4 phrases courtes et naturelles en français (prêt à être lu à voix haute).'
-        : 'Kteb molakhas dyal lyoum b 4 joumal qssar w tabi3iyyin b Darija Maghribiya (avec mots simples en français pour les chiffres et huiles) bach ytkra b ssawt.';
+    const summaryLangInstructions: Record<string, string> = {
+      darija: 'كتب ملخص صوتي يومي ف 4 جمل قصيرة وطبيعية بالدارجة المغربية (ماشي الفصحى).',
+      tzm: 'Aru anqqis assan s 4 tifyar s Tmaziɣt (ⵜⴰⵎⴰⵣⵉⵖⵜ).',
+      ar: 'اكتب ملخصًا صوتيًا يوميًا في 4 جمل قصيرة وطبيعية باللغة العربية.',
+      en: 'Write a daily spoken summary in 4 short, natural English sentences.',
+      fr: 'Rédige un résumé vocal du jour en 4 phrases courtes et naturelles en français (prêt à être lu à voix haute).',
+      es: 'Redacta un resumen diario hablado en 4 frases cortas y naturales en español.',
+      de: 'Schreibe eine tägliche gesprochene Zusammenfassung in 4 kurzen, natürlichen deutschen Sätzen.',
+      it: 'Scrivi un riepilogo vocale quotidiano in 4 frasi brevi e naturali in italiano.',
+      pt: 'Escreva um resumo diário falado em 4 frases curtas e naturais em português.',
+      nl: 'Schrijf een dagelijkse gesproken samenvatting in 4 korte, natuurlijke Nederlandse zinnen.',
+      tr: '4 kısa ve doğal Türkçe cümleyle günlük sesli özet yazın.',
+      ru: 'Напишите ежедневную голосовую сводку из 4 коротких естественных предложений на русском языке.',
+      zh: '用 4 句简短自然的中文写一段每日语音摘要。',
+      hi: '4 छोटे और स्वाभाविक हिंदी वाक्यों में दैनिक वॉइस सारांश लिखें।',
+    };
+    const langInstruction = summaryLangInstructions[language || 'darija'] || summaryLangInstructions.darija;
 
     const interaction = await ai.interactions.create({
       model: 'gemini-helium',
-      input: `Génère le résumé vocal quotidien MOTORXIA à partir de ces chiffres:\n${JSON.stringify(context ?? {}).slice(0, 10000)}`,
-      system_instruction: `Tu es le conseiller vocal MOTORXIA Marrakech. ${langInstruction} N'utilise pas de markdown, d'astérisques ni d'emojis.`,
+      input: `Génère le résumé vocal quotidien STE BELHAJ SUD à partir de ces chiffres:\n${JSON.stringify(context ?? {}).slice(0, 10000)}`,
+      system_instruction: `Tu es le conseiller vocal STE BELHAJ SUD Agadir. ${langInstruction} N'utilise pas de markdown, d'astérisques ni d'emojis.`,
       store: false,
       generation_config: {
         thinking_level: 'low',

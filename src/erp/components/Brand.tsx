@@ -1,4 +1,6 @@
 import React from 'react';
+import { formatCurrency } from '../i18n';
+import type { Language } from '../types';
 
 export const MoroccanStarIcon: React.FC<{ className?: string }> = ({ className = 'w-7 h-7' }) => (
   <svg viewBox="0 0 60 60" fill="none" xmlns="http://www.w3.org/2000/svg" className={className} aria-hidden="true">
@@ -7,25 +9,26 @@ export const MoroccanStarIcon: React.FC<{ className?: string }> = ({ className =
   </svg>
 );
 
-export const OFFICIAL_LOGO_URL = '/assets/motorxia-logo-transparent.png';
+export const OFFICIAL_LOGO_URL = '/assets/ste-belhaj-sud-logo.png';
+export const OFFICIAL_LOGO_ON_DARK_URL = '/assets/ste-belhaj-sud-logo-on-dark.png';
 
 export const MotorxiaLogo: React.FC<{
   compact?: boolean;
   centered?: boolean;
   light?: boolean;
   large?: boolean;
-}> = ({ compact = false, centered = false, large = false }) => {
+}> = ({ compact = false, centered = false, light = false, large = false }) => {
   return (
     <div className={`logo flex items-center min-w-0 ${centered ? 'justify-center' : ''}`}>
       <img
-        src={OFFICIAL_LOGO_URL}
-        alt="MOTORXIA OIL"
+        src={light ? OFFICIAL_LOGO_ON_DARK_URL : OFFICIAL_LOGO_URL}
+        alt="STE BELHAJ SUD"
         className={`mx-logo-img block h-auto object-contain shrink-0 ${
           large
-            ? 'w-[240px] sm:w-[280px]'
+            ? 'w-[190px] sm:w-[230px]'
             : compact
-            ? 'w-[116px]'
-            : 'w-[168px]'
+            ? 'w-[54px] sm:w-[60px]'
+            : 'w-[120px]'
         }`}
       />
     </div>
@@ -48,7 +51,7 @@ export const ProductImage: React.FC<{
 
   if (errored || !src) {
     return (
-      <div className={`flex flex-col items-center justify-center bg-[#F6F4EE] text-black p-3 ${className}`}>
+      <div className={`flex flex-col items-center justify-center bg-[#F2F6FC] text-[#1A3A7A] p-3 ${className}`}>
         <MoroccanStarIcon className="w-7 h-7 opacity-60 mb-1" />
         <span className="text-[11px] font-semibold text-center leading-tight line-clamp-2">{alt}</span>
       </div>
@@ -66,8 +69,8 @@ export const ProductImage: React.FC<{
   );
 };
 
-export const formatMAD = (value: number): string => {
-  return `${new Intl.NumberFormat('fr-MA', { maximumFractionDigits: 2 }).format(Math.round(value * 100) / 100)} DH`;
+export const formatMAD = (value: number, lang?: Language): string => {
+  return formatCurrency(value, lang);
 };
 
 export const nowTimestamp = (): string => {

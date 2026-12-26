@@ -23,10 +23,11 @@ import {
 import { useApp } from '../store';
 import { DeliveryStatus } from '../types';
 import { formatMAD, nowTimestamp } from '../components/Brand';
+import { translateTerm } from '../i18n';
 
 /* ---------------- 15. DELIVERY & ZONES (Driver = Today Only, Zero Prices) ---------------- */
 export const DeliveryPage: React.FC = () => {
-  const { state, setState, currentUser, isOwner, showToast, t } = useApp();
+  const { state, setState, currentUser, isOwner, showToast, t, language } = useApp();
   const isDriver = currentUser?.role === 'driver';
   const deliveries = isDriver
     ? state.deliveries.filter((d) => d.date === 'today')
@@ -37,7 +38,14 @@ export const DeliveryPage: React.FC = () => {
       ...prev,
       deliveries: prev.deliveries.map((d) => (d.id === id ? { ...d, status } : d)),
     }));
-    showToast(`Statut livraison mis à jour : ${status}`, 'success');
+    showToast(
+      t(
+        `Statut livraison mis à jour : ${status}`,
+        `تم تحديث حالة التوصيل: ${translateTerm(status, language)}`,
+        `Delivery status updated: ${translateTerm(status, language)}`
+      ),
+      'success'
+    );
   };
 
   const updateZonePrice = (id: string, price: number) => {
@@ -54,13 +62,17 @@ export const DeliveryPage: React.FC = () => {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#000000] dark:text-white">
-          {isDriver ? t("Livraisons d'aujourd'hui", 'توصيلات اليوم') : t('Livraisons & Zones Maroc', 'التوصيل والمدن')}
+        <h1 className="text-[28px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
+          {isDriver ? t("Livraisons d'aujourd'hui", 'توصيلات اليوم', "Today's Deliveries") : t('Livraisons & Zones Maroc', 'التوصيل والمناطق بالمغرب', 'Deliveries & Morocco Zones')}
         </h1>
         <p className="text-xs sm:text-sm text-[#777777]">
           {isDriver
-            ? 'Uniquement vos livraisons du jour (sans prix ni livraisons de demain)'
-            : `Tarifs auto ajoutés à la facture · Livraison gratuite dès ${formatMAD(state.settings.freeDeliveryThreshold)}`}
+            ? t('Uniquement vos livraisons du jour (sans prix ni livraisons de demain)', 'توصيلات اليوم فقط (دون أسعار أو توصيلات الغد)', "Only today's deliveries (no prices or tomorrow's deliveries)")
+            : t(
+                `Tarifs auto ajoutés à la facture · Livraison gratuite dès ${formatMAD(state.settings.freeDeliveryThreshold)}`,
+                `تُضاف الأسعار تلقائيًا إلى الفاتورة · توصيل مجاني ابتداءً من ${formatMAD(state.settings.freeDeliveryThreshold)}`,
+                `Rates added automatically to invoices · Free delivery from ${formatMAD(state.settings.freeDeliveryThreshold)}`
+              )}
         </p>
       </div>
 
@@ -70,31 +82,29 @@ export const DeliveryPage: React.FC = () => {
           <div key={d.id} className="mx-card p-5 space-y-3">
             <div className="flex items-start justify-between gap-2">
               <div>
-                <div className="text-[11px] font-semibold text-[#111111] inline-flex items-center gap-1">
-                  <Truck className="w-3.5 h-3.5" /> {d.bonNumber} · {d.date === 'today' ? "Aujourd'hui" : 'Demain'} · <Clock className="w-3 h-3" /> {d.scheduledTime}
+                <div className="text-[11px] font-semibold text-[#1A3A7A] inline-flex items-center gap-1">
+                  <Truck className="w-3.5 h-3.5" /> {d.bonNumber} · {d.date === 'today' ? translateTerm("Aujourd'hui", language) : translateTerm('Demain', language)} · <Clock className="w-3 h-3" /> {d.scheduledTime}
                 </div>
-                <h3 className="font-serif text-lg font-bold text-[#000000] dark:text-white mt-0.5">{d.clientName}</h3>
+                <h3 className="text-[16px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start mt-0.5">{d.clientName}</h3>
                 <div className="text-xs text-[#777777] flex items-center gap-1"><MapPin className="w-3.5 h-3.5 shrink-0" /> {d.city} — {d.address}</div>
                 <div className="text-xs text-[#64748B] mt-1">{d.itemsSummary}</div>
               </div>
               {!isDriver && (
-                <div className="text-right">
+                <div className="text-end">
                   <div className="text-base font-bold tabular-nums text-[#000000]">{formatMAD(d.priceTotal)}</div>
                   <div className="text-[11px] text-[#64748B]">{d.driverName}</div>
                 </div>
               )}
             </div>
 
-            <div className="flex items-center gap-2 pt-2 border-t border-[#F4F2EC]">
+            <div className="flex items-center gap-2 pt-2 border-t border-[#F2F6FC]">
               {(['Sorti', 'En Route', 'Livré'] as DeliveryStatus[]).map((st) => (
                 <button
                   key={st}
                   onClick={() => setStatus(d.id, st)}
-                  className={`flex-1 py-2 rounded-full text-xs font-semibold transition-all ${
-                    d.status === st ? 'mx-btn-primary' : 'bg-[#F8F6F1] text-[#000000] hover:bg-[#F0EDE6]'
-                  }`}
+                  className={`flex-1 py-2 rounded-full text-xs font-semibold transition-all ${ d.status === st ? 'mx-btn-primary' : 'bg-[#F2F6FC] text-[#000000] hover:bg-[#E2EAF4]' }`}
                 >
-                  {st}
+                  {translateTerm(st, language)}
                 </button>
               ))}
             </div>
@@ -105,22 +115,27 @@ export const DeliveryPage: React.FC = () => {
       {/* Zones pricing (hidden from driver) */}
       {!isDriver && (
         <div className="mx-card p-5 overflow-x-auto">
-          <h2 className="font-serif text-lg font-bold text-[#000000] dark:text-white mb-3">Tarifs livraison par ville</h2>
-          <table className="w-full text-left border-collapse text-xs">
+          <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start mb-3">
+            {t('Tarifs livraison par ville', 'أسعار التوصيل حسب المدينة', 'Delivery Rates by City')}
+          </h2>
+          <table className="w-full text-start border-collapse text-xs">
             <thead>
-              <tr className="border-b border-[#F0EDE6] text-[#777777]">
-                <th className="py-2 pr-2">Ville / Zone</th><th className="py-2 px-2">Délai</th><th className="py-2 px-2">Option</th><th className="py-2 pl-2 text-right">Tarif (DH)</th>
+              <tr className="border-b border-[#E2EAF4] text-[#777777]">
+                <th className="py-2 pe-2 text-start">{t('Ville / Zone', 'المدينة / المنطقة', 'City / Zone')}</th>
+                <th className="py-2 px-2 text-start">{t('Délai', 'المدة', 'ETA')}</th>
+                <th className="py-2 px-2 text-start">{t('Option', 'خيار', 'Option')}</th>
+                <th className="py-2 ps-2 text-end">{t('Tarif (DH)', 'السعر (درهم)', 'Rate (MAD)')}</th>
               </tr>
             </thead>
             <tbody>
               {state.settings.deliveryZones.map((z) => (
-                <tr key={z.id} className="border-b border-[#F8F6F1] last:border-0">
-                  <td className="py-2.5 pr-2 font-semibold text-[#000000]">{z.city}</td>
+                <tr key={z.id} className="border-b border-[#F2F6FC] last:border-0">
+                  <td className="py-2.5 pe-2 font-semibold text-[#000000]">{z.city}</td>
                   <td className="py-2.5 px-2 text-[#64748B]">{z.eta}</td>
-                  <td className="py-2.5 px-2 text-[#111111]">{z.freeOptionLabel || '—'}</td>
-                  <td className="py-2.5 pl-2 text-right">
+                  <td className="py-2.5 px-2 text-[#1A3A7A]">{z.freeOptionLabel || '—'}</td>
+                  <td className="py-2.5 ps-2 text-end">
                     {isOwner ? (
-                      <input type="number" value={z.price} onChange={(e) => updateZonePrice(z.id, Number(e.target.value))} className="mx-input w-20 px-2 py-1 text-right tabular-nums" />
+                      <input type="number" value={z.price} onChange={(e) => updateZonePrice(z.id, Number(e.target.value))} className="mx-input w-20 px-2 py-1 text-end tabular-nums" />
                     ) : (
                       <span className="font-bold tabular-nums">{formatMAD(z.price)}</span>
                     )}
@@ -137,31 +152,45 @@ export const DeliveryPage: React.FC = () => {
 
 /* ---------------- 16. CONTRACTS ---------------- */
 export const ContractsPage: React.FC = () => {
-  const { state, showToast, t } = useApp();
+  const { state, showToast, t, language } = useApp();
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#000000] dark:text-white">{t('Contrats', 'العقود')}</h1>
-        <p className="text-xs sm:text-sm text-[#777777]">Distributeurs et grands clients · Tarifs spéciaux & alertes d’échéance</p>
+        <h1 className="text-[28px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
+          {t('Contrats', 'العقود', 'Contracts')}
+        </h1>
+        <p className="text-xs sm:text-sm text-[#777777]">
+          {t('Distributeurs et grands clients · Tarifs spéciaux & alertes d’échéance', 'الموزّعون وكبار العملاء · أسعار خاصة وتنبيهات انتهاء العقود', 'Distributors & key accounts · Special rates & expiry alerts')}
+        </p>
       </div>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {state.contracts.map((c) => (
           <div key={c.id} className="mx-card p-5 space-y-3">
             <div className="flex items-start justify-between gap-2">
               <div>
-                <div className="text-[11px] font-semibold text-[#111111]">{c.partyType} · {c.status}</div>
-                <h3 className="font-serif text-lg font-bold text-[#000000] dark:text-white">{c.title}</h3>
+                <div className="text-[11px] font-semibold text-[#1A3A7A]">{translateTerm(c.partyType, language)} · {translateTerm(c.status, language)}</div>
+                <h3 className="text-[16px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">{c.title}</h3>
                 <div className="text-sm font-medium text-[#334155]">{c.partyName}</div>
               </div>
-              {c.status === 'Bientôt expiré' && <AlertTriangle className="w-5 h-5 text-[#8A6D2B] shrink-0" />}
+              {c.status === 'Bientôt expiré' && <AlertTriangle className="w-5 h-5 text-[#1A3A7A] shrink-0" />}
             </div>
-            <div className="text-xs bg-[#FAF9F6] rounded-xl p-3 text-[#000000]">{c.specialPriceNote}</div>
+            <div className="text-xs bg-[#F8FAFD] rounded-xl p-3 text-[#000000]">{c.specialPriceNote}</div>
             <div className="flex items-center justify-between text-xs text-[#64748B] tabular-nums pt-1">
               <span>{c.startDate} → {c.endDate}</span>
-              <span className="font-bold text-[#000000]">Engagement: {formatMAD(c.monthlyCommitment)}/mois</span>
+              <span className="font-bold text-[#000000]">
+                {t('Engagement', 'الالتزام', 'Commitment')}: {formatMAD(c.monthlyCommitment)}/{t('mois', 'شهر', 'mo')}
+              </span>
             </div>
-            <button onClick={() => showToast(`PDF contrat ${c.partyName} prêt`, 'info')} className="mx-btn-outline px-4 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5">
-              <FileText className="w-3.5 h-3.5" /> Télécharger PDF
+            <button
+              onClick={() =>
+                showToast(
+                  t(`PDF contrat ${c.partyName} prêt`, `ملف PDF لعقد ${c.partyName} جاهز`, `Contract PDF ready for ${c.partyName}`),
+                  'info'
+                )
+              }
+              className="mx-btn-outline px-4 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5"
+            >
+              <FileText className="w-3.5 h-3.5" /> {t('Télécharger PDF', 'تحميل PDF', 'Download PDF')}
             </button>
           </div>
         ))}
@@ -178,32 +207,38 @@ export const OffersPage: React.FC = () => {
       ...prev,
       offers: prev.offers.map((o) => (o.id === id ? { ...o, activeOnSite1: !o.activeOnSite1 } : o)),
     }));
-    showToast('Statut promotion synchronisé avec Site 1', 'success');
+    showToast(t('Statut promotion synchronisé avec Site 1', 'تمت مزامنة حالة العرض مع الموقع 1', 'Offer status synced with Site 1'), 'success');
   };
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#000000] dark:text-white">{t('Offres & Promotions', 'العروض والتخفيضات')}</h1>
-        <p className="text-xs sm:text-sm text-[#777777]">Publication automatique sur Site 1 et retrait automatique à la fin</p>
+        <h1 className="text-[28px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
+          {t('Offres & Promotions', 'العروض والتخفيضات', 'Offers & Promotions')}
+        </h1>
+        <p className="text-xs sm:text-sm text-[#777777]">
+          {t('Publication automatique sur Site 1 et retrait automatique à la fin', 'نشر تلقائي على الموقع 1 وإزالة تلقائية عند الانتهاء', 'Auto-published to Site 1 and auto-removed on expiry')}
+        </p>
       </div>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {state.offers.map((o) => (
           <div key={o.id} className="mx-card p-5 space-y-3">
             <div className="flex items-start justify-between">
               <div>
-                <div className="text-[11px] font-semibold text-[#111111] inline-flex items-center gap-1"><Tag className="w-3.5 h-3.5" /> {o.activeOnSite1 ? 'Actif sur Site 1' : 'Désactivé'}</div>
-                <h3 className="font-serif text-lg font-bold text-[#000000] dark:text-white mt-0.5">{o.title}</h3>
+                <div className="text-[11px] font-semibold text-[#1A3A7A] inline-flex items-center gap-1">
+                  <Tag className="w-3.5 h-3.5" /> {o.activeOnSite1 ? t('Actif sur Site 1', 'نشط على الموقع 1', 'Active on Site 1') : t('Désactivé', 'غير نشط', 'Disabled')}
+                </div>
+                <h3 className="text-[16px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start mt-0.5">{o.title}</h3>
                 <div className="text-xs text-[#64748B]">{o.productName}</div>
               </div>
-              <div className="text-right tabular-nums">
+              <div className="text-end tabular-nums">
                 <div className="text-xs line-through text-[#64748B]">{formatMAD(o.originalPrice)}</div>
-                <div className="text-xl font-bold text-[#8A6D2B]">{formatMAD(o.promoPrice)}</div>
+                <div className="text-xl font-bold text-[#1A3A7A]">{formatMAD(o.promoPrice)}</div>
               </div>
             </div>
-            <div className="flex items-center justify-between text-xs text-[#64748B] border-t border-[#F4F2EC] pt-3">
-              <span className="tabular-nums">{o.startsAt} → {o.endsAt} {o.autoRemove ? '· Retrait auto' : ''}</span>
+            <div className="flex items-center justify-between text-xs text-[#64748B] border-t border-[#F2F6FC] pt-3">
+              <span className="tabular-nums">{o.startsAt} → {o.endsAt} {o.autoRemove ? t('· Retrait auto', '· إزالة تلقائية', '· Auto-remove') : ''}</span>
               <button onClick={() => toggleOffer(o.id)} className={o.activeOnSite1 ? 'mx-btn-outline px-3 py-1 text-[11px] font-semibold' : 'mx-btn-primary px-3 py-1 text-[11px] font-semibold'}>
-                {o.activeOnSite1 ? 'Désactiver' : 'Activer'}
+                {o.activeOnSite1 ? t('Désactiver', 'إيقاف', 'Disable') : t('Activer', 'تفعيل', 'Enable')}
               </button>
             </div>
           </div>
@@ -215,7 +250,7 @@ export const OffersPage: React.FC = () => {
 
 /* ---------------- 18. TARGETS ---------------- */
 export const TargetsPage: React.FC = () => {
-  const { state, currentUser, t } = useApp();
+  const { state, currentUser, t, language } = useApp();
   const visible = currentUser?.role === 'commercial'
     ? state.targets.filter((x) => x.commercialId === currentUser.id)
     : state.targets;
@@ -223,8 +258,12 @@ export const TargetsPage: React.FC = () => {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#000000] dark:text-white">{t('Objectifs (Targets)', 'الأهداف')}</h1>
-        <p className="text-xs sm:text-sm text-[#777777]">Hebdomadaire, mensuel, annuel · Chaque commercial voit uniquement son objectif</p>
+        <h1 className="text-[28px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
+          {t('Objectifs (Targets)', 'الأهداف', 'Targets')}
+        </h1>
+        <p className="text-xs sm:text-sm text-[#777777]">
+          {t('Hebdomadaire, mensuel, annuel · Chaque commercial voit uniquement son objectif', 'أسبوعي، شهري، سنوي · يرى كل مندوب مبيعات هدفه فقط', 'Weekly, monthly, annual · Each sales rep sees only their own target')}
+        </p>
       </div>
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {visible.map((tg) => {
@@ -235,22 +274,30 @@ export const TargetsPage: React.FC = () => {
             <div key={tg.id} className="mx-card p-5 space-y-3">
               <div className="flex items-start justify-between">
                 <div>
-                  <div className="text-[11px] font-semibold text-[#111111]">{tg.period} · {tg.daysLeft} j restants</div>
-                  <h3 className="font-serif text-lg font-bold text-[#000000] dark:text-white">{tg.commercialName}</h3>
+                  <div className="text-[11px] font-semibold text-[#1A3A7A]">
+                    {translateTerm(tg.period, language)} · {tg.daysLeft} {t('j restants', 'يومًا متبقيًا', 'days left')}
+                  </div>
+                  <h3 className="text-[16px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">{tg.commercialName}</h3>
                 </div>
-                <Trophy className={`w-5 h-5 ${done ? 'text-[#8A6D2B]' : 'text-[#111111]/50'}`} />
+                <Trophy className={`w-5 h-5 ${done ? 'text-[#1A3A7A]' : 'text-[#1A3A7A]/50'}`} />
               </div>
               <div className="flex items-baseline justify-between tabular-nums">
-                <span className="text-2xl font-bold text-[#000000] dark:text-white">{pct}%</span>
+                <span className="text-[24px] font-bold text-[#000000] dark:text-white">{pct}%</span>
                 <span className="text-xs text-[#64748B]">
-                  {tg.achieved} / {tg.goal} {tg.metric}
+                  {tg.achieved} / {tg.goal} {translateTerm(tg.metric, language)}
                 </span>
               </div>
-              <div className="h-2.5 bg-[#EDECE8] rounded-full overflow-hidden">
-                <div className={`h-full rounded-full ${done ? 'bg-[#8A6D2B]' : 'bg-gradient-to-r from-[#333333] to-[#000000]'}`} style={{ width: `${pct}%` }} />
+              <div className="h-2.5 bg-[#E8EEF8] rounded-full overflow-hidden">
+                <div className={`h-full rounded-full ${done ? 'bg-[#1A3A7A]' : 'bg-gradient-to-r from-[#C7D6EA] to-[#FF7A00]'}`} style={{ width: `${pct}%` }} />
               </div>
               <div className="text-xs font-medium text-[#777777]">
-                {done ? 'Bravo, objectif atteint !' : `Reste ${left} ${tg.metric} pour atteindre l'objectif.`}
+                {done
+                  ? t('Bravo, objectif atteint !', 'أحسنت، تم تحقيق الهدف!', 'Well done, target achieved!')
+                  : t(
+                      `Reste ${left} ${tg.metric} pour atteindre l'objectif.`,
+                      `تبقّى ${left} ${translateTerm(tg.metric, language)} لتحقيق الهدف.`,
+                      `${left} ${translateTerm(tg.metric, language)} remaining to reach the target.`
+                    )}
               </div>
             </div>
           );
@@ -262,7 +309,7 @@ export const TargetsPage: React.FC = () => {
 
 /* ---------------- 19. REPORTS ---------------- */
 export const ReportsPage: React.FC = () => {
-  const { state, exportReportExcel, t } = useApp();
+  const { state, exportReportExcel, t, language } = useApp();
   const [period, setPeriod] = useState<'Semaine' | 'Mois' | 'Année'>('Mois');
 
   const bestSellers = [...state.products].sort((a, b) => b.soldThisMonth - a.soldThisMonth).slice(0, 6);
@@ -272,14 +319,23 @@ export const ReportsPage: React.FC = () => {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#000000] dark:text-white">{t('Rapports & Export', 'التقارير')}</h1>
-          <p className="text-xs sm:text-sm text-[#777777]">Semaine / Mois / Année · Meilleures ventes · Export Excel & PDF</p>
+          <h1 className="text-[28px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
+            {t('Rapports & Export', 'التقارير والتصدير', 'Reports & Export')}
+          </h1>
+          <p className="text-xs sm:text-sm text-[#777777]">
+            {t('Semaine / Mois / Année · Meilleures ventes · Export Excel & PDF', 'أسبوع / شهر / سنة · الأكثر مبيعًا · تصدير Excel و PDF', 'Week / Month / Year · Best sellers · Excel & PDF Export')}
+          </p>
         </div>
         <div className="flex items-center gap-2">
           <button
             onClick={() =>
               exportReportExcel(
-                bestSellers.map((p) => ({ Produit: p.name, Taille: p.size, Vendus: p.soldThisMonth, CA_Estime_DH: p.soldThisMonth * p.salePrice })),
+                bestSellers.map((p) => ({
+                  [t('Produit', 'المنتج', 'Product')]: p.name,
+                  [t('Taille', 'الحجم', 'Size')]: p.size,
+                  [t('Vendus', 'المباع', 'Sold')]: p.soldThisMonth,
+                  [t('CA_Estime_DH', 'الإيرادات_درهم', 'Est_Revenue_MAD')]: p.soldThisMonth * p.salePrice,
+                })),
                 `Rapport_${period}`
               )
             }
@@ -288,29 +344,31 @@ export const ReportsPage: React.FC = () => {
             <Download className="w-3.5 h-3.5" /> Excel (.xlsx)
           </button>
           <button onClick={() => window.print()} className="mx-btn-outline px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5">
-            <Printer className="w-3.5 h-3.5" /> PDF / Imprimer
+            <Printer className="w-3.5 h-3.5" /> {t('PDF / Imprimer', 'PDF / طباعة', 'PDF / Print')}
           </button>
         </div>
       </div>
 
       <div className="flex gap-2">
         {(['Semaine', 'Mois', 'Année'] as const).map((p) => (
-          <button key={p} onClick={() => setPeriod(p)} className={`px-4 py-1.5 rounded-full text-xs font-semibold ${period === p ? 'mx-btn-primary' : 'bg-white border border-[#EAE7E0] text-[#000000]'}`}>
-            {p}
+          <button key={p} onClick={() => setPeriod(p)} className={`px-4 py-1.5 rounded-full text-xs font-semibold ${period === p ? 'mx-btn-primary' : 'bg-white border border-[#D6E2F0] text-[#000000]'}`}>
+            {translateTerm(p, language)}
           </button>
         ))}
       </div>
 
       <div className="mx-card p-5">
-        <h2 className="font-serif text-lg font-bold text-[#000000] dark:text-white mb-4">Meilleures ventes ({period})</h2>
+        <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start mb-4">
+          {t(`Meilleures ventes (${period})`, `الأكثر مبيعًا (${translateTerm(period, language)})`, `Best Sellers (${translateTerm(period, language)})`)}
+        </h2>
         <div className="h-64">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={chartData} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#F0EDE6" vertical={false} />
+              <CartesianGrid strokeDasharray="3 3" stroke="#E2EAF4" vertical={false} />
               <XAxis dataKey="name" tick={{ fill: '#777777', fontSize: 11 }} axisLine={false} tickLine={false} />
               <YAxis tick={{ fill: '#777777', fontSize: 11 }} axisLine={false} tickLine={false} />
-              <Tooltip contentStyle={{ borderRadius: 12, border: '1px solid #EAE7E0' }} />
-              <Bar dataKey="vendus" name="Unités vendues" fill="#111111" radius={[8, 8, 0, 0]} />
+              <Tooltip contentStyle={{ borderRadius: 12, border: '1px solid #D6E2F0' }} />
+              <Bar dataKey="vendus" name={t('Unités vendues', 'الوحدات المباعة', 'Units Sold')} fill="#FF7A00" radius={[8, 8, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </div>
@@ -321,12 +379,12 @@ export const ReportsPage: React.FC = () => {
 
 /* ---------------- 20. PRICE REVIEW ---------------- */
 export const PriceReviewPage: React.FC = () => {
-  const { state, setState, isOwner, currentUser, triggerBackup, addSecurityLog, showToast, t } = useApp();
+  const { state, setState, isOwner, currentUser, triggerBackup, addSecurityLog, showToast, t, language } = useApp();
   const [draftSale, setDraftSale] = useState<Record<string, number>>({});
 
   const applyPrice = (id: string) => {
     if (!isOwner) {
-      showToast('Seul le propriétaire peut modifier les prix', 'error');
+      showToast(t('Seul le propriétaire peut modifier les prix', 'المالك فقط يمكنه تعديل الأسعار', 'Only the owner can modify prices'), 'error');
       return;
     }
     const p = state.products.find((x) => x.id === id);
@@ -355,44 +413,63 @@ export const PriceReviewPage: React.FC = () => {
       settings: { ...prev.settings, site1SyncedAt: ts },
     }));
     addSecurityLog('Changement Prix', `${p.name} : ${p.salePrice} → ${nextSale} DH`);
-    showToast(`Prix mis à jour & synchronisé avec Site 1 (${formatMAD(nextSale)})`, 'success');
+    showToast(
+      t(
+        `Prix mis à jour & synchronisé avec Site 1 (${formatMAD(nextSale)})`,
+        `تم تحديث السعر ومزامنته مع الموقع 1 (${formatMAD(nextSale)})`,
+        `Price updated & synced with Site 1 (${formatMAD(nextSale)})`
+      ),
+      'success'
+    );
   };
 
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#000000] dark:text-white">{t('Révision des Prix', 'مراجعة الأثمنة')}</h1>
-        <p className="text-xs sm:text-sm text-[#777777]">Modifiez une fois → mise à jour auto sur Site 1 · Dernière sync : {state.settings.site1SyncedAt}</p>
+        <h1 className="text-[28px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
+          {t('Révision des Prix', 'مراجعة الأسعار', 'Price Review')}
+        </h1>
+        <p className="text-xs sm:text-sm text-[#777777]">
+          {t(
+            `Modifiez une fois → mise à jour auto sur Site 1 · Dernière sync : ${state.settings.site1SyncedAt}`,
+            `عدّل مرة واحدة ← تحديث تلقائي على الموقع 1 · آخر مزامنة: ${state.settings.site1SyncedAt}`,
+            `Edit once → auto-update on Site 1 · Last sync: ${state.settings.site1SyncedAt}`
+          )}
+        </p>
       </div>
 
       <div className="mx-card p-5 overflow-x-auto">
-        <table className="w-full text-left border-collapse text-xs">
+        <table className="w-full text-start border-collapse text-xs">
           <thead>
-            <tr className="border-b border-[#F0EDE6] text-[#777777]">
-              <th className="py-2 pr-2">Produit</th><th className="py-2 px-2 text-right">Achat</th><th className="py-2 px-2 text-right">Prix vente actuel</th><th className="py-2 px-2 text-right">Nouveau prix</th><th className="py-2 pl-2 text-right">Action</th>
+            <tr className="border-b border-[#E2EAF4] text-[#777777]">
+              <th className="py-2 pe-2 text-start">{t('Produit', 'المنتج', 'Product')}</th>
+              <th className="py-2 px-2 text-end">{t('Achat', 'الشراء', 'Cost')}</th>
+              <th className="py-2 px-2 text-end">{t('Prix vente actuel', 'سعر البيع الحالي', 'Current Sale Price')}</th>
+              <th className="py-2 px-2 text-end">{t('Nouveau prix', 'السعر الجديد', 'New Price')}</th>
+              <th className="py-2 ps-2 text-end">{t('Action', 'إجراء', 'Action')}</th>
             </tr>
           </thead>
           <tbody>
             {state.products.map((p) => (
-              <tr key={p.id} className="border-b border-[#F8F6F1] last:border-0">
-                <td className="py-2.5 pr-2 font-semibold text-[#000000] dark:text-white">{p.name} ({p.size})</td>
-                <td className={`py-2.5 px-2 text-right tabular-nums ${p.purchasePrice > 0 ? 'text-[#64748B]' : 'text-[#9A7B4A] font-medium'}`}>
-                  {p.purchasePrice > 0 ? formatMAD(p.purchasePrice) : 'à compléter'}
+              <tr key={p.id} className="border-b border-[#F2F6FC] last:border-0">
+                <td className="py-2.5 pe-2 font-semibold text-[#000000] dark:text-white">{p.name} ({p.size})</td>
+                <td className="py-2.5 px-2 text-end tabular-nums text-[#64748B]">
+                  {p.purchasePrice > 0 ? formatMAD(p.purchasePrice) : translateTerm('à compléter', language)}
                 </td>
-                <td className={`py-2.5 px-2 text-right tabular-nums font-bold ${p.salePrice > 0 ? 'text-[#111111] dark:text-white' : 'text-[#9A7B4A]'}`}>
-                  {p.salePrice > 0 ? formatMAD(p.salePrice) : 'à compléter'}
+                <td className="py-2.5 px-2 text-end tabular-nums font-bold text-[#1A3A7A] dark:text-white">
+                  {p.salePrice > 0 ? formatMAD(p.salePrice) : translateTerm('à compléter', language)}
                 </td>
-                <td className="py-2.5 px-2 text-right">
+                <td className="py-2.5 px-2 text-end">
                   <input
                     type="number"
                     defaultValue={p.salePrice}
                     onChange={(e) => setDraftSale({ ...draftSale, [p.id]: Number(e.target.value) })}
-                    className="mx-input w-24 px-2 py-1 text-right tabular-nums"
+                    className="mx-input w-24 px-2 py-1 text-end tabular-nums"
                   />
                 </td>
-                <td className="py-2.5 pl-2 text-right">
+                <td className="py-2.5 ps-2 text-end">
                   <button onClick={() => applyPrice(p.id)} className="mx-btn-primary px-3 py-1 text-[11px] font-semibold inline-flex items-center gap-1">
-                    <RefreshCw className="w-3 h-3" /> Sync Site 1
+                    <RefreshCw className="w-3 h-3" /> {t('Sync Site 1', 'مزامنة الموقع 1', 'Sync Site 1')}
                   </button>
                 </td>
               </tr>
@@ -402,11 +479,13 @@ export const PriceReviewPage: React.FC = () => {
       </div>
 
       <div className="mx-card p-5 space-y-2.5">
-        <h2 className="font-serif text-lg font-bold text-[#000000]">Historique des changements</h2>
+        <h2 className="text-[18px] font-semibold text-[#0F2A4A] leading-[1.5] text-start">
+          {t('Historique des changements', 'سجل التغييرات', 'Change History')}
+        </h2>
         {state.priceHistory.map((h) => (
-          <div key={h.id} className="flex flex-wrap justify-between gap-2 text-xs p-3 rounded-xl bg-[#FAF9F6] border border-[#F0EDE6]">
-            <div><strong>{h.productName}</strong> : {formatMAD(h.oldSale)} → <strong className="text-[#111111]">{formatMAD(h.newSale)}</strong></div>
-            <div className="text-[#64748B] tabular-nums">{h.changedBy} · {h.date} · Sync Site 1 OK</div>
+          <div key={h.id} className="flex flex-wrap justify-between gap-2 text-xs p-3 rounded-xl bg-[#F8FAFD] border border-[#E2EAF4]">
+            <div><strong>{h.productName}</strong> : {formatMAD(h.oldSale)} → <strong className="text-[#1A3A7A]">{formatMAD(h.newSale)}</strong></div>
+            <div className="text-[#64748B] tabular-nums">{h.changedBy} · {h.date} · {t('Sync Site 1 OK', 'تمت المزامنة مع الموقع 1', 'Site 1 Sync OK')}</div>
           </div>
         ))}
       </div>

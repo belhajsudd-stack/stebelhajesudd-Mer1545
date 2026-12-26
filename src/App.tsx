@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   LayoutDashboard,
   Package,
@@ -30,14 +30,18 @@ import {
   Menu,
   X,
   LogOut,
-  Globe,
   Search,
   Sparkles,
+  Pin,
+  PinOff,
+  MessageSquare,
 } from 'lucide-react';
 import { AppProvider, useApp } from './erp/store';
 import { PageId } from './erp/types';
+import { getRoleLabel, getRoleShortLabel } from './erp/i18n';
 import { LoginScreen } from './erp/components/LoginScreen';
-import { MoroccanSidePattern, MotorxiaLogo } from './erp/components/Brand';
+import { LanguageSwitcher } from './erp/components/LanguageSwitcher';
+import { MoroccanSidePattern } from './erp/components/Brand';
 import { PrintModal } from './erp/components/PrintModal';
 import { DashboardPage, ProductsPage, StockPage, SalesPage } from './erp/pages/DashboardAndOps';
 import { OrdersPage, ClientsPage, WorkersPage, SuppliersPage, DistributorsPage } from './erp/pages/OrdersClientsPeople';
@@ -49,44 +53,53 @@ import { Growth2027Page } from './erp/pages/Growth2027Page';
 interface NavEntry {
   id: PageId;
   fr: string;
-  darija: string;
+  ar: string;
+  en: string;
   icon: React.FC<{ className?: string }>;
   group: string;
 }
 
+const GROUP_LABELS: Record<string, { fr: string; ar: string; en: string }> = {
+  Opérations: { fr: 'Opérations', ar: 'العمليات', en: 'Operations' },
+  Relations: { fr: 'Relations', ar: 'العلاقات', en: 'Relations' },
+  Finance: { fr: 'Finance', ar: 'المالية', en: 'Finance' },
+  Croissance: { fr: 'Croissance', ar: 'النمو', en: 'Growth' },
+  Système: { fr: 'Système', ar: 'النظام', en: 'System' },
+};
+
 const ALL_NAV_ITEMS: NavEntry[] = [
-  { id: 'dashboard', fr: 'Tableau de bord', darija: 'لوحة القيادة', icon: LayoutDashboard, group: 'Opérations' },
-  { id: 'sales', fr: 'Ventes / Rapide', darija: 'المبيعات', icon: ShoppingCart, group: 'Opérations' },
-  { id: 'orders', fr: 'Commandes Site 1', darija: 'الكوموندات', icon: Inbox, group: 'Opérations' },
-  { id: 'products', fr: 'Produits', darija: 'المنتجات', icon: Package, group: 'Opérations' },
-  { id: 'stock', fr: 'Stock (IN / OUT)', darija: 'الستوك', icon: Boxes, group: 'Opérations' },
+  { id: 'dashboard', fr: 'Tableau de bord', ar: 'لوحة التحكم', en: 'Dashboard', icon: LayoutDashboard, group: 'Opérations' },
+  { id: 'sales', fr: 'Ventes / Rapide', ar: 'المبيعات السريعة', en: 'Quick Sales', icon: ShoppingCart, group: 'Opérations' },
+  { id: 'orders', fr: 'Commandes Site 1', ar: 'طلبات الموقع 1', en: 'Website Orders', icon: Inbox, group: 'Opérations' },
+  { id: 'products', fr: 'Produits', ar: 'المنتجات', en: 'Products', icon: Package, group: 'Opérations' },
+  { id: 'stock', fr: 'Stock (IN / OUT)', ar: 'المخزون (دخول/خروج)', en: 'Stock (IN / OUT)', icon: Boxes, group: 'Opérations' },
 
-  { id: 'clients', fr: 'Clients', darija: 'الزبناء', icon: Users, group: 'Relations' },
-  { id: 'workers', fr: 'Employés / Paie', darija: 'الخدامة', icon: UserCheck, group: 'Relations' },
-  { id: 'suppliers', fr: 'Fournisseurs', darija: 'الموردين', icon: Building2, group: 'Relations' },
-  { id: 'distributors', fr: 'Distributeurs', darija: 'الموزعين', icon: Truck, group: 'Relations' },
+  { id: 'clients', fr: 'Clients', ar: 'العملاء', en: 'Clients', icon: Users, group: 'Relations' },
+  { id: 'workers', fr: 'Employés / Paie', ar: 'الموظفون والرواتب', en: 'Employees / Payroll', icon: UserCheck, group: 'Relations' },
+  { id: 'suppliers', fr: 'Fournisseurs', ar: 'المورّدون', en: 'Suppliers', icon: Building2, group: 'Relations' },
+  { id: 'distributors', fr: 'Distributeurs', ar: 'الموزّعون', en: 'Distributors', icon: Truck, group: 'Relations' },
 
-  { id: 'documents', fr: 'Documents', darija: 'الوثائق', icon: FileText, group: 'Finance' },
-  { id: 'caisse', fr: 'Caisse', darija: 'الصندوق', icon: Wallet, group: 'Finance' },
-  { id: 'returns', fr: 'Retours', darija: 'المرجوعات', icon: RotateCcw, group: 'Finance' },
-  { id: 'expenses', fr: 'Dépenses', darija: 'المصاريف', icon: Receipt, group: 'Finance' },
-  { id: 'debts', fr: 'Dettes & Plafond', darija: 'الديون والسقف', icon: CreditCard, group: 'Finance' },
+  { id: 'documents', fr: 'Documents', ar: 'المستندات والفواتير', en: 'Documents & Invoices', icon: FileText, group: 'Finance' },
+  { id: 'caisse', fr: 'Caisse', ar: 'الصندوق', en: 'Cash Register', icon: Wallet, group: 'Finance' },
+  { id: 'returns', fr: 'Retours', ar: 'المرتجعات', en: 'Returns', icon: RotateCcw, group: 'Finance' },
+  { id: 'expenses', fr: 'Dépenses', ar: 'المصاريف', en: 'Expenses', icon: Receipt, group: 'Finance' },
+  { id: 'debts', fr: 'Dettes & Plafond', ar: 'الديون والسقف', en: 'Debts & Credit Limit', icon: CreditCard, group: 'Finance' },
 
-  { id: 'delivery', fr: 'Livraisons', darija: 'التوصيل', icon: MapPin, group: 'Croissance' },
-  { id: 'contracts', fr: 'Contrats', darija: 'العقود', icon: FileSignature, group: 'Croissance' },
-  { id: 'offers', fr: 'Offres Site 1', darija: 'العروض', icon: Tag, group: 'Croissance' },
-  { id: 'targets', fr: 'Objectifs', darija: 'الأهداف', icon: Trophy, group: 'Croissance' },
-  { id: 'reports', fr: 'Rapports', darija: 'التقارير', icon: BarChart3, group: 'Croissance' },
-  { id: 'price-review', fr: 'Révision Prix', darija: 'الأثمنة', icon: RefreshCw, group: 'Croissance' },
-  { id: 'growth-2027', fr: 'Pro 2027 (IA)', darija: 'ذكاء ونمو 2027', icon: Sparkles, group: 'Croissance' },
+  { id: 'delivery', fr: 'Livraisons', ar: 'التوصيل', en: 'Deliveries', icon: MapPin, group: 'Croissance' },
+  { id: 'contracts', fr: 'Contrats', ar: 'العقود', en: 'Contracts', icon: FileSignature, group: 'Croissance' },
+  { id: 'offers', fr: 'Offres Site 1', ar: 'العروض الترويجية', en: 'Offers', icon: Tag, group: 'Croissance' },
+  { id: 'targets', fr: 'Objectifs', ar: 'الأهداف', en: 'Targets', icon: Trophy, group: 'Croissance' },
+  { id: 'reports', fr: 'Rapports', ar: 'التقارير', en: 'Reports', icon: BarChart3, group: 'Croissance' },
+  { id: 'price-review', fr: 'Révision Prix', ar: 'مراجعة الأسعار', en: 'Price Review', icon: RefreshCw, group: 'Croissance' },
+  { id: 'growth-2027', fr: 'Pro 2027 (IA)', ar: 'النمو والذكاء 2027', en: 'Pro 2027 (AI)', icon: Sparkles, group: 'Croissance' },
 
-  { id: 'notifications', fr: 'Notifications', darija: 'الإشعارات', icon: Bell, group: 'Système' },
-  { id: 'notes', fr: 'Mes Notes', darija: 'ملاحظاتي', icon: StickyNote, group: 'Système' },
-  { id: 'backup', fr: 'Backup Auto', darija: 'النسخ الاحتياطي', icon: Cloud, group: 'Système' },
-  { id: 'printing', fr: 'Impression', darija: 'الطباعة', icon: Printer, group: 'Système' },
-  { id: 'security', fr: 'Sécurité', darija: 'الأمان', icon: Shield, group: 'Système' },
-  { id: 'settings', fr: 'Paramètres', darija: 'الإعدادات', icon: Settings, group: 'Système' },
-  { id: 'advice', fr: 'Conseils Société', darija: 'نصائح الشركة', icon: Lightbulb, group: 'Système' },
+  { id: 'notifications', fr: 'Notifications', ar: 'الإشعارات', en: 'Notifications', icon: Bell, group: 'Système' },
+  { id: 'notes', fr: 'Mes Notes', ar: 'ملاحظاتي', en: 'My Notes', icon: StickyNote, group: 'Système' },
+  { id: 'backup', fr: 'Backup Auto', ar: 'النسخ الاحتياطي', en: 'Auto Backup', icon: Cloud, group: 'Système' },
+  { id: 'printing', fr: 'Impression', ar: 'الطباعة', en: 'Printing', icon: Printer, group: 'Système' },
+  { id: 'security', fr: 'Sécurité', ar: 'الأمان', en: 'Security', icon: Shield, group: 'Système' },
+  { id: 'settings', fr: 'Paramètres', ar: 'الإعدادات', en: 'Settings', icon: Settings, group: 'Système' },
+  { id: 'advice', fr: 'Conseils Société', ar: 'نصائح الشركة', en: 'Business Advice', icon: Lightbulb, group: 'Système' },
 ];
 
 const PageRenderer: React.FC<{ page: PageId }> = ({ page }) => {
@@ -130,19 +143,30 @@ const ErpShell: React.FC = () => {
     canAccessPage,
     logout,
     state,
-    toggleLanguage,
+    language,
     toast,
     t,
   } = useApp();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [pinned, setPinned] = useState(false);
   const [navSearch, setNavSearch] = useState('');
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && drawerOpen) {
+        setDrawerOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [drawerOpen]);
 
   if (!currentUser) {
     return (
       <>
         <LoginScreen />
         {toast && (
-          <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-5 py-2.5 rounded-full bg-black text-white text-xs font-semibold shadow-lg whitespace-nowrap">
+          <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-5 py-2.5 rounded-full bg-[#1A3A7A] text-white text-xs font-semibold shadow-lg whitespace-nowrap">
             {toast.message}
           </div>
         )}
@@ -151,9 +175,21 @@ const ErpShell: React.FC = () => {
   }
 
   const allowedItems = ALL_NAV_ITEMS.filter((item) => canAccessPage(item.id));
+  const navLabel = (item: NavEntry) => t(item.fr, item.ar, item.en);
+  const groupLabel = (grp: string) => {
+    const entry = GROUP_LABELS[grp];
+    if (!entry) return grp;
+    return t(entry.fr, entry.ar, entry.en);
+  };
   const filteredNav = allowedItems.filter((item) => {
     const q = navSearch.toLowerCase();
-    return !q || item.fr.toLowerCase().includes(q) || item.darija.includes(navSearch);
+    return (
+      !q ||
+      navLabel(item).toLowerCase().includes(q) ||
+      item.fr.toLowerCase().includes(q) ||
+      item.en.toLowerCase().includes(q) ||
+      item.ar.includes(navSearch)
+    );
   });
   const groups = Array.from(new Set(filteredNav.map((i) => i.group)));
 
@@ -169,45 +205,108 @@ const ErpShell: React.FC = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const userInitials = currentUser.name
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? '')
+    .join('');
+
+  const handleToggleMenu = () => {
+    const isDesktop = window.innerWidth >= 1024;
+    if (isDesktop && pinned) {
+      setPinned(false);
+      setDrawerOpen(false);
+      return;
+    }
+    setDrawerOpen((open) => !open);
+  };
+
+  const handleCloseSidebar = () => {
+    setDrawerOpen(false);
+    setPinned(false);
+  };
+
+  const handleTogglePin = () => {
+    setPinned((prev) => {
+      const next = !prev;
+      if (next) {
+        setDrawerOpen(false);
+      }
+      return next;
+    });
+  };
+
   const renderSidebarContent = () => (
-    <div className="flex flex-col h-full">
-      <div className="px-4 py-4 border-b border-[#E8DDC8] dark:border-[#C9A86A]/20 flex items-center justify-between">
-        <MotorxiaLogo compact />
+    <div className="flex flex-col h-full bg-[#0F2A4A] text-white">
+      {/* Sidebar Top: ONE single centered transparent logo + STE BELHAJ SUD only */}
+      <div className="relative px-6 pt-7 pb-5 border-b border-white/10 flex flex-col items-center text-center">
         <button
-          onClick={() => setDrawerOpen(false)}
-          aria-label="Fermer menu"
-          className="lg:hidden w-8 h-8 rounded-full bg-[#FFF9EE] border border-[#E8DDC8] text-[#111111] flex items-center justify-center"
+          onClick={handleTogglePin}
+          aria-label={pinned ? t('Détacher le menu', 'إلغاء تثبيت القائمة', 'Unpin menu') : t('Épingler le menu', 'تثبيت القائمة', 'Pin menu')}
+          title={pinned ? t('Détacher le menu', 'إلغاء تثبيت القائمة', 'Unpin menu') : t('Épingler le menu', 'تثبيت القائمة', 'Pin menu')}
+          className="hidden lg:inline-flex absolute top-3.5 start-3.5 w-8 h-8 rounded-[10px] text-white/65 hover:text-white hover:bg-[#1E3A5F] transition-colors items-center justify-center shrink-0 cursor-pointer"
+        >
+          {pinned ? <PinOff className="w-4 h-4" /> : <Pin className="w-4 h-4" />}
+        </button>
+
+        <button
+          onClick={handleCloseSidebar}
+          aria-label={t('Fermer le menu', 'إغلاق القائمة', 'Close menu')}
+          title={t('Fermer le menu', 'إغلاق القائمة', 'Close menu')}
+          className="absolute top-3.5 end-3.5 w-8 h-8 rounded-[10px] text-white/65 hover:text-white hover:bg-[#1E3A5F] transition-colors flex items-center justify-center shrink-0 cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>
+
+        <div className="flex justify-center mt-1">
+          <img
+            src="/assets/ste-belhaj-sud-logo-on-dark.png"
+            alt="STE BELHAJ SUD"
+            className="mx-logo-img w-[104px] h-auto object-contain block"
+          />
+        </div>
+        <div className="mt-3 text-[16px] font-semibold text-white">
+          STE BELHAJ SUD
+        </div>
       </div>
 
-      {/* Role summary */}
-      <div className="px-4 py-3 border-b border-[#E8DDC8] dark:border-[#C9A86A]/20 bg-[#FFF9EE] dark:bg-white/5">
-        <div className="text-xs font-bold text-[#111111] dark:text-white truncate">{currentUser.name}</div>
-        <div className="text-[11px] text-[#9A7B4A] dark:text-[#E8C88A] font-medium">{currentUser.roleLabel}</div>
+      {/* Minimal modern user card */}
+      <div className="px-4 pt-4">
+        <div className="flex items-center gap-3 p-3 rounded-[12px] bg-white/[0.06] border border-white/10">
+          <div className="w-9 h-9 rounded-full bg-[#FF7A00] text-white text-xs font-bold flex items-center justify-center shrink-0">
+            {userInitials || 'SB'}
+          </div>
+          <div className="min-w-0">
+            <div className="text-sm font-semibold text-white truncate">{currentUser.name}</div>
+            <div className="text-xs text-[#94A3B8] truncate">
+              {getRoleLabel(currentUser.role, currentUser.roleLabel, language)}
+            </div>
+          </div>
+        </div>
       </div>
 
-      {/* Sidebar search */}
-      <div className="px-3 pt-3">
+      {/* Modern white rounded search bar */}
+      <div className="px-4 pt-4 pb-2">
         <div className="relative">
-          <Search className="w-3.5 h-3.5 text-[#8A6F3F] absolute start-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-[#64748B] absolute start-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             value={navSearch}
             onChange={(e) => setNavSearch(e.target.value)}
-            placeholder={t('Chercher une page...', 'قلب على صفحة...')}
-            className="mx-input w-full ps-8 pe-2.5 py-1.5 text-xs"
+            placeholder={t('Chercher une page...', 'ابحث عن صفحة...', 'Search a page...')}
+            className="w-full bg-white text-[#0F2A4A] placeholder:text-[#64748B] rounded-[12px] ps-10 pe-3.5 py-2.5 text-sm border border-transparent focus:outline-none focus:ring-2 focus:ring-[#FF7A00]/60 transition-all"
           />
         </div>
       </div>
 
-      <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-4">
+      {/* Navigation Sections */}
+      <nav className="flex-1 overflow-y-auto px-4 py-4 space-y-6">
         {groups.map((grp) => (
           <div key={grp}>
-            <div className="px-2.5 mb-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-[#8A6F3F] dark:text-[#C9A86A]/80">
-              {grp}
+            <div className="px-3 mb-2 text-[12px] font-medium uppercase text-[#94A3B8]">
+              {groupLabel(grp)}
             </div>
-            <div className="space-y-0.5">
+            <div className="space-y-1">
               {filteredNav
                 .filter((i) => i.group === grp)
                 .map((item) => {
@@ -217,16 +316,20 @@ const ErpShell: React.FC = () => {
                     <button
                       key={item.id}
                       onClick={() => navigate(item.id)}
-                      className={`w-full px-3 py-2 rounded-[12px] text-xs font-medium flex items-center gap-2.5 transition-all whitespace-nowrap ${
+                      className={`w-full px-3.5 py-2.5 rounded-[12px] text-[14px] flex items-center gap-3 transition-colors whitespace-nowrap cursor-pointer ${
                         active
-                          ? 'bg-gradient-to-b from-[#C69A5B] to-[#9A7B4A] text-white shadow-sm'
-                          : 'text-[#222222] dark:text-neutral-200 hover:bg-[#FFF6E6] dark:hover:bg-white/10'
+                          ? 'bg-[#FF7A00] text-white font-semibold shadow-sm'
+                          : 'text-white/90 font-medium hover:bg-[#1E3A5F] hover:text-white'
                       }`}
                     >
-                      <Icon className="w-4 h-4 shrink-0" />
-                      <span className="truncate">{state.settings.language === 'darija' ? item.darija : item.fr}</span>
+                      <Icon className="w-[18px] h-[18px] shrink-0 text-white" />
+                      <span className="truncate">{navLabel(item)}</span>
                       {item.id === 'notifications' && unreadCount > 0 && (
-                        <span className={`ms-auto text-[10px] font-bold tabular-nums ${active ? 'text-white' : 'text-[#9A7B4A]'}`}>
+                        <span
+                          className={`ms-auto text-xs font-bold tabular-nums px-2 py-0.5 rounded-full ${
+                            active ? 'bg-white/25 text-white' : 'bg-[#FF7A00] text-white'
+                          }`}
+                        >
                           {unreadCount}
                         </span>
                       )}
@@ -238,98 +341,142 @@ const ErpShell: React.FC = () => {
         ))}
       </nav>
 
-      <div className="p-3 border-t border-[#E8DDC8] dark:border-[#C9A86A]/20">
+      {/* Bottom Logout Button: white outline, rounded */}
+      <div className="p-4 border-t border-white/10">
         <button
           onClick={logout}
-          className="w-full py-2.5 rounded-[12px] border border-[#D9C9A3] dark:border-[#C9A86A]/30 text-xs font-semibold text-[#111111] dark:text-white hover:bg-[#FFF6E6] dark:hover:bg-white/10 inline-flex items-center justify-center gap-2"
+          className="w-full py-2.5 rounded-[12px] border border-white/50 text-sm font-medium text-white hover:bg-[#1E3A5F] hover:border-white/80 transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
         >
-          <LogOut className="w-3.5 h-3.5" /> {t('Verrouiller (PIN)', 'سد التطبيق')}
+          <LogOut className="w-4 h-4" />
+          <span>{t('Déconnexion (PIN)', 'تسجيل الخروج (PIN)', 'Lock / Sign Out (PIN)')}</span>
         </button>
       </div>
     </div>
   );
 
-  const activeMeta = ALL_NAV_ITEMS.find((i) => i.id === activePage);
-
   return (
     <div className="relative min-h-screen mx-canvas flex">
       <MoroccanSidePattern />
 
-      {/* Desktop Sidebar */}
-      <aside className="no-print hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 lg:start-0 z-30 bg-[#FFFDF8]/95 dark:bg-[#14120F] backdrop-blur-md border-e border-[#E8DDC8] dark:border-[#C9A86A]/20">
+      {/* Corporate White Top Header Bar — fixed 72px height, white #FFFFFF, soft shadow, always on top */}
+      <header
+        dir="ltr"
+        className="no-print fixed top-0 left-0 right-0 z-50 h-[72px] px-4 sm:px-6 bg-[#FFFFFF] border-b border-[#E5EBF2] shadow-[0_2px_18px_rgba(15,42,74,0.07)] grid grid-cols-[1fr_auto_1fr] items-center gap-2 sm:gap-4"
+      >
+        {/* Left side: User avatar + Language FR | AR | EN + Messages + Notifications bell */}
+        <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 justify-self-start">
+          {/* User avatar */}
+          <div className="flex items-center gap-2.5 pe-1 sm:pe-2.5 sm:border-e sm:border-[#E5EBF2] min-w-0">
+            <div className="w-10 h-10 rounded-full bg-[#0F2A4A] text-white text-xs font-bold flex items-center justify-center shrink-0 ring-2 ring-[#FF7A00]/25">
+              {userInitials || 'SB'}
+            </div>
+            <div className="hidden xl:flex flex-col leading-tight min-w-0">
+              <span className="text-[14px] font-semibold text-[#0F2A4A] truncate max-w-[160px]">
+                {currentUser.name}
+              </span>
+              <span className="text-[12px] text-[#64748B] truncate max-w-[160px]">
+                {getRoleShortLabel(currentUser.role, currentUser.roleLabel, language)}
+              </span>
+            </div>
+          </div>
+
+          {/* Language switcher dropdown FR | AR | EN */}
+          <LanguageSwitcher align="left" />
+
+          {/* Messages icon */}
+          <button
+            onClick={() => navigate(canAccessPage('notes') ? 'notes' : 'notifications')}
+            aria-label={t('Messages', 'الرسائل', 'Messages')}
+            title={t('Messages', 'الرسائل', 'Messages')}
+            className="hidden sm:inline-flex w-10 h-10 rounded-[10px] border border-[#E2E8F0] bg-[#FFFFFF] hover:bg-[#F8FAFC] hover:border-[#0F2A4A]/25 text-[#0F2A4A] items-center justify-center transition-colors shrink-0 cursor-pointer"
+          >
+            <MessageSquare className="w-[18px] h-[18px]" />
+          </button>
+
+          {/* Notifications bell with orange dot */}
+          <button
+            onClick={() => navigate('notifications')}
+            aria-label={t('Notifications', 'الإشعارات', 'Notifications')}
+            title={t('Notifications', 'الإشعارات', 'Notifications')}
+            className="relative w-10 h-10 rounded-[10px] border border-[#E2E8F0] bg-[#FFFFFF] hover:bg-[#F8FAFC] hover:border-[#0F2A4A]/25 text-[#0F2A4A] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+          >
+            <Bell className="w-[18px] h-[18px]" />
+            {unreadCount > 0 ? (
+              <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#FF7A00] text-white text-[10px] font-bold flex items-center justify-center tabular-nums ring-2 ring-white">
+                {unreadCount}
+              </span>
+            ) : (
+              <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-[#FF7A00] ring-2 ring-white" />
+            )}
+          </button>
+        </div>
+
+        {/* Center: Official transparent logo (44px height) + STE BELHAJ SUD */}
+        <div className="flex items-center justify-center gap-3 min-w-0 justify-self-center">
+          <img
+            src="/assets/ste-belhaj-sud-logo.png"
+            alt="STE BELHAJ SUD"
+            className="mx-logo-img h-[44px] w-auto object-contain block shrink-0"
+          />
+          <span className="text-[18px] font-bold text-[#0F2A4A] whitespace-nowrap">
+            STE BELHAJ SUD
+          </span>
+        </div>
+
+        {/* Right side: Large dark navy Hamburger ☰ in clean 44x44px rounded button */}
+        <div className="flex items-center justify-self-end">
+          <button
+            onClick={handleToggleMenu}
+            aria-label={drawerOpen || pinned ? t('Fermer le menu', 'إغلاق القائمة', 'Close menu') : t('Ouvrir le menu', 'فتح القائمة', 'Open menu')}
+            title={drawerOpen || pinned ? t('Fermer le menu', 'إغلاق القائمة', 'Close menu') : t('Ouvrir le menu', 'فتح القائمة', 'Open menu')}
+            className="w-[44px] h-[44px] rounded-[12px] border border-[#E2E8F0] bg-[#FFFFFF] hover:bg-[#F8FAFC] hover:border-[#0F2A4A]/30 text-[#0F2A4A] shadow-[0_1px_4px_rgba(15,42,74,0.06)] transition-colors flex items-center justify-center shrink-0 cursor-pointer"
+          >
+            <Menu className="w-6 h-6 stroke-[2.2]" />
+          </button>
+        </div>
+      </header>
+
+      {/* Overlay Backdrop below header when sliding open */}
+      <div
+        onClick={() => setDrawerOpen(false)}
+        aria-hidden="true"
+        className={`no-print fixed top-[72px] left-0 right-0 bottom-0 z-30 bg-[#0F172A]/35 backdrop-blur-[2px] transition-opacity duration-200 ease-out ${
+          drawerOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+        }`}
+      />
+
+      {/* Collapsible Sliding Sidebar — opens from left BELOW the 72px header */}
+      <aside
+        aria-hidden={!drawerOpen && !pinned}
+        className={`no-print fixed top-[72px] left-0 bottom-0 z-40 w-[280px] max-w-[85vw] h-[calc(100vh-72px)] bg-[#0F2A4A] overflow-hidden transition-transform duration-200 ease-out ${
+          pinned
+            ? 'rounded-br-2xl lg:rounded-br-none shadow-[8px_4px_32px_rgba(15,42,74,0.28)] lg:shadow-[4px_0_24px_rgba(15,42,74,0.16)]'
+            : 'rounded-br-2xl shadow-[8px_4px_32px_rgba(15,42,74,0.28)]'
+        } ${
+          drawerOpen
+            ? 'translate-x-0 pointer-events-auto'
+            : pinned
+            ? '-translate-x-full lg:translate-x-0 pointer-events-none lg:pointer-events-auto'
+            : '-translate-x-full pointer-events-none'
+        }`}
+      >
         {renderSidebarContent()}
       </aside>
 
-      {/* Mobile Drawer */}
-      {drawerOpen && (
-        <div className="no-print fixed inset-0 z-50 lg:hidden flex">
-          <div className="fixed inset-0 bg-black/30 backdrop-blur-sm" onClick={() => setDrawerOpen(false)} />
-          <aside className="relative w-72 max-w-[85vw] bg-[#FFFDF8] dark:bg-[#14120F] h-full shadow-2xl border-e border-[#E8DDC8] dark:border-[#C9A86A]/20">
-            {renderSidebarContent()}
-          </aside>
-        </div>
-      )}
-
       {/* Main Content Area */}
-      <div className="flex-1 lg:ps-64 flex flex-col min-w-0 relative z-10">
-        {/* Compact Sticky Header */}
-        <header className="no-print sticky top-0 z-20 h-14 px-4 sm:px-6 bg-[#FDF6E9]/90 dark:bg-[#14120F]/90 backdrop-blur-md border-b border-[#E8DDC8] dark:border-[#C9A86A]/20 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <button
-              onClick={() => setDrawerOpen(true)}
-              aria-label="Ouvrir le menu"
-              className="lg:hidden w-9 h-9 rounded-full bg-[#FFFDF8] border border-[#E8DDC8] text-[#111111] shadow-sm flex items-center justify-center shrink-0"
-            >
-              <Menu className="w-4 h-4" />
-            </button>
-            <div className="lg:hidden shrink-0">
-              <MotorxiaLogo compact />
-            </div>
-            <div className="min-w-0 hidden sm:block">
-              <div className="text-sm font-serif font-bold text-black dark:text-white truncate">
-                {activeMeta ? (state.settings.language === 'darija' ? activeMeta.darija : activeMeta.fr) : 'MOTORXIA'}
-              </div>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              onClick={toggleLanguage}
-              className="px-3 py-1.5 rounded-full bg-white dark:bg-white/10 border border-[#EEEEEE] dark:border-white/15 text-[11px] font-semibold text-black dark:text-white shadow-sm inline-flex items-center gap-1 whitespace-nowrap"
-            >
-              <Globe className="w-3.5 h-3.5 text-[#8A6D2B]" />
-              {state.settings.language === 'fr' ? 'FR' : 'دارجة'}
-            </button>
-            <button
-              onClick={() => navigate('notifications')}
-              aria-label="Notifications"
-              className="relative w-9 h-9 rounded-full bg-white dark:bg-white/10 border border-[#EEEEEE] dark:border-white/15 text-black dark:text-white shadow-sm flex items-center justify-center"
-            >
-              <Bell className="w-4 h-4" />
-              {unreadCount > 0 && (
-                <span className="absolute -top-0.5 -end-0.5 min-w-[16px] h-4 px-1 rounded-full bg-black text-white text-[9px] font-bold flex items-center justify-center tabular-nums">
-                  {unreadCount}
-                </span>
-              )}
-            </button>
-            <button
-              onClick={logout}
-              aria-label="Verrouiller"
-              className="hidden sm:inline-flex w-9 h-9 rounded-full bg-white dark:bg-white/10 border border-[#EEEEEE] dark:border-white/15 text-black dark:text-white shadow-sm items-center justify-center"
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
-          </div>
-        </header>
-
+      <div
+        className={`flex-1 flex flex-col min-w-0 relative z-10 pt-[72px] transition-[padding] duration-200 ease-out ${
+          pinned ? 'lg:pl-[280px]' : ''
+        }`}
+      >
         {/* Active Page Viewport */}
-        <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-24 lg:pb-10">
+        <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-24 lg:pb-10">
           <PageRenderer page={activePage} />
         </main>
       </div>
 
       {/* Compact Mobile Bottom Nav */}
-      <nav className="no-print lg:hidden fixed bottom-0 inset-x-0 z-30 h-16 safe-pb bg-white/95 dark:bg-[#141414]/95 backdrop-blur-md border-t border-[#EEEEEE] dark:border-white/10 grid grid-cols-5 items-center px-1">
+      <nav className="no-print lg:hidden fixed bottom-0 inset-x-0 z-30 h-16 safe-pb bg-white/95 dark:bg-[#0D1E40]/95 backdrop-blur-md border-t border-[#D6E2F0] dark:border-white/10 grid grid-cols-5 items-center px-1">
         {mobileTabs.map((item) => {
           const Icon = item.icon;
           const active = activePage === item.id;
@@ -338,22 +485,22 @@ const ErpShell: React.FC = () => {
               key={item.id}
               onClick={() => navigate(item.id)}
               className={`flex flex-col items-center justify-center gap-0.5 py-1 text-[10px] font-medium ${
-                active ? 'text-black dark:text-white font-bold' : 'text-[#888888] dark:text-neutral-400'
+                active ? 'text-[#FF7A00] font-bold' : 'text-[#64748B] dark:text-white/70'
               }`}
             >
-              <Icon className={`w-4 h-4 ${active ? 'text-black dark:text-white' : ''}`} />
+              <Icon className={`w-4 h-4 ${active ? 'text-[#FF7A00]' : 'text-[#1A3A7A] dark:text-white/70'}`} />
               <span className="truncate max-w-[64px]">
-                {state.settings.language === 'darija' ? item.darija.split(' ')[0] : item.fr.split(' ')[0]}
+                {navLabel(item).split(' ')[0]}
               </span>
             </button>
           );
         })}
         <button
-          onClick={() => setDrawerOpen(true)}
-          className="flex flex-col items-center justify-center gap-0.5 py-1 text-[10px] font-medium text-[#888888] dark:text-neutral-400"
+          onClick={handleToggleMenu}
+          className="flex flex-col items-center justify-center gap-0.5 py-1 text-[10px] font-medium text-[#64748B] dark:text-white/70"
         >
-          <Menu className="w-4 h-4" />
-          <span>{t('Menu', 'القائمة')}</span>
+          <Menu className="w-4 h-4 text-[#1A3A7A] dark:text-white/70" />
+          <span>{t('Menu', 'القائمة', 'Menu')}</span>
         </button>
       </nav>
 
@@ -363,8 +510,8 @@ const ErpShell: React.FC = () => {
         <div
           className={`no-print fixed bottom-18 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 px-5 py-2.5 rounded-full text-xs font-semibold shadow-xl whitespace-nowrap ${
             toast.type === 'error'
-              ? 'bg-[#D00] text-white'
-              : 'bg-black text-white'
+              ? 'bg-[#FF7A00] text-white'
+              : 'bg-[#1A3A7A] text-white'
           }`}
         >
           {toast.message}

@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useApp } from '../store';
+import { getProductDescription, translateTerm } from '../i18n';
 import {
   BusinessDocument,
   PaymentMethod,
@@ -44,7 +45,7 @@ import { AiInsightsPanel } from '../components/AiInsightsPanel';
 
 /* ---------------- 1. DASHBOARD ---------------- */
 export const DashboardPage: React.FC = () => {
-  const { state, canSeeFinance, getStockLevel, setActivePage, t } = useApp();
+  const { state, canSeeFinance, getStockLevel, setActivePage, language, t } = useApp();
 
   const today = todayDate();
   const salesToday = state.sales.filter((s) => s.date === today);
@@ -62,29 +63,64 @@ export const DashboardPage: React.FC = () => {
   const newOrders = state.orders.filter((o) => o.status === 'Nouveau');
   const monthlyTarget = state.targets.find((x) => x.period === 'Mensuel');
   const targetPct = monthlyTarget ? Math.min(100, Math.round((monthlyTarget.achieved / monthlyTarget.goal) * 100)) : 0;
+  const unitShort = t('u.', 'وحدة', 'u.');
 
   const chartData = [
-    { month: 'Juil', ventes: 42000, profit: 11800 },
-    { month: 'Août', ventes: 48500, profit: 13900 },
-    { month: 'Sept', ventes: 51200, profit: 14700 },
-    { month: 'Oct', ventes: 46800, profit: 12900 },
-    { month: 'Nov', ventes: 58400, profit: 16800 },
-    { month: 'Déc', ventes: Math.max(totalMonth, 62400), profit: Math.max(totalProfit, 18900) },
+    { month: translateTerm('Juil', language), ventes: 42000, profit: 11800 },
+    { month: translateTerm('Août', language), ventes: 48500, profit: 13900 },
+    { month: translateTerm('Sept', language), ventes: 51200, profit: 14700 },
+    { month: translateTerm('Oct', language), ventes: 46800, profit: 12900 },
+    { month: translateTerm('Nov', language), ventes: 58400, profit: 16800 },
+    { month: translateTerm('Déc', language), ventes: Math.max(totalMonth, 62400), profit: Math.max(totalProfit, 18900) },
   ];
 
   const kpis = [
-    { label: t("Ventes aujourd'hui", 'مبيعات اليوم'), value: formatMAD(totalToday), sub: `${salesToday.length} facture(s)` },
-    { label: t('Ventes semaine', 'مبيعات الأسبوع'), value: formatMAD(totalWeek), sub: '7 derniers jours' },
-    { label: t('Ventes du mois', 'مبيعات الشهر'), value: formatMAD(totalMonth), sub: '+14% vs Novembre' },
+    {
+      label: t("Chiffre d'affaires (jour)", 'مبيعات اليوم', "Today's Sales"),
+      value: formatMAD(totalToday),
+      sub: `${salesToday.length} ${t('facture(s)', 'فاتورة', 'invoice(s)')}`,
+    },
+    {
+      label: t('Ventes semaine', 'مبيعات الأسبوع', 'Weekly Sales'),
+      value: formatMAD(totalWeek),
+      sub: t('7 derniers jours', 'آخر 7 أيام', 'Last 7 days'),
+    },
+    {
+      label: t('Ventes du mois', 'مبيعات الشهر', 'Monthly Sales'),
+      value: formatMAD(totalMonth),
+      sub: t('+14% vs Novembre', '+14% مقارنة بنونبر', '+14% vs November'),
+    },
     ...(canSeeFinance
       ? [
-          { label: t('Profit brut', 'الربح'), value: formatMAD(totalProfit), sub: 'Marge moyenne 29%' },
-          { label: t('Dépenses', 'المصاريف'), value: formatMAD(totalExpenses), sub: `${state.expenses.length} écritures` },
-          { label: t('Profit net', 'الربح الصافي'), value: formatMAD(netProfit), sub: 'Ventes − Dépenses', accent: true },
+          {
+            label: t('Profit brut', 'الربح الإجمالي', 'Gross Profit'),
+            value: formatMAD(totalProfit),
+            sub: t('Marge moyenne 29%', 'متوسط الهامش 29%', 'Avg. margin 29%'),
+          },
+          {
+            label: t('Dépenses', 'المصاريف', 'Expenses'),
+            value: formatMAD(totalExpenses),
+            sub: `${state.expenses.length} ${t('écritures', 'عملية', 'entries')}`,
+          },
+          {
+            label: t('Profit net', 'الربح الصافي', 'Net Profit'),
+            value: formatMAD(netProfit),
+            sub: t('Ventes − Dépenses', 'المبيعات − المصاريف', 'Sales − Expenses'),
+            accent: true,
+          },
         ]
       : []),
-    { label: t('Stock restant', 'الستوك الباقي'), value: `${stockRemaining} u.`, sub: `${nearOut.length} produit(s) faibles / rupture` },
-    { label: t('Nouvelles commandes', 'كوموندات جداد'), value: `${newOrders.length}`, sub: 'Depuis Site 1', orange: newOrders.length > 0 },
+    {
+      label: t('Stock restant', 'المخزون المتبقي', 'Remaining Stock'),
+      value: `${stockRemaining} ${unitShort}`,
+      sub: `${nearOut.length} ${t('produit(s) faibles / rupture', 'منتج منخفض أو نافد', 'low / out-of-stock item(s)')}`,
+    },
+    {
+      label: t('Nouvelles commandes', 'الطلبات الجديدة', 'New Orders'),
+      value: `${newOrders.length}`,
+      sub: t('Depuis Site 1', 'من الموقع 1', 'From Website'),
+      orange: newOrders.length > 0,
+    },
   ];
 
   const heroProduct = state.products[0];
@@ -93,31 +129,28 @@ export const DashboardPage: React.FC = () => {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="font-serif text-3xl sm:text-4xl font-bold leading-[1.08] text-black dark:text-white">
-            {t('Welcome', 'مرحبا بيك')}
-            <span className="block italic font-medium text-[#1A1A1A] dark:text-neutral-200 mt-0.5">
-              {t('Back, Manager', 'سي المدير')}
-            </span>
+          <h1 className="text-[28px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
+            {t('Tableau de bord', 'لوحة التحكم', 'Dashboard')}
           </h1>
-          <p className="text-xs sm:text-sm text-[#777777] dark:text-neutral-300 mt-1.5">
-            {t('Vue en temps réel de MOTORXIA OIL — Agadir', 'نظرة مباشرة على مبيعات وستوك موطوركسيا أويل — أكادير')}
+          <p className="text-[14px] font-normal text-[#5A6B7A] dark:text-neutral-300 mt-1">
+            {t('Bienvenue, Gérant', 'مرحبًا أيها المدير', 'Welcome back, Manager')} · {t('Vue en temps réel de STE BELHAJ SUD — Agadir', 'نظرة مباشرة على STE BELHAJ SUD — أكادير', 'Real-time overview of STE BELHAJ SUD — Agadir')}
           </p>
         </div>
         <div className="flex items-center gap-2">
           <button
             onClick={() => setActivePage('sales')}
-            className="mx-btn-primary ps-5 pe-2 py-1.5 text-xs font-semibold inline-flex items-center gap-2.5"
+            className="mx-btn-primary ps-5 pe-2 py-1.5 text-[14px] font-semibold inline-flex items-center gap-2.5"
           >
-            <span>{t('Vente rapide', 'بيع سريع')}</span>
-            <span className="w-7 h-7 rounded-full bg-white text-black flex items-center justify-center shrink-0">
+            <span>{t('Nouvelle Vente', 'بيع جديد', 'New Sale')}</span>
+            <span className="w-7 h-7 rounded-full bg-white text-[#0F2A4A] flex items-center justify-center shrink-0">
               <ArrowUpRight className="w-3.5 h-3.5" />
             </span>
           </button>
-          <button onClick={() => setActivePage('stock')} className="mx-btn-outline px-4 py-2.5 text-xs font-semibold">
-            {t('Stock', 'الستوك')}
+          <button onClick={() => setActivePage('stock')} className="mx-btn-outline px-4 py-2.5 text-[14px] font-semibold">
+            {t('Stock', 'المخزون', 'Stock')}
           </button>
-          <button onClick={() => setActivePage('growth-2027')} className="px-4 py-2.5 rounded-[14px] bg-[#FFF3D6] border border-[#EBDAB0] text-[#9A7B4A] text-xs font-bold hover:brightness-95 transition">
-            Pro 2027
+          <button onClick={() => setActivePage('growth-2027')} className="px-4 py-2.5 rounded-[14px] bg-[#FFF4E8] border border-[#D6E2F0] text-[#0F2A4A] text-[14px] font-semibold hover:brightness-95 transition">
+            {t('Pro 2027', 'برو 2027', 'Pro 2027')}
           </button>
         </div>
       </div>
@@ -126,31 +159,31 @@ export const DashboardPage: React.FC = () => {
       {heroProduct && (
         <div className="mx-card p-5 sm:p-6 flex items-center justify-between gap-4 overflow-hidden">
           <div className="space-y-2.5 min-w-0">
-            <span className="inline-block px-3 py-1 rounded-full bg-[#FFF3D6] text-[#8A6D2B] text-[10px] font-bold tracking-[0.14em] uppercase">
-              BEST SELLER
+            <span className="inline-block px-3 py-1 rounded-full bg-[#FF7A00] text-white text-[12px] font-medium uppercase shadow-sm">
+              {t('BEST SELLER', 'الأكثر مبيعًا', 'BEST SELLER')}
             </span>
             <div>
-              <h2 className="font-serif text-xl sm:text-2xl font-bold text-black dark:text-white leading-tight">
+              <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
                 {heroProduct.name}
               </h2>
-              <p className="text-xs text-[#777777] dark:text-neutral-400 mt-0.5 line-clamp-2 max-w-md">
-                {heroProduct.description || t('Huile moteur premium haute protection — Agadir', 'زيت محرك ممتاز بحماية عالية — أكادير')}
+              <p className="text-[14px] font-normal text-[#5A6B7A] dark:text-neutral-300 mt-0.5 line-clamp-2 max-w-md">
+                {getProductDescription(heroProduct, language) || t('Huile moteur premium haute protection — Agadir', 'زيت محرك ممتاز بحماية عالية — أكادير', 'Premium high-protection engine oil — Agadir')}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-3 pt-1">
-              <span className="text-lg sm:text-xl font-bold tabular-nums text-black dark:text-white">
-                {heroProduct.salePrice > 0 ? formatMAD(heroProduct.salePrice) : t('à compléter', 'خاص يتعمر')}{' '}
-                <span className="text-xs font-medium text-[#888888]">/ {heroProduct.size}</span>
+              <span className="text-[24px] font-bold tabular-nums text-[#FF7A00]">
+                {heroProduct.salePrice > 0 ? formatMAD(heroProduct.salePrice) : t('à compléter', 'قيد الاستكمال', 'to complete')}{' '}
+                <span className="text-[12px] font-medium text-[#5A6B7A]">/ {heroProduct.size}</span>
               </span>
               <button
                 onClick={() => setActivePage('products')}
-                className="px-3.5 py-1.5 rounded-full bg-[#F6F4EE] dark:bg-white/10 text-[11px] font-semibold text-black dark:text-white hover:bg-[#EDECE8] transition"
+                className="px-4 py-1.5 rounded-full bg-[#F2F6FC] dark:bg-white/10 text-[14px] font-semibold text-[#0F2A4A] dark:text-white hover:bg-[#E8EEF8] transition"
               >
-                {t('Voir catalogue', 'شوف المنتجات')}
+                {t('Voir catalogue', 'عرض الكتالوج', 'View Catalog')}
               </button>
             </div>
           </div>
-          <div className="w-24 h-28 sm:w-32 sm:h-32 shrink-0 rounded-2xl bg-[#FFFDF9] dark:bg-white/5 border border-[#E8DDC8] dark:border-white/10 overflow-hidden flex items-center justify-center p-2">
+          <div className="w-24 h-28 sm:w-32 sm:h-32 shrink-0 rounded-2xl bg-[#FFFFFF] dark:bg-white/5 border border-[#C7D6EA] dark:border-white/10 overflow-hidden flex items-center justify-center p-2">
             <ProductImage src={heroProduct.image} alt={heroProduct.name} className="w-full h-full object-contain rounded-xl" />
           </div>
         </div>
@@ -161,17 +194,15 @@ export const DashboardPage: React.FC = () => {
         {kpis.map((k, i) => (
           <div
             key={i}
-            className={`mx-card p-4 sm:p-5 flex flex-col justify-between ${
-              k.accent ? 'bg-gradient-to-br from-[#000000] to-[#1C1C1C] text-white border-black dark:border-white/20' : ''
-            }`}
+            className={`mx-card p-4 sm:p-5 flex flex-col justify-between ${ k.accent ? 'bg-[#1A3A7A] text-white border-[#1A3A7A]' : '' }`}
           >
-            <div className={`text-xs font-medium ${k.accent ? 'text-neutral-300' : 'text-[#777777] dark:text-neutral-300'}`}>
+            <div className={`text-[12px] font-medium uppercase ${k.accent ? 'text-white/80' : 'text-[#5A6B7A] dark:text-white/75'}`}>
               {k.label}
             </div>
-            <div className={`text-xl sm:text-2xl font-bold tabular-nums mt-2 ${k.accent ? 'text-white' : k.orange ? 'text-[#8A6D2B]' : 'text-[#000000] dark:text-white'}`}>
+            <div className={`text-[24px] font-bold tabular-nums mt-2 ${k.accent ? 'text-[#FF7A00]' : k.orange ? 'text-[#FF7A00]' : 'text-[#0F2A4A] dark:text-white'}`}>
               {k.value}
             </div>
-            <div className={`text-[11px] mt-1 ${k.accent ? 'text-neutral-400' : 'text-[#64748B] dark:text-neutral-400'}`}>
+            <div className={`text-[12px] font-normal mt-1 ${k.accent ? 'text-white/80' : 'text-[#5A6B7A] dark:text-white/70'}`}>
               {k.sub}
             </div>
           </div>
@@ -183,27 +214,29 @@ export const DashboardPage: React.FC = () => {
         <div className="mx-card p-5 lg:col-span-2">
           <div className="flex items-center justify-between mb-4">
             <div>
-              <h2 className="font-serif text-lg font-bold text-[#000000] dark:text-white">
-                {t('Comparaison mensuelle (DH)', 'مقارنة الشهور (درهم)')}
+              <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
+                {t('Comparaison mensuelle (DH)', 'المقارنة الشهرية (د.م)', 'Monthly Comparison (MAD)')}
               </h2>
-              <p className="text-xs text-[#64748B] dark:text-neutral-400">Ventes & profit sur 6 mois</p>
+              <p className="text-[14px] font-normal text-[#5A6B7A] dark:text-neutral-400">
+                {t('Ventes & profit sur 6 mois', 'المبيعات والأرباح خلال 6 أشهر', 'Sales & profit over 6 months')}
+              </p>
             </div>
-            <button onClick={() => setActivePage('reports')} className="text-xs font-semibold text-[#111111] hover:underline">
-              Voir rapports
+            <button onClick={() => setActivePage('reports')} className="text-xs font-semibold text-[#1A3A7A] hover:underline">
+              {t('Voir rapports', 'عرض التقارير', 'View reports')}
             </button>
           </div>
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={chartData} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#F0EDE6" vertical={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke="#E2EAF4" vertical={false} />
                 <XAxis dataKey="month" tick={{ fill: '#777777', fontSize: 12 }} axisLine={false} tickLine={false} />
                 <YAxis tick={{ fill: '#777777', fontSize: 11 }} axisLine={false} tickLine={false} />
                 <Tooltip
                   formatter={(v) => formatMAD(Number(v))}
-                  contentStyle={{ borderRadius: 14, border: '1px solid #EAE7E0', boxShadow: '0 8px 24px -10px rgba(0,0,0,0.08)' }}
+                  contentStyle={{ borderRadius: 14, border: '1px solid #D6E2F0', boxShadow: '0 8px 24px -10px rgba(0,0,0,0.08)' }}
                 />
-                <Bar dataKey="ventes" name="Ventes" fill="#111111" radius={[8, 8, 0, 0]} />
-                {canSeeFinance && <Bar dataKey="profit" name="Profit" fill="#8A6D2B" radius={[8, 8, 0, 0]} />}
+                <Bar dataKey="ventes" name={t('Ventes', 'المبيعات', 'Sales')} fill="#1A3A7A" radius={[8, 8, 0, 0]} />
+                {canSeeFinance && <Bar dataKey="profit" name={t('Profit', 'الربح', 'Profit')} fill="#FF7A00" radius={[8, 8, 0, 0]} />}
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -211,41 +244,45 @@ export const DashboardPage: React.FC = () => {
 
         <div className="space-y-4">
           <div className="mx-card p-5">
-            <h2 className="font-serif text-lg font-bold text-[#000000] dark:text-white">
-              {t('Objectif du mois', 'الهدف ديال الشهر')}
+            <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
+              {t('Objectif du mois', 'هدف الشهر', 'Monthly Target')}
             </h2>
             <div className="mt-3 flex items-baseline justify-between">
-              <span className="text-2xl font-bold tabular-nums text-[#000000] dark:text-white">{targetPct}%</span>
+              <span className="text-[24px] font-bold tabular-nums text-[#000000] dark:text-white">{targetPct}%</span>
               <span className="text-xs text-[#64748B] tabular-nums">
                 {monthlyTarget ? `${formatMAD(monthlyTarget.achieved)} / ${formatMAD(monthlyTarget.goal)}` : '—'}
               </span>
             </div>
-            <div className="w-full h-2.5 bg-[#EDECE8] rounded-full overflow-hidden mt-2.5">
-              <div className="h-full rounded-full bg-gradient-to-r from-[#333333] to-[#000000]" style={{ width: `${targetPct}%` }} />
+            <div className="w-full h-2.5 bg-[#E8EEF8] rounded-full overflow-hidden mt-2.5">
+              <div className="h-full rounded-full bg-gradient-to-r from-[#1A3A7A] to-[#FF7A00]" style={{ width: `${targetPct}%` }} />
             </div>
-            <button onClick={() => setActivePage('targets')} className="mt-3 text-xs font-semibold text-[#111111] hover:underline">
-              Ouvrir les objectifs →
+            <button onClick={() => setActivePage('targets')} className="mt-3 text-xs font-semibold text-[#1A3A7A] hover:underline">
+              {t('Ouvrir les objectifs →', 'فتح الأهداف ←', 'Open targets →')}
             </button>
           </div>
 
           <div className="mx-card p-5">
             <div className="flex items-center justify-between mb-3">
-              <h2 className="font-serif text-base font-bold text-[#000000] dark:text-white">
-                {t('Alertes stock', 'تنبيهات الستوك')}
+              <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
+                {t('Alertes stock', 'تنبيهات المخزون', 'Stock Alerts')}
               </h2>
-              <span className="text-xs font-semibold text-[#8A6D2B]">{nearOut.length}</span>
+              <span className="text-xs font-semibold text-[#1A3A7A]">{nearOut.length}</span>
             </div>
             <div className="space-y-2.5">
               {nearOut.slice(0, 4).map((p) => {
                 const lvl = getStockLevel(p);
                 return (
-                  <div key={p.id} className="flex items-center justify-between text-xs pb-2 border-b border-[#F4F2EC] last:border-0 last:pb-0">
-                    <div className="min-w-0 pr-2">
+                  <div key={p.id} className="flex items-center justify-between text-xs pb-2 border-b border-[#F2F6FC] last:border-0 last:pb-0">
+                    <div className="min-w-0 pe-2">
                       <div className="font-semibold text-[#0F172A] dark:text-white truncate">{p.name} ({p.size})</div>
-                      <div className="text-[#64748B]">{lvl.color === 'red' ? 'Non disponible sur Site 1' : 'Sous le seuil minimal'}</div>
+                      <div className="text-[#64748B]">
+                        {lvl.color === 'red'
+                          ? t('Non disponible sur Site 1', 'غير متوفر في الموقع 1', 'Unavailable on Website')
+                          : t('Sous le seuil minimal', 'أقل من الحد الأدنى', 'Below minimum threshold')}
+                      </div>
                     </div>
-                    <span className={`font-bold tabular-nums shrink-0 ${lvl.color === 'red' ? 'text-red-600' : 'text-amber-600'}`}>
-                      {lvl.total} u.
+                    <span className="font-bold tabular-nums shrink-0 text-[#FF7A00]">
+                      {lvl.total} {unitShort}
                     </span>
                   </div>
                 );
@@ -263,7 +300,7 @@ export const DashboardPage: React.FC = () => {
 
 /* ---------------- 2. PRODUCTS ---------------- */
 export const ProductsPage: React.FC = () => {
-  const { state, setState, canSeeFinance, isOwner, currentUser, showToast, triggerBackup, addSecurityLog, getStockLevel, t } = useApp();
+  const { state, setState, canSeeFinance, isOwner, currentUser, showToast, triggerBackup, addSecurityLog, getStockLevel, language, t } = useApp();
   const [search, setSearch] = useState('');
   const [sizeFilter, setSizeFilter] = useState<'ALL' | ProductSize>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | ProductStatus>('ALL');
@@ -296,9 +333,9 @@ export const ProductsPage: React.FC = () => {
                   {
                     id: `ph-${Date.now()}`,
                     date: nowTimestamp(),
-                    by: currentUser?.name || 'Système',
-                    action: 'Modifié',
-                    details: `Statut: ${editing.status || p.status} · Prix: ${editing.salePrice ?? p.salePrice} DH`,
+                    by: currentUser?.name || t('Système', 'النظام', 'System'),
+                    action: t('Modifié', 'تم التعديل', 'Updated'),
+                    details: `${t('Statut', 'الحالة', 'Status')}: ${translateTerm(editing.status || p.status, language)} · ${t('Prix', 'السعر', 'Price')}: ${editing.salePrice ?? p.salePrice} ${t('DH', 'د.م', 'MAD')}`,
                   },
                   ...p.history,
                 ],
@@ -307,7 +344,7 @@ export const ProductsPage: React.FC = () => {
         ),
       }));
       addSecurityLog('Modification Produit', editing.name);
-      showToast('Produit mis à jour', 'success');
+      showToast(t('Produit mis à jour', 'تم تحديث المنتج', 'Product updated'), 'success');
     } else {
       const size = (editing.size || '5L') as ProductSize;
       const defaultImg =
@@ -336,23 +373,23 @@ export const ProductsPage: React.FC = () => {
         description: editing.description || '',
         image: editing.image || defaultImg,
         soldThisMonth: 0,
-        history: [{ id: `ph-${Date.now()}`, date: nowTimestamp(), by: currentUser?.name || 'Owner', action: 'Créé', details: `Statut initial: ${editing.status || 'Brouillon'}` }],
+        history: [{ id: `ph-${Date.now()}`, date: nowTimestamp(), by: currentUser?.name || 'Owner', action: t('Créé', 'تم الإنشاء', 'Created'), details: `${t('Statut initial', 'الحالة الأولية', 'Initial status')}: ${translateTerm(editing.status || 'Brouillon', language)}` }],
       };
       setState((prev) => ({ ...prev, products: [newP, ...prev.products] }));
-      showToast('Nouveau produit ajouté', 'success');
+      showToast(t('Nouveau produit ajouté', 'تمت إضافة منتج جديد', 'New product added'), 'success');
     }
     setEditing(null);
   };
 
   const deleteProduct = (p: Product) => {
     if (!isOwner) {
-      showToast('Seul le propriétaire peut supprimer un produit', 'error');
+      showToast(t('Seul le propriétaire peut supprimer un produit', 'يمكن للمالك فقط حذف المنتج', 'Only the owner can delete a product'), 'error');
       return;
     }
     triggerBackup('Cloud Auto', 'Avant modification');
     setState((prev) => ({ ...prev, products: prev.products.filter((x) => x.id !== p.id) }));
     addSecurityLog('Suppression Produit', p.name);
-    showToast(`${p.name} supprimé (backup sauvegardé)`, 'info');
+    showToast(t(`${p.name} supprimé (backup sauvegardé)`, `تم حذف ${p.name} (تم حفظ نسخة احتياطية)`, `${p.name} deleted (backup saved)`), 'info');
   };
 
   const statusIcon = (s: ProductStatus) => {
@@ -362,27 +399,34 @@ export const ProductsPage: React.FC = () => {
     return <FileEdit className="w-3.5 h-3.5" />;
   };
 
+  const toComplete = t('à compléter', 'قيد الاستكمال', 'to complete');
+  const unitShort = t('u.', 'وحدة', 'u.');
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#000000] dark:text-white">
-            {t('Produits', 'المنتجات')}
+          <h1 className="text-[28px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
+            {t('Produits', 'المنتجات', 'Products')}
           </h1>
           <p className="text-xs sm:text-sm text-[#777777] dark:text-neutral-300">
-            Brouillon · Caché · Affiché (Site 1) · Programmé (ex. Samedi 10:00)
+            {t(
+              'Brouillon · Caché · Affiché (Site 1) · Programmé (ex. Samedi 10:00)',
+              'مسودة · مخفي · معروض (الموقع 1) · مجدول (مثال: السبت 10:00)',
+              'Draft · Hidden · Published (Website) · Scheduled (e.g. Saturday 10:00)'
+            )}
           </p>
         </div>
         <div className="flex items-center gap-2">
           <button onClick={() => setScanOpen(true)} className="mx-btn-outline px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5">
-            <ScanBarcode className="w-4 h-4 text-[#111111]" /> Scanner
+            <ScanBarcode className="w-4 h-4 text-[#1A3A7A]" /> {t('Scanner', 'مسح الباركود', 'Scan')}
           </button>
           {isOwner && (
             <button
               onClick={() => setEditing({ size: '5L', status: 'Brouillon', category: 'Huile Moteur', purchasePrice: 0, salePrice: 0 })}
               className="mx-btn-primary px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5"
             >
-              <Plus className="w-4 h-4" /> Ajouter
+              <Plus className="w-4 h-4" /> {t('Ajouter', 'إضافة', 'Add')}
             </button>
           )}
         </div>
@@ -391,12 +435,12 @@ export const ProductsPage: React.FC = () => {
       {/* Filters */}
       <div className="mx-card p-4 flex flex-col sm:flex-row gap-3">
         <div className="relative flex-1">
-          <Search className="w-4 h-4 text-[#64748B] absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-[#64748B] absolute start-3.5 top-1/2 -translate-y-1/2" />
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Chercher nom, SKU ou code-barres..."
-            className="mx-input w-full pl-10 pr-3 py-2 text-sm"
+            placeholder={t('Chercher nom, SKU ou code-barres...', 'ابحث بالاسم أو SKU أو الباركود...', 'Search name, SKU or barcode...')}
+            className="mx-input w-full ps-10 pe-3 py-2 text-sm"
           />
         </div>
         <div className="flex items-center gap-1.5 flex-wrap">
@@ -404,11 +448,9 @@ export const ProductsPage: React.FC = () => {
             <button
               key={sz}
               onClick={() => setSizeFilter(sz)}
-              className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-colors ${
-                sizeFilter === sz ? 'bg-[#000000] text-white' : 'bg-[#F8F6F1] text-[#000000] hover:bg-[#F0EDE6]'
-              }`}
+              className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-colors ${ sizeFilter === sz ? 'bg-[#FF7A00] text-white' : 'bg-[#F2F6FC] text-[#000000] hover:bg-[#E2EAF4]' }`}
             >
-              {sz === 'ALL' ? 'Toutes tailles' : sz}
+              {sz === 'ALL' ? t('Toutes tailles', 'جميع الأحجام', 'All sizes') : sz}
             </button>
           ))}
         </div>
@@ -417,11 +459,11 @@ export const ProductsPage: React.FC = () => {
           onChange={(e) => setStatusFilter(e.target.value as 'ALL' | ProductStatus)}
           className="mx-input px-3 py-2 text-xs font-medium"
         >
-          <option value="ALL">Tous statuts</option>
-          <option value="Affiché">Affiché (Site 1)</option>
-          <option value="Caché">Caché</option>
-          <option value="Brouillon">Brouillon</option>
-          <option value="Programmé">Programmé</option>
+          <option value="ALL">{t('Tous statuts', 'جميع الحالات', 'All statuses')}</option>
+          <option value="Affiché">{t('Affiché (Site 1)', 'معروض (الموقع 1)', 'Published (Website)')}</option>
+          <option value="Caché">{t('Caché', 'مخفي', 'Hidden')}</option>
+          <option value="Brouillon">{t('Brouillon', 'مسودة', 'Draft')}</option>
+          <option value="Programmé">{t('Programmé', 'مجدول', 'Scheduled')}</option>
         </select>
       </div>
 
@@ -429,73 +471,72 @@ export const ProductsPage: React.FC = () => {
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {filtered.map((p) => {
           const lvl = getStockLevel(p);
+          const localizedDesc = getProductDescription(p, language);
           return (
             <div key={p.id} className="mx-card overflow-hidden flex flex-col">
-              <div className="h-44 bg-gradient-to-b from-[#FFFDF9] to-[#F7F2E8] dark:from-[#1E1A14] dark:to-[#16130F] p-3 flex items-center justify-center border-b border-[#E8DDC8]/70 dark:border-white/10">
+              <div className="h-44 bg-gradient-to-b from-[#FFFFFF] to-[#F2F6FC] dark:from-[#163063] dark:to-[#0F2349] p-3 flex items-center justify-center border-b border-[#C7D6EA]/70 dark:border-white/10">
                 <ProductImage src={p.image} alt={p.name} className="h-full w-full object-contain rounded-xl" />
               </div>
               <div className="p-4 flex-1 flex flex-col justify-between space-y-3">
                 <div>
-                  <div className="flex items-center justify-between gap-2 text-[11px] text-[#7A6B52] dark:text-neutral-300">
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-[#1A3A7A] dark:text-neutral-300">
                     <span className="inline-flex items-center gap-1 font-semibold">
                       {statusIcon(p.status)}
-                      {p.status}{p.status === 'Programmé' && p.scheduledAt ? ` (${p.scheduledAt})` : ''}
+                      {translateTerm(p.status, language)}{p.status === 'Programmé' && p.scheduledAt ? ` (${p.scheduledAt})` : ''}
                     </span>
-                    <span className="font-semibold text-[#111111] dark:text-white">{p.size}</span>
+                    <span className="font-semibold text-[#1A3A7A] dark:text-white">{p.size}</span>
                   </div>
-                  <h3 className="font-serif font-bold text-[#111111] dark:text-white text-base mt-1 leading-snug">
+                  <h3 className="text-[16px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start mt-1">
                     {p.name}
                   </h3>
                   {p.gradeType && (
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#9A7B4A] mt-0.5">
+                    <div className="text-[12px] font-medium uppercase text-[#1A3A7A] mt-0.5">
                       {p.gradeType}
                     </div>
                   )}
-                  <div className="text-[11px] text-[#6B6253] dark:text-neutral-400 tabular-nums mt-0.5">
-                    SKU: {p.sku} · EAN: {p.barcode || 'à compléter'}
+                  <div className="text-[11px] text-[#1A3A7A] dark:text-neutral-400 tabular-nums mt-0.5">
+                    SKU: {p.sku} · EAN: {p.barcode || toComplete}
                   </div>
                   {(p.availablePacks || p.viscosityGrades || p.specs) && (
-                    <div className="mt-2 space-y-0.5 text-[10.5px] text-[#555555] dark:text-neutral-300 leading-snug">
+                    <div className="mt-2 space-y-0.5 text-[10.5px] text-[#555555] dark:text-neutral-300">
                       {p.availablePacks && (
                         <div className="truncate" title={p.availablePacks}>
-                          <strong className="text-[#111111] dark:text-white">Packs :</strong> {p.availablePacks}
+                          <strong className="text-[#1A3A7A] dark:text-white">{t('Packs', 'العبوات', 'Packs')} :</strong> {p.availablePacks}
                         </div>
                       )}
                       {p.viscosityGrades && (
                         <div className="truncate" title={p.viscosityGrades}>
-                          <strong className="text-[#111111] dark:text-white">Grades :</strong> {p.viscosityGrades}
+                          <strong className="text-[#1A3A7A] dark:text-white">{t('Grades', 'درجات اللزوجة', 'Grades')} :</strong> {p.viscosityGrades}
                         </div>
                       )}
                       {p.specs && (
                         <div className="line-clamp-2" title={p.specs}>
-                          <strong className="text-[#111111] dark:text-white">Normes :</strong> {p.specs}
+                          <strong className="text-[#1A3A7A] dark:text-white">{t('Normes', 'المعايير', 'Specs')} :</strong> {p.specs}
                         </div>
                       )}
                     </div>
                   )}
-                  {p.description && (
-                    <p className="mt-1.5 text-[10.5px] text-[#6B6253] dark:text-neutral-400 line-clamp-2 leading-relaxed" title={p.description}>
-                      {p.description}
+                  {localizedDesc && (
+                    <p className="mt-1.5 text-[10.5px] text-[#1A3A7A] dark:text-neutral-400 line-clamp-2" title={localizedDesc}>
+                      {localizedDesc}
                     </p>
                   )}
                 </div>
 
-                <div className="flex items-baseline justify-between border-t border-[#F4F2EC] pt-2.5">
+                <div className="flex items-baseline justify-between border-t border-[#F2F6FC] pt-2.5">
                   <div>
-                    <div className={`text-base sm:text-lg font-bold tabular-nums ${p.salePrice > 0 ? 'text-[#000000] dark:text-white' : 'text-[#9A7B4A]'}`}>
-                      {p.salePrice > 0 ? formatMAD(p.salePrice) : 'à compléter'}
+                    <div className="text-base sm:text-lg font-bold tabular-nums text-[#000000] dark:text-white">
+                      {p.salePrice > 0 ? formatMAD(p.salePrice) : toComplete}
                     </div>
                     {canSeeFinance && (
                       <div className="text-[11px] text-[#64748B] tabular-nums">
-                        Achat: {p.purchasePrice > 0 ? formatMAD(p.purchasePrice) : 'à compléter'}
-                        {p.salePrice > 0 && p.purchasePrice > 0 ? ` · Marge: ${formatMAD(p.salePrice - p.purchasePrice)}` : ''}
+                        {t('Achat', 'الشراء', 'Cost')}: {p.purchasePrice > 0 ? formatMAD(p.purchasePrice) : toComplete}
+                        {p.salePrice > 0 && p.purchasePrice > 0 ? ` · ${t('Marge', 'الهامش', 'Margin')}: ${formatMAD(p.salePrice - p.purchasePrice)}` : ''}
                       </div>
                     )}
                   </div>
-                  <div className={`text-right text-xs font-bold tabular-nums ${
-                    lvl.color === 'red' ? 'text-red-600' : lvl.color === 'yellow' ? 'text-amber-600' : lvl.color === 'blue' ? 'text-[#1E5AA8]' : 'text-emerald-700'
-                  }`}>
-                    {lvl.total} u.
+                  <div className={`text-end text-xs font-bold tabular-nums ${ lvl.color === 'red' || lvl.color === 'yellow' || lvl.color === 'blue' ? 'text-[#FF7A00]' : 'text-[#1A3A7A]' }`}>
+                    {lvl.total} {unitShort}
                     <div className="text-[10px] font-medium">{lvl.label}</div>
                   </div>
                 </div>
@@ -505,12 +546,13 @@ export const ProductsPage: React.FC = () => {
                     onClick={() => setQrProduct(p)}
                     className="mx-btn-outline flex-1 py-1.5 text-[11px] font-semibold"
                   >
-                    QR / Code
+                    {t('QR / Code', 'QR / الرمز', 'QR / Code')}
                   </button>
                   <button
                     onClick={() => setHistoryProduct(p)}
-                    aria-label="Historique"
-                    className="w-8 h-8 rounded-full border border-[#EAE7E0] flex items-center justify-center text-[#000000] hover:bg-[#F8F6F1]"
+                    aria-label={t('Historique', 'السجل', 'History')}
+                    title={t('Historique', 'السجل', 'History')}
+                    className="w-8 h-8 rounded-full border border-[#D6E2F0] flex items-center justify-center text-[#000000] hover:bg-[#F2F6FC]"
                   >
                     <History className="w-3.5 h-3.5" />
                   </button>
@@ -518,15 +560,17 @@ export const ProductsPage: React.FC = () => {
                     <>
                       <button
                         onClick={() => setEditing(p)}
-                        aria-label="Modifier"
-                        className="w-8 h-8 rounded-full border border-[#EAE7E0] flex items-center justify-center text-[#000000] hover:bg-[#F8F6F1]"
+                        aria-label={t('Modifier', 'تعديل', 'Edit')}
+                        title={t('Modifier', 'تعديل', 'Edit')}
+                        className="w-8 h-8 rounded-full border border-[#D6E2F0] flex items-center justify-center text-[#000000] hover:bg-[#F2F6FC]"
                       >
                         <Edit3 className="w-3.5 h-3.5" />
                       </button>
                       <button
                         onClick={() => deleteProduct(p)}
-                        aria-label="Supprimer"
-                        className="w-8 h-8 rounded-full border border-red-200 flex items-center justify-center text-red-600 hover:bg-red-50"
+                        aria-label={t('Supprimer', 'حذف', 'Delete')}
+                        title={t('Supprimer', 'حذف', 'Delete')}
+                        className="w-8 h-8 rounded-full border border-[#C7D6EA] flex items-center justify-center text-[#FF7A00] hover:bg-[#F2F6FC]"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -544,75 +588,75 @@ export const ProductsPage: React.FC = () => {
         <div className="fixed inset-0 z-50 bg-[#000000]/30 backdrop-blur-sm flex items-center justify-center p-4">
           <form onSubmit={saveProduct} className="mx-card w-full max-w-lg p-6 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between">
-              <h3 className="font-serif text-xl font-bold text-[#000000] dark:text-white">
-                {editing.id ? 'Modifier le produit' : 'Nouveau produit'}
+              <h3 className="text-[16px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
+                {editing.id ? t('Modifier le produit', 'تعديل المنتج', 'Edit Product') : t('Nouveau produit', 'منتج جديد', 'New Product')}
               </h3>
-              <button type="button" onClick={() => setEditing(null)} className="w-8 h-8 rounded-full bg-[#F8F6F1] flex items-center justify-center">
+              <button type="button" onClick={() => setEditing(null)} className="w-8 h-8 rounded-full bg-[#F2F6FC] flex items-center justify-center">
                 <X className="w-4 h-4 text-[#000000]" />
               </button>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <label className="space-y-1 sm:col-span-2">
-                <span className="font-semibold text-[#000000]">Nom</span>
+                <span className="font-semibold text-[#000000]">{t('Nom', 'الاسم', 'Name')}</span>
                 <input required value={editing.name || ''} onChange={(e) => setEditing({ ...editing, name: e.target.value })} className="mx-input w-full px-3 py-2" />
               </label>
               <label className="space-y-1">
-                <span className="font-semibold text-[#000000]">Taille</span>
+                <span className="font-semibold text-[#000000]">{t('Taille', 'الحجم', 'Size')}</span>
                 <select value={editing.size || '5L'} onChange={(e) => setEditing({ ...editing, size: e.target.value as ProductSize })} className="mx-input w-full px-3 py-2">
                   <option>1L</option><option>1.8L</option><option>4L</option><option>5L</option><option>20L</option><option>200L</option><option>500GM</option><option>1KGS</option><option>5KGS</option><option>15KGS</option><option>180KGS</option>
                 </select>
               </label>
               <label className="space-y-1">
-                <span className="font-semibold text-[#000000]">Statut</span>
+                <span className="font-semibold text-[#000000]">{t('Statut', 'الحالة', 'Status')}</span>
                 <select value={editing.status || 'Brouillon'} onChange={(e) => setEditing({ ...editing, status: e.target.value as ProductStatus })} className="mx-input w-full px-3 py-2">
-                  <option value="Brouillon">Brouillon (Site 2 seul)</option>
-                  <option value="Caché">Caché (en stock)</option>
-                  <option value="Affiché">Affiché (Site 1)</option>
-                  <option value="Programmé">Programmé</option>
+                  <option value="Brouillon">{t('Brouillon (ERP seul)', 'مسودة (النظام فقط)', 'Draft (ERP only)')}</option>
+                  <option value="Caché">{t('Caché (en stock)', 'مخفي (في المخزون)', 'Hidden (in stock)')}</option>
+                  <option value="Affiché">{t('Affiché (Site 1)', 'معروض (الموقع 1)', 'Published (Website)')}</option>
+                  <option value="Programmé">{t('Programmé', 'مجدول', 'Scheduled')}</option>
                 </select>
               </label>
               {editing.status === 'Programmé' && (
                 <label className="space-y-1 sm:col-span-2">
-                  <span className="font-semibold text-[#000000]">Heure publication auto</span>
-                  <input value={editing.scheduledAt || 'Samedi 10:00'} onChange={(e) => setEditing({ ...editing, scheduledAt: e.target.value })} className="mx-input w-full px-3 py-2" />
+                  <span className="font-semibold text-[#000000]">{t('Heure publication auto', 'وقت النشر التلقائي', 'Auto publish time')}</span>
+                  <input value={editing.scheduledAt || t('Samedi 10:00', 'السبت 10:00', 'Saturday 10:00')} onChange={(e) => setEditing({ ...editing, scheduledAt: e.target.value })} className="mx-input w-full px-3 py-2" />
                 </label>
               )}
               <label className="space-y-1">
-                <span className="font-semibold text-[#111111] dark:text-white">Code-barres (EAN)</span>
-                <input placeholder="à compléter" value={editing.barcode || ''} onChange={(e) => setEditing({ ...editing, barcode: e.target.value })} className="mx-input w-full px-3 py-2 tabular-nums" />
+                <span className="font-semibold text-[#1A3A7A] dark:text-white">{t('Code-barres (EAN)', 'الباركود (EAN)', 'Barcode (EAN)')}</span>
+                <input placeholder={toComplete} value={editing.barcode || ''} onChange={(e) => setEditing({ ...editing, barcode: e.target.value })} className="mx-input w-full px-3 py-2 tabular-nums" />
               </label>
               <label className="space-y-1">
-                <span className="font-semibold text-[#111111] dark:text-white">Type / Grade</span>
+                <span className="font-semibold text-[#1A3A7A] dark:text-white">{t('Type / Grade', 'النوع / الدرجة', 'Type / Grade')}</span>
                 <input placeholder="SYNTHETIC, MINERAL..." value={editing.gradeType || ''} onChange={(e) => setEditing({ ...editing, gradeType: e.target.value })} className="mx-input w-full px-3 py-2" />
               </label>
               <label className="space-y-1">
-                <span className="font-semibold text-[#111111] dark:text-white">Packs disponibles</span>
+                <span className="font-semibold text-[#1A3A7A] dark:text-white">{t('Packs disponibles', 'العبوات المتوفرة', 'Available packs')}</span>
                 <input value={editing.availablePacks || ''} onChange={(e) => setEditing({ ...editing, availablePacks: e.target.value })} className="mx-input w-full px-3 py-2" />
               </label>
               <label className="space-y-1">
-                <span className="font-semibold text-[#111111] dark:text-white">Grades de viscosité</span>
+                <span className="font-semibold text-[#1A3A7A] dark:text-white">{t('Grades de viscosité', 'درجات اللزوجة', 'Viscosity grades')}</span>
                 <input value={editing.viscosityGrades || ''} onChange={(e) => setEditing({ ...editing, viscosityGrades: e.target.value })} className="mx-input w-full px-3 py-2" />
               </label>
               <label className="space-y-1 sm:col-span-2">
-                <span className="font-semibold text-[#111111] dark:text-white">Normes / Spécifications</span>
+                <span className="font-semibold text-[#1A3A7A] dark:text-white">{t('Normes / Spécifications', 'المعايير / المواصفات', 'Standards / Specifications')}</span>
                 <input value={editing.specs || ''} onChange={(e) => setEditing({ ...editing, specs: e.target.value })} className="mx-input w-full px-3 py-2" />
               </label>
               <label className="space-y-1">
-                <span className="font-semibold text-[#111111] dark:text-white">Prix d’achat (DH)</span>
+                <span className="font-semibold text-[#1A3A7A] dark:text-white">{t('Prix d’achat (DH)', 'سعر الشراء (د.م)', 'Purchase price (MAD)')}</span>
                 <input type="number" min={0} value={editing.purchasePrice ?? 0} onChange={(e) => setEditing({ ...editing, purchasePrice: Number(e.target.value) })} className="mx-input w-full px-3 py-2 tabular-nums" />
               </label>
               <label className="space-y-1">
-                <span className="font-semibold text-[#111111] dark:text-white">Prix de vente (DH)</span>
+                <span className="font-semibold text-[#1A3A7A] dark:text-white">{t('Prix de vente (DH)', 'سعر البيع (د.م)', 'Sale price (MAD)')}</span>
                 <input type="number" min={0} value={editing.salePrice ?? 0} onChange={(e) => setEditing({ ...editing, salePrice: Number(e.target.value) })} className="mx-input w-full px-3 py-2 tabular-nums" />
               </label>
               <label className="space-y-1 sm:col-span-2">
-                <span className="font-semibold text-[#111111] dark:text-white">Description</span>
+                <span className="font-semibold text-[#1A3A7A] dark:text-white">{t('Description', 'الوصف', 'Description')}</span>
                 <textarea rows={3} value={editing.description || ''} onChange={(e) => setEditing({ ...editing, description: e.target.value })} className="mx-input w-full px-3 py-2" />
               </label>
             </div>
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setEditing(null)} className="mx-btn-outline px-4 py-2 text-xs font-semibold">Annuler</button>
-              <button type="submit" className="mx-btn-primary px-5 py-2 text-xs font-semibold">Enregistrer</button>
+              <button type="button" onClick={() => setEditing(null)} className="mx-btn-outline px-4 py-2 text-xs font-semibold">{t('Annuler', 'إلغاء', 'Cancel')}</button>
+              <button type="submit" className="mx-btn-primary px-5 py-2 text-xs font-semibold">{t('Sauvegarder', 'حفظ', 'Save')}</button>
             </div>
           </form>
         </div>
@@ -622,14 +666,14 @@ export const ProductsPage: React.FC = () => {
       {qrProduct && (
         <div className="fixed inset-0 z-50 bg-[#000000]/30 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="mx-card w-full max-w-xs p-6 text-center space-y-4">
-            <h3 className="font-serif text-lg font-bold text-[#000000]">{qrProduct.name} ({qrProduct.size})</h3>
-            <div className="mx-auto w-fit p-3 bg-white border border-[#EAE7E0] rounded-2xl">
+            <h3 className="text-[16px] font-semibold text-[#0F2A4A] leading-[1.5] text-start">{qrProduct.name} ({qrProduct.size})</h3>
+            <div className="mx-auto w-fit p-3 bg-white border border-[#D6E2F0] rounded-2xl">
               <QRCodeSVG value={qrProduct.barcode || qrProduct.sku} size={150} fgColor="#000000" />
             </div>
-            <div className="text-xs font-mono tabular-nums text-[#777777]">
-              {qrProduct.barcode || 'EAN à compléter'} · {qrProduct.salePrice > 0 ? formatMAD(qrProduct.salePrice) : 'Prix à compléter'}
+            <div className="text-xs tabular-nums text-[#777777]">
+              {qrProduct.barcode || t('EAN à compléter', 'EAN قيد الاستكمال', 'EAN to complete')} · {qrProduct.salePrice > 0 ? formatMAD(qrProduct.salePrice) : t('Prix à compléter', 'السعر قيد الاستكمال', 'Price to complete')}
             </div>
-            <button onClick={() => setQrProduct(null)} className="mx-btn-primary w-full py-2 text-xs font-semibold">Fermer</button>
+            <button onClick={() => setQrProduct(null)} className="mx-btn-primary w-full py-2 text-xs font-semibold">{t('Fermer', 'إغلاق', 'Close')}</button>
           </div>
         </div>
       )}
@@ -639,17 +683,17 @@ export const ProductsPage: React.FC = () => {
         <div className="fixed inset-0 z-50 bg-[#000000]/30 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="mx-card w-full max-w-md p-6 space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="font-serif text-lg font-bold text-[#000000]">Historique · {historyProduct.name}</h3>
-              <button onClick={() => setHistoryProduct(null)} className="w-8 h-8 rounded-full bg-[#F8F6F1] flex items-center justify-center"><X className="w-4 h-4" /></button>
+              <h3 className="text-[16px] font-semibold text-[#0F2A4A] leading-[1.5] text-start">{t('Historique', 'السجل', 'History')} · {historyProduct.name}</h3>
+              <button onClick={() => setHistoryProduct(null)} className="w-8 h-8 rounded-full bg-[#F2F6FC] flex items-center justify-center"><X className="w-4 h-4" /></button>
             </div>
             <div className="space-y-2.5 max-h-72 overflow-y-auto">
               {historyProduct.history.map((h) => (
-                <div key={h.id} className="p-3 rounded-xl bg-[#FAF9F6] border border-[#F0EDE6] text-xs">
+                <div key={h.id} className="p-3 rounded-xl bg-[#F8FAFD] border border-[#E2EAF4] text-xs">
                   <div className="flex justify-between font-semibold text-[#000000]">
                     <span>{h.action}</span>
                     <span className="tabular-nums text-[11px] font-normal text-[#64748B]">{h.date}</span>
                   </div>
-                  <div className="text-[#334155] mt-0.5">{h.details} — <span className="text-[#111111]">{h.by}</span></div>
+                  <div className="text-[#334155] mt-0.5">{h.details} — <span className="text-[#1A3A7A]">{h.by}</span></div>
                 </div>
               ))}
             </div>
@@ -661,26 +705,26 @@ export const ProductsPage: React.FC = () => {
       {scanOpen && (
         <div className="fixed inset-0 z-50 bg-[#000000]/35 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="mx-card w-full max-w-sm p-6 text-center space-y-4">
-            <ScanBarcode className="w-10 h-10 text-[#111111] mx-auto" />
-            <h3 className="font-serif text-lg font-bold text-[#000000]">Scanner code-barres / QR</h3>
-            <p className="text-xs text-[#64748B]">Sélectionnez un produit pour simuler la lecture caméra :</p>
-            <div className="space-y-1.5 max-h-48 overflow-y-auto text-left">
+            <ScanBarcode className="w-10 h-10 text-[#1A3A7A] mx-auto" />
+            <h3 className="text-[16px] font-semibold text-[#0F2A4A] leading-[1.5] text-start">{t('Scanner code-barres / QR', 'مسح الباركود / QR', 'Scan Barcode / QR')}</h3>
+            <p className="text-xs text-[#64748B]">{t('Sélectionnez un produit pour simuler la lecture caméra :', 'اختر منتجًا لمحاكاة قراءة الكاميرا:', 'Select a product to simulate camera scanning:')}</p>
+            <div className="space-y-1.5 max-h-48 overflow-y-auto text-start">
               {state.products.map((p) => (
                 <button
                   key={p.id}
                   onClick={() => {
                     setSearch(p.barcode || p.sku);
                     setScanOpen(false);
-                    showToast(`Code scanné : ${p.name}`, 'success');
+                    showToast(`${t('Code scanné', 'تم مسح الرمز', 'Scanned code')} : ${p.name}`, 'success');
                   }}
-                  className="w-full px-3 py-2 rounded-xl bg-[#FAF9F6] hover:bg-[#F0EDE6] border border-[#EAE7E0] text-xs flex justify-between"
+                  className="w-full px-3 py-2 rounded-xl bg-[#F8FAFD] hover:bg-[#E2EAF4] border border-[#D6E2F0] text-xs flex justify-between"
                 >
                   <span className="font-medium text-[#000000] truncate">{p.name} ({p.size})</span>
-                  <span className="tabular-nums text-[#64748B]">{p.barcode ? p.barcode.slice(-5) : 'à compléter'}</span>
+                  <span className="tabular-nums text-[#64748B]">{p.barcode ? p.barcode.slice(-5) : toComplete}</span>
                 </button>
               ))}
             </div>
-            <button onClick={() => setScanOpen(false)} className="mx-btn-outline w-full py-2 text-xs font-semibold">Fermer</button>
+            <button onClick={() => setScanOpen(false)} className="mx-btn-outline w-full py-2 text-xs font-semibold">{t('Fermer', 'إغلاق', 'Close')}</button>
           </div>
         </div>
       )}
@@ -690,7 +734,7 @@ export const ProductsPage: React.FC = () => {
 
 /* ---------------- 3. STOCK ---------------- */
 export const StockPage: React.FC = () => {
-  const { state, setState, currentUser, canSeeFinance, getStockLevel, showToast, triggerBackup, t } = useApp();
+  const { state, setState, currentUser, canSeeFinance, getStockLevel, showToast, triggerBackup, language, t } = useApp();
   const [moveType, setMoveType] = useState<'IN' | 'OUT'>('IN');
   const [productId, setProductId] = useState(state.products[0]?.id || '');
   const [qty, setQty] = useState(5);
@@ -729,25 +773,28 @@ export const StockPage: React.FC = () => {
           qty,
           unitPrice,
           totalPrice: unitPrice * qty,
-          who: currentUser?.name || 'Magasinier',
+          who: currentUser?.name || t('Magasinier', 'أمين المخزن', 'Warehouse Keeper'),
           party: party || (moveType === 'IN' ? 'Fournisseur' : 'Client'),
           location,
           timestamp: ts,
-          note: note || (moveType === 'IN' ? 'Entrée stock' : 'Sortie stock'),
+          note: note || (moveType === 'IN' ? t('Entrée stock', 'إدخال مخزون', 'Stock in') : t('Sortie stock', 'إخراج مخزون', 'Stock out')),
         },
         ...prev.stockMovements,
       ],
     }));
     triggerBackup('Cloud Auto', 'Vente / Stock');
-    showToast(`${moveType === 'IN' ? 'Entrée' : 'Sortie'} enregistrée : ${qty}× ${product.name}`, 'success');
+    showToast(
+      `${moveType === 'IN' ? t('Entrée', 'إدخال', 'Inbound') : t('Sortie', 'إخراج', 'Outbound')} ${t('enregistrée', 'تم تسجيله', 'recorded')} : ${qty}× ${product.name}`,
+      'success'
+    );
     setNote('');
   };
 
   const levelStyles: Record<string, string> = {
-    green: 'bg-emerald-50 text-emerald-800 border-emerald-200',
-    yellow: 'bg-amber-50 text-amber-800 border-amber-200',
-    red: 'bg-red-50 text-red-700 border-red-200',
-    blue: 'bg-[#EAF2FF] text-[#1E5AA8] border-[#CFE0F5]',
+    green: 'bg-[#F2F6FC] text-[#1A3A7A] border-[#C7D6EA]',
+    yellow: 'bg-[#F2F6FC] text-[#1A3A7A] border-[#C7D6EA]',
+    red: 'bg-[#F2F6FC] text-[#1A3A7A] border-[#C7D6EA]',
+    blue: 'bg-[#E8EEF8] text-[#FF7A00] border-[#D6E2F0]',
   };
 
   const movements = state.stockMovements.filter((m) => filterType === 'ALL' || m.type === filterType);
@@ -755,25 +802,29 @@ export const StockPage: React.FC = () => {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#000000] dark:text-white">
-          {t('Stock & Mouvements', 'الستوك والدخول / الخروج')}
+        <h1 className="text-[28px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
+          {t('Stock & Mouvements', 'المخزون والحركات', 'Stock & Movements')}
         </h1>
         <p className="text-xs sm:text-sm text-[#777777] dark:text-neutral-300">
-          Vert = bon · Jaune = faible (&lt;{state.settings.stockLowThreshold}) · Rouge = 0 (Non disponible Site 1) · Bleu = nouveau
+          {t(
+            `Vert = bon · Jaune = faible (<${state.settings.stockLowThreshold}) · Rouge = 0 (Non disponible Site 1) · Bleu = nouveau`,
+            `أخضر = جيد · أصفر = منخفض (<${state.settings.stockLowThreshold}) · أحمر = 0 (غير متوفر بالموقع 1) · أزرق = جديد`,
+            `Green = good · Yellow = low (<${state.settings.stockLowThreshold}) · Red = 0 (Unavailable on Website) · Blue = new`
+          )}
         </p>
       </div>
 
       {/* Summary Colors */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         {[
-          { key: 'green', label: 'Bon stock', count: state.products.filter((p) => getStockLevel(p).color === 'green').length, cls: 'text-emerald-700' },
-          { key: 'yellow', label: `Faible (<${state.settings.stockLowThreshold})`, count: state.products.filter((p) => getStockLevel(p).color === 'yellow').length, cls: 'text-amber-700' },
-          { key: 'red', label: 'Rupture (0)', count: state.products.filter((p) => getStockLevel(p).color === 'red').length, cls: 'text-red-600' },
-          { key: 'blue', label: 'Nouveaux', count: state.products.filter((p) => getStockLevel(p).color === 'blue').length, cls: 'text-[#111111]' },
+          { key: 'green', label: t('Bon stock', 'مخزون جيد', 'Good Stock'), count: state.products.filter((p) => getStockLevel(p).color === 'green').length, cls: 'text-[#1A3A7A]' },
+          { key: 'yellow', label: `${t('Faible', 'منخفض', 'Low')} (<${state.settings.stockLowThreshold})`, count: state.products.filter((p) => getStockLevel(p).color === 'yellow').length, cls: 'text-[#1A3A7A]' },
+          { key: 'red', label: t('Rupture (0)', 'نفاد (0)', 'Out of Stock (0)'), count: state.products.filter((p) => getStockLevel(p).color === 'red').length, cls: 'text-[#FF7A00]' },
+          { key: 'blue', label: t('Nouveaux', 'جديدة', 'New Items'), count: state.products.filter((p) => getStockLevel(p).color === 'blue').length, cls: 'text-[#1A3A7A]' },
         ].map((c) => (
           <div key={c.key} className="mx-card p-4">
             <div className="text-xs text-[#64748B]">{c.label}</div>
-            <div className={`text-2xl font-bold tabular-nums mt-1 ${c.cls}`}>{c.count}</div>
+            <div className={`text-[24px] font-bold tabular-nums mt-1 ${c.cls}`}>{c.count}</div>
           </div>
         ))}
       </div>
@@ -781,85 +832,89 @@ export const StockPage: React.FC = () => {
       {/* Stock Movement Form + Inventory Table */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         <form onSubmit={submitMovement} className="mx-card p-5 space-y-3.5 h-fit">
-          <div className="flex items-center gap-1.5 p-1 bg-[#F8F6F1] rounded-full">
+          <div className="flex items-center gap-1.5 p-1 bg-[#F2F6FC] rounded-full">
             <button
               type="button"
               onClick={() => { setMoveType('IN'); setParty('Maghreb Lubrifiants SA'); }}
               className={`flex-1 py-2 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1 ${moveType === 'IN' ? 'mx-btn-primary' : 'text-[#000000]'}`}
             >
-              <ArrowDownLeft className="w-3.5 h-3.5" /> Entrée (IN)
+              <ArrowDownLeft className="w-3.5 h-3.5" /> {t('Entrée (IN)', 'دخول (IN)', 'Stock IN')}
             </button>
             <button
               type="button"
               onClick={() => { setMoveType('OUT'); setParty('Garage Atlas Marrakech'); }}
               className={`flex-1 py-2 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1 ${moveType === 'OUT' ? 'mx-btn-primary' : 'text-[#000000]'}`}
             >
-              <ArrowUpRight className="w-3.5 h-3.5" /> Sortie (OUT)
+              <ArrowUpRight className="w-3.5 h-3.5" /> {t('Sortie (OUT)', 'خروج (OUT)', 'Stock OUT')}
             </button>
           </div>
 
           <label className="block space-y-1 text-xs">
-            <span className="font-semibold text-[#000000]">Produit</span>
+            <span className="font-semibold text-[#000000]">{t('Produit', 'المنتج', 'Product')}</span>
             <select value={productId} onChange={(e) => setProductId(e.target.value)} className="mx-input w-full px-3 py-2">
               {state.products.map((p) => (
-                <option key={p.id} value={p.id}>{p.name} ({p.size}) — Dispo: {p.stockShop + p.stockWarehouse}</option>
+                <option key={p.id} value={p.id}>{p.name} ({p.size}) — {t('Dispo', 'متوفر', 'Avail')}: {p.stockShop + p.stockWarehouse}</option>
               ))}
             </select>
           </label>
           <div className="grid grid-cols-2 gap-2.5 text-xs">
             <label className="space-y-1">
-              <span className="font-semibold text-[#000000]">Quantité</span>
+              <span className="font-semibold text-[#000000]">{t('Quantité', 'الكمية', 'Quantity')}</span>
               <input type="number" min={1} value={qty} onChange={(e) => setQty(Number(e.target.value))} className="mx-input w-full px-3 py-2 tabular-nums" />
             </label>
             <label className="space-y-1">
-              <span className="font-semibold text-[#000000]">Lieu</span>
+              <span className="font-semibold text-[#000000]">{t('Lieu', 'الموقع', 'Location')}</span>
               <select value={location} onChange={(e) => setLocation(e.target.value as StockLocation)} className="mx-input w-full px-3 py-2">
-                <option value="Dépôt">Dépôt</option>
-                <option value="Magasin">Magasin</option>
+                <option value="Dépôt">{translateTerm('Dépôt', language)}</option>
+                <option value="Magasin">{translateTerm('Magasin', language)}</option>
               </select>
             </label>
           </div>
           <label className="block space-y-1 text-xs">
-            <span className="font-semibold text-[#000000]">{moveType === 'IN' ? 'Fournisseur' : 'Destination / Qui a pris'}</span>
+            <span className="font-semibold text-[#000000]">
+              {moveType === 'IN' ? t('Fournisseur', 'المورّد', 'Supplier') : t('Destination / Qui a pris', 'الوجهة / المستلم', 'Destination / Taken by')}
+            </span>
             <input value={party} onChange={(e) => setParty(e.target.value)} className="mx-input w-full px-3 py-2" />
           </label>
           <label className="block space-y-1 text-xs">
-            <span className="font-semibold text-[#000000]">Note</span>
-            <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Bon # / motif" className="mx-input w-full px-3 py-2" />
+            <span className="font-semibold text-[#000000]">{t('Note', 'ملاحظة', 'Note')}</span>
+            <input value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('Bon # / motif', 'رقم الإذن / السبب', 'Slip # / reason')} className="mx-input w-full px-3 py-2" />
           </label>
           <button type="submit" className="mx-btn-primary w-full py-2.5 text-xs font-semibold">
-            Valider {moveType === 'IN' ? 'Entrée' : 'Sortie'} Stock
+            {moveType === 'IN' ? t('Valider Entrée Stock', 'تأكيد إدخال المخزون', 'Confirm Stock IN') : t('Valider Sortie Stock', 'تأكيد إخراج المخزون', 'Confirm Stock OUT')}
           </button>
         </form>
 
         <div className="mx-card p-5 lg:col-span-2 overflow-x-auto">
-          <h2 className="font-serif text-lg font-bold text-[#000000] dark:text-white mb-3">Inventaire Magasin & Dépôt</h2>
-          <table className="w-full text-left border-collapse text-xs">
+          <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start mb-3">
+            {t('Inventaire Magasin & Dépôt', 'جرد المتجر والمستودع', 'Shop & Warehouse Inventory')}
+          </h2>
+          <table className="w-full text-start border-collapse text-xs">
             <thead>
-              <tr className="border-b border-[#F0EDE6] text-[#777777]">
-                <th className="py-2 pr-3">Produit</th>
-                <th className="py-2 px-2 text-right">Magasin</th>
-                <th className="py-2 px-2 text-right">Dépôt</th>
-                <th className="py-2 px-2 text-right">Abîmé</th>
-                <th className="py-2 px-2 text-right">Total</th>
-                <th className="py-2 pl-2">État</th>
+              <tr className="border-b border-[#E2EAF4] text-[#777777]">
+                <th className="py-2 pe-3 text-start">{t('Produit', 'المنتج', 'Product')}</th>
+                <th className="py-2 px-2 text-end">{translateTerm('Magasin', language)}</th>
+                <th className="py-2 px-2 text-end">{translateTerm('Dépôt', language)}</th>
+                <th className="py-2 px-2 text-end">{t('Abîmé', 'تالف', 'Damaged')}</th>
+                <th className="py-2 px-2 text-end">{t('Total', 'الإجمالي', 'Total')}</th>
+                <th className="py-2 ps-2 text-start">{t('Statut', 'الحالة', 'Status')}</th>
               </tr>
             </thead>
             <tbody>
               {state.products.map((p) => {
                 const lvl = getStockLevel(p);
                 return (
-                  <tr key={p.id} className="border-b border-[#F8F6F1] last:border-0">
-                    <td className="py-2.5 pr-3 font-medium text-[#0F172A] dark:text-white">
+                  <tr key={p.id} className="border-b border-[#F2F6FC] last:border-0">
+                    <td className="py-2.5 pe-3 font-medium text-[#0F172A] dark:text-white">
                       {p.name} <span className="text-[#64748B]">({p.size})</span>
                     </td>
-                    <td className="py-2.5 px-2 text-right tabular-nums">{p.stockShop}</td>
-                    <td className="py-2.5 px-2 text-right tabular-nums">{p.stockWarehouse}</td>
-                    <td className="py-2.5 px-2 text-right tabular-nums text-red-600">{p.stockDamaged}</td>
-                    <td className="py-2.5 px-2 text-right tabular-nums font-bold text-[#000000] dark:text-white">{lvl.total}</td>
-                    <td className="py-2.5 pl-2">
+                    <td className="py-2.5 px-2 text-end tabular-nums">{p.stockShop}</td>
+                    <td className="py-2.5 px-2 text-end tabular-nums">{p.stockWarehouse}</td>
+                    <td className="py-2.5 px-2 text-end tabular-nums text-[#FF7A00]">{p.stockDamaged}</td>
+                    <td className="py-2.5 px-2 text-end tabular-nums font-bold text-[#000000] dark:text-white">{lvl.total}</td>
+                    <td className="py-2.5 ps-2">
                       <span className={`inline-block px-2 py-0.5 rounded-lg border text-[11px] font-semibold ${levelStyles[lvl.color]}`}>
-                        {lvl.label}{lvl.color === 'red' ? ' · Site 1 off' : ''}
+                        {lvl.label}{lvl.color === 'red' ? ` · ${t('Site 1 off', 'الموقع متوقف', 'Site off')}` : ''}
                       </span>
                     </td>
                   </tr>
@@ -873,45 +928,45 @@ export const StockPage: React.FC = () => {
       {/* Exact Movements Log */}
       <div className="mx-card p-5 overflow-x-auto">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-          <h2 className="font-serif text-lg font-bold text-[#000000] dark:text-white">
-            Journal détaillé (à la seconde)
+          <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
+            {t('Journal détaillé (à la seconde)', 'السجل التفصيلي (بالثانية)', 'Detailed Movements Log')}
           </h2>
           <div className="flex items-center gap-1.5 flex-wrap">
             {(['ALL', 'IN', 'OUT', 'DAMAGED', 'RETURN'] as const).map((ft) => (
               <button
                 key={ft}
                 onClick={() => setFilterType(ft)}
-                className={`px-3 py-1 rounded-full text-[11px] font-medium ${filterType === ft ? 'bg-[#000000] text-white' : 'bg-[#F8F6F1] text-[#000000]'}`}
+                className={`px-3 py-1 rounded-full text-[11px] font-medium ${filterType === ft ? 'bg-[#FF7A00] text-white' : 'bg-[#F2F6FC] text-[#000000]'}`}
               >
-                {ft === 'ALL' ? 'Tous' : ft}
+                {ft === 'ALL' ? t('Tous', 'الكل', 'All') : translateTerm(ft, language)}
               </button>
             ))}
           </div>
         </div>
-        <table className="w-full text-left border-collapse text-xs">
+        <table className="w-full text-start border-collapse text-xs">
           <thead>
-            <tr className="border-b border-[#F0EDE6] text-[#777777]">
-              <th className="py-2 pr-2">Date & Heure</th>
-              <th className="py-2 px-2">Type</th>
-              <th className="py-2 px-2">Produit</th>
-              <th className="py-2 px-2 text-right">Qté</th>
-              {!isWarehouse && canSeeFinance && <th className="py-2 px-2 text-right">Prix</th>}
-              <th className="py-2 px-2">Qui</th>
-              <th className="py-2 px-2">Tiers / Lieu</th>
+            <tr className="border-b border-[#E2EAF4] text-[#777777]">
+              <th className="py-2 pe-2 text-start">{t('Date & Heure', 'التاريخ والوقت', 'Date & Time')}</th>
+              <th className="py-2 px-2 text-start">{t('Type', 'النوع', 'Type')}</th>
+              <th className="py-2 px-2 text-start">{t('Produit', 'المنتج', 'Product')}</th>
+              <th className="py-2 px-2 text-end">{t('Qté', 'الكمية', 'Qty')}</th>
+              {!isWarehouse && canSeeFinance && <th className="py-2 px-2 text-end">{t('Prix', 'السعر', 'Price')}</th>}
+              <th className="py-2 px-2 text-start">{t('Qui', 'بواسطة', 'By')}</th>
+              <th className="py-2 px-2 text-start">{t('Tiers / Lieu', 'الطرف / الموقع', 'Party / Location')}</th>
             </tr>
           </thead>
           <tbody>
             {movements.map((m) => (
-              <tr key={m.id} className="border-b border-[#F8F6F1] last:border-0">
-                <td className="py-2.5 pr-2 tabular-nums text-[#777777] whitespace-nowrap">{m.timestamp}</td>
-                <td className="py-2.5 px-2 font-semibold text-[#000000]">{m.type}</td>
+              <tr key={m.id} className="border-b border-[#F2F6FC] last:border-0">
+                <td className="py-2.5 pe-2 tabular-nums text-[#777777] whitespace-nowrap">{m.timestamp}</td>
+                <td className="py-2.5 px-2 font-semibold text-[#000000]">{translateTerm(m.type, language)}</td>
                 <td className="py-2.5 px-2 font-medium">{m.productName}</td>
-                <td className="py-2.5 px-2 text-right tabular-nums font-bold">{m.type === 'IN' || m.type === 'RETURN' ? `+${m.qty}` : `-${m.qty}`}</td>
+                <td className="py-2.5 px-2 text-end tabular-nums font-bold">{m.type === 'IN' || m.type === 'RETURN' ? `+${m.qty}` : `-${m.qty}`}</td>
                 {!isWarehouse && canSeeFinance && (
-                  <td className="py-2.5 px-2 text-right tabular-nums">{formatMAD(m.unitPrice)}</td>
+                  <td className="py-2.5 px-2 text-end tabular-nums">{formatMAD(m.unitPrice)}</td>
                 )}
                 <td className="py-2.5 px-2">{m.who}</td>
-                <td className="py-2.5 px-2 text-[#64748B]">{m.party} · {m.location}</td>
+                <td className="py-2.5 px-2 text-[#64748B]">{m.party} · {translateTerm(m.location, language)}</td>
               </tr>
             ))}
           </tbody>
@@ -923,7 +978,7 @@ export const StockPage: React.FC = () => {
 
 /* ---------------- 4. SALES + QUICK SALE ---------------- */
 export const SalesPage: React.FC = () => {
-  const { state, setState, currentUser, canSeeFinance, showToast, setPrintDoc, triggerBackup, t } = useApp();
+  const { state, setState, currentUser, canSeeFinance, showToast, setPrintDoc, triggerBackup, language, t } = useApp();
   const [cart, setCart] = useState<SaleItem[]>([]);
   const [clientId, setClientId] = useState<string>(state.clients[0]?.id || '');
   const [payment, setPayment] = useState<PaymentMethod>('Cash');
@@ -939,10 +994,12 @@ export const SalesPage: React.FC = () => {
   const tva = state.settings.tvaEnabled ? Math.round(subtotal * (state.settings.tvaRate / 100)) : 0;
   const total = subtotal + deliveryFee + tva;
   const profit = subtotal - costTotal;
+  const unitShort = t('u.', 'وحدة', 'u.');
+  const toComplete = t('à compléter', 'قيد الاستكمال', 'to complete');
 
   const addProductToCart = (p: Product) => {
     if (p.stockShop + p.stockWarehouse <= 0) {
-      showToast(`${p.name} est en rupture de stock`, 'error');
+      showToast(t(`${p.name} est en rupture de stock`, `${p.name} غير متوفر بالمخزون`, `${p.name} is out of stock`), 'error');
       return;
     }
     setPlafondBlock(null);
@@ -961,9 +1018,9 @@ export const SalesPage: React.FC = () => {
     if (p) {
       addProductToCart(p);
       setScanCode('');
-      showToast(`Ajouté : ${p.name}`, 'success');
+      showToast(`${t('Ajouté', 'تمت الإضافة', 'Added')} : ${p.name}`, 'success');
     } else {
-      showToast('Code-barres introuvable', 'error');
+      showToast(t('Code-barres introuvable', 'الباركود غير موجود', 'Barcode not found'), 'error');
     }
   };
 
@@ -975,12 +1032,23 @@ export const SalesPage: React.FC = () => {
       const nextDebt = selectedClient.debt + total;
       if (nextDebt > selectedClient.creditLimit) {
         setPlafondBlock(
-          `Client dépasse le plafond (${formatMAD(nextDebt)} > ${formatMAD(selectedClient.creditLimit)}). Il doit payer l'ancien d'abord.`
+          t(
+            `Client dépasse le plafond (${formatMAD(nextDebt)} > ${formatMAD(selectedClient.creditLimit)}). Il doit payer l'ancien d'abord.`,
+            `تجاوز العميل سقف الائتمان (${formatMAD(nextDebt)} > ${formatMAD(selectedClient.creditLimit)}). يجب سداد الدين السابق أولاً.`,
+            `Client exceeds credit limit (${formatMAD(nextDebt)} > ${formatMAD(selectedClient.creditLimit)}). Previous balance must be settled first.`
+          )
         );
         return;
       }
       if (nextDebt >= selectedClient.creditLimit * 0.8) {
-        showToast(`Alerte 80% : ${selectedClient.name} proche du plafond (${formatMAD(selectedClient.creditLimit - nextDebt)} restants)`, 'info');
+        showToast(
+          t(
+            `Alerte 80% : ${selectedClient.name} proche du plafond (${formatMAD(selectedClient.creditLimit - nextDebt)} restants)`,
+            `تنبيه 80%: ${selectedClient.name} قريب من السقف (متبقٍ ${formatMAD(selectedClient.creditLimit - nextDebt)})`,
+            `80% Alert: ${selectedClient.name} is near limit (${formatMAD(selectedClient.creditLimit - nextDebt)} remaining)`
+          ),
+          'info'
+        );
       }
     }
 
@@ -991,9 +1059,9 @@ export const SalesPage: React.FC = () => {
       invoiceNumber: invNum,
       date: todayDate(),
       clientId: selectedClient?.id,
-      clientName: selectedClient?.name || 'Client Passage',
+      clientName: selectedClient?.name || t('Client Passage', 'عميل عابر', 'Walk-in Client'),
       commercialId: currentUser?.id || 'u-owner',
-      commercialName: currentUser?.name || 'Propriétaire',
+      commercialName: currentUser?.name || t('Propriétaire', 'المالك', 'Owner'),
       items: cart,
       subtotal,
       deliveryFee,
@@ -1010,10 +1078,10 @@ export const SalesPage: React.FC = () => {
       number: invNum,
       type: 'Facture',
       date: todayDate(),
-      partyName: selectedClient?.name || 'Client Passage',
+      partyName: selectedClient?.name || t('Client Passage', 'عميل عابر', 'Walk-in Client'),
       partyType: 'Client',
       city,
-      address: selectedClient?.address || 'Comptoir Magasin',
+      address: selectedClient?.address || t('Comptoir Magasin', 'المتجر', 'Shop Counter'),
       phone: selectedClient?.phone || state.settings.phone,
       items: cart.map((it) => ({ productId: it.productId, name: `${it.name} (${it.size})`, qty: it.qty, unitPrice: it.unitSalePrice })),
       subtotal,
@@ -1022,7 +1090,7 @@ export const SalesPage: React.FC = () => {
       tvaAmount: tva,
       total,
       payment: pay,
-      createdBy: currentUser?.name || 'Propriétaire',
+      createdBy: currentUser?.name || t('Propriétaire', 'المالك', 'Owner'),
     };
 
     setState((prev) => ({
@@ -1063,11 +1131,11 @@ export const SalesPage: React.FC = () => {
           qty: it.qty,
           unitPrice: it.unitSalePrice,
           totalPrice: it.qty * it.unitSalePrice,
-          who: currentUser?.name || 'Propriétaire',
-          party: selectedClient?.name || 'Client Passage',
+          who: currentUser?.name || t('Propriétaire', 'المالك', 'Owner'),
+          party: selectedClient?.name || t('Client Passage', 'عميل عابر', 'Walk-in Client'),
           location: 'Magasin' as StockLocation,
           timestamp: ts,
-          note: `Vente rapide ${invNum}`,
+          note: `${t('Vente rapide', 'بيع سريع', 'Quick sale')} ${invNum}`,
         })),
         ...prev.stockMovements,
       ],
@@ -1076,7 +1144,14 @@ export const SalesPage: React.FC = () => {
     triggerBackup('Cloud Auto', 'Vente / Stock');
     setCart([]);
     setPlafondBlock(null);
-    showToast(`Vente validée · Facture ${invNum} créée & stock mis à jour`, 'success');
+    showToast(
+      t(
+        `Vente validée · Facture ${invNum} créée & stock mis à jour`,
+        `تم تأكيد البيع · إنشاء الفاتورة ${invNum} وتحديث المخزون`,
+        `Sale completed · Invoice ${invNum} created & stock updated`
+      ),
+      'success'
+    );
     if (state.settings.autoPrintOnSale) {
       setPrintDoc(doc);
     }
@@ -1085,11 +1160,15 @@ export const SalesPage: React.FC = () => {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#000000] dark:text-white">
-          {t('Ventes & Vente Rapide', 'المبيعات والبيع السريع')}
+        <h1 className="text-[28px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
+          {t('Ventes & Vente Rapide', 'المبيعات والبيع السريع', 'Sales & Quick Sale')}
         </h1>
         <p className="text-xs sm:text-sm text-[#777777] dark:text-neutral-300">
-          Scanner → Vendre → Facture auto · Stock déduit · Contrôle plafond crédit
+          {t(
+            'Scanner → Vendre → Facture auto · Stock déduit · Contrôle plafond crédit',
+            'مسح → بيع → فاتورة تلقائية · خصم المخزون · مراقبة سقف الائتمان',
+            'Scan → Sell → Auto Invoice · Stock deducted · Credit limit check'
+          )}
         </p>
       </div>
 
@@ -1097,14 +1176,14 @@ export const SalesPage: React.FC = () => {
         {/* Product Quick Pick */}
         <div className="lg:col-span-2 space-y-4">
           <form onSubmit={handleScanEnter} className="mx-card p-3 flex items-center gap-2">
-            <ScanBarcode className="w-5 h-5 text-[#111111] ml-1 shrink-0" />
+            <ScanBarcode className="w-5 h-5 text-[#1A3A7A] ms-1 shrink-0" />
             <input
               value={scanCode}
               onChange={(e) => setScanCode(e.target.value)}
-              placeholder="Scanner code-barres ou taper SKU (ex: MX-SAE40-1L)..."
+              placeholder={t('Scanner code-barres ou taper SKU (ex: MX-SAE40-1L)...', 'امسح الباركود أو أدخل SKU...', 'Scan barcode or enter SKU (e.g. MX-SAE40-1L)...')}
               className="flex-1 bg-transparent text-sm focus:outline-none"
             />
-            <button type="submit" className="mx-btn-primary px-4 py-1.5 text-xs font-semibold">Ajouter</button>
+            <button type="submit" className="mx-btn-primary px-4 py-1.5 text-xs font-semibold">{t('Ajouter', 'إضافة', 'Add')}</button>
           </form>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
@@ -1115,18 +1194,18 @@ export const SalesPage: React.FC = () => {
                   key={p.id}
                   onClick={() => addProductToCart(p)}
                   disabled={totalStock <= 0}
-                  className="mx-card p-3 text-left hover:border-[#111111] disabled:opacity-50 transition-all flex flex-col justify-between"
+                  className="mx-card p-3 text-start hover:border-[#1A3A7A] disabled:opacity-50 transition-all flex flex-col justify-between"
                 >
-                  <div className="h-24 bg-[#FAF9F6] rounded-xl p-1.5 mb-2 flex items-center justify-center">
+                  <div className="h-24 bg-[#F8FAFD] rounded-xl p-1.5 mb-2 flex items-center justify-center">
                     <ProductImage src={p.image} alt={p.name} className="h-full w-full object-contain" />
                   </div>
                   <div>
                     <div className="font-semibold text-xs text-[#000000] dark:text-white line-clamp-1">{p.name}</div>
                     <div className="flex justify-between items-baseline mt-1">
-                      <span className={`text-sm font-bold tabular-nums ${p.salePrice > 0 ? 'text-[#111111]' : 'text-[#9A7B4A]'}`}>
-                        {p.salePrice > 0 ? formatMAD(p.salePrice) : 'à compléter'}
+                      <span className="text-sm font-bold tabular-nums text-[#1A3A7A]">
+                        {p.salePrice > 0 ? formatMAD(p.salePrice) : toComplete}
                       </span>
-                      <span className="text-[10px] text-[#64748B] tabular-nums">{p.size} · {totalStock} u.</span>
+                      <span className="text-[10px] text-[#64748B] tabular-nums">{p.size} · {totalStock} {unitShort}</span>
                     </div>
                   </div>
                 </button>
@@ -1138,26 +1217,28 @@ export const SalesPage: React.FC = () => {
         {/* Cart & Checkout */}
         <div className="mx-card p-5 space-y-4 h-fit">
           <div className="flex items-center justify-between">
-            <h2 className="font-serif text-lg font-bold text-[#000000] dark:text-white">Panier rapide</h2>
-            <span className="text-xs font-semibold text-[#111111] tabular-nums">{cart.reduce((a, b) => a + b.qty, 0)} art.</span>
+            <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">{t('Panier rapide', 'السلة السريعة', 'Quick Cart')}</h2>
+            <span className="text-xs font-semibold text-[#1A3A7A] tabular-nums">
+              {cart.reduce((a, b) => a + b.qty, 0)} {t('art.', 'منتج', 'item(s)')}
+            </span>
           </div>
 
           {cart.length === 0 ? (
-            <div className="py-8 text-center text-xs text-[#64748B] border border-dashed border-[#EAE7E0] rounded-2xl">
-              Cliquez sur un produit ou scannez un code-barres
+            <div className="py-8 text-center text-xs text-[#64748B] border border-dashed border-[#D6E2F0] rounded-2xl">
+              {t('Cliquez sur un produit ou scannez un code-barres', 'انقر على منتج أو امسح الباركود', 'Click a product or scan a barcode')}
             </div>
           ) : (
             <div className="space-y-2 max-h-56 overflow-y-auto">
               {cart.map((it) => (
-                <div key={it.productId} className="flex items-center justify-between gap-2 text-xs pb-2 border-b border-[#F4F2EC]">
+                <div key={it.productId} className="flex items-center justify-between gap-2 text-xs pb-2 border-b border-[#F2F6FC]">
                   <div className="min-w-0">
                     <div className="font-semibold text-[#000000] truncate">{it.name} ({it.size})</div>
-                    <div className="text-[#64748B] tabular-nums">{formatMAD(it.unitSalePrice)} / u.</div>
+                    <div className="text-[#64748B] tabular-nums">{formatMAD(it.unitSalePrice)} / {unitShort}</div>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
-                    <button onClick={() => setCart((prev) => prev.map((x) => x.productId === it.productId ? { ...x, qty: Math.max(0, x.qty - 1) } : x).filter((x) => x.qty > 0))} className="w-6 h-6 rounded-full bg-[#F8F6F1] text-[#000000] font-bold">−</button>
+                    <button onClick={() => setCart((prev) => prev.map((x) => x.productId === it.productId ? { ...x, qty: Math.max(0, x.qty - 1) } : x).filter((x) => x.qty > 0))} className="w-6 h-6 rounded-full bg-[#F2F6FC] text-[#000000] font-bold">−</button>
                     <span className="w-5 text-center font-bold tabular-nums">{it.qty}</span>
-                    <button onClick={() => setCart((prev) => prev.map((x) => x.productId === it.productId ? { ...x, qty: x.qty + 1 } : x))} className="w-6 h-6 rounded-full bg-[#F8F6F1] text-[#000000] font-bold">+</button>
+                    <button onClick={() => setCart((prev) => prev.map((x) => x.productId === it.productId ? { ...x, qty: x.qty + 1 } : x))} className="w-6 h-6 rounded-full bg-[#F2F6FC] text-[#000000] font-bold">+</button>
                   </div>
                 </div>
               ))}
@@ -1166,30 +1247,32 @@ export const SalesPage: React.FC = () => {
 
           <div className="space-y-2.5 text-xs">
             <label className="block space-y-1">
-              <span className="font-semibold text-[#000000]">Client</span>
+              <span className="font-semibold text-[#000000]">{t('Client', 'العميل', 'Client')}</span>
               <select value={clientId} onChange={(e) => { setClientId(e.target.value); setPlafondBlock(null); }} className="mx-input w-full px-3 py-2">
                 {state.clients.map((c) => (
-                  <option key={c.id} value={c.id}>{c.name} (Dette: {c.debt}/{c.creditLimit} DH)</option>
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({t('Dette', 'الدين', 'Debt')}: {c.debt}/{c.creditLimit} {t('DH', 'د.م', 'MAD')})
+                  </option>
                 ))}
               </select>
             </label>
             <div className="grid grid-cols-2 gap-2">
               <label className="space-y-1">
-                <span className="font-semibold text-[#000000]">Paiement</span>
+                <span className="font-semibold text-[#000000]">{t('Paiement', 'الدفع', 'Payment')}</span>
                 <select value={payment} onChange={(e) => { setPayment(e.target.value as PaymentMethod); setPlafondBlock(null); }} className="mx-input w-full px-3 py-2">
-                  <option value="Cash">Cash</option>
-                  <option value="Virement">Virement</option>
-                  <option value="Crédit">Crédit</option>
-                  {state.settings.gatewayCmi && <option value="CMI">CMI (Carte Marocaine)</option>}
-                  {state.settings.gatewayCashPlus && <option value="CashPlus">CashPlus / WafaCash</option>}
-                  <option value="Carte">Apple / Google Pay</option>
+                  <option value="Cash">{translateTerm('Cash', language)}</option>
+                  <option value="Virement">{translateTerm('Virement', language)}</option>
+                  <option value="Crédit">{translateTerm('Crédit', language)}</option>
+                  {state.settings.gatewayCmi && <option value="CMI">{translateTerm('CMI', language)}</option>}
+                  {state.settings.gatewayCashPlus && <option value="CashPlus">{translateTerm('CashPlus', language)}</option>}
+                  <option value="Carte">{t('Apple / Google Pay', 'Apple / Google Pay', 'Apple / Google Pay')}</option>
                 </select>
               </label>
               <label className="space-y-1">
-                <span className="font-semibold text-[#000000]">Livraison</span>
+                <span className="font-semibold text-[#000000]">{t('Livraison', 'التوصيل', 'Delivery')}</span>
                 <select value={city} onChange={(e) => setCity(e.target.value)} className="mx-input w-full px-3 py-2">
                   {state.settings.deliveryZones.map((z) => (
-                    <option key={z.id} value={z.city}>{z.city} ({z.price} DH)</option>
+                    <option key={z.id} value={z.city}>{z.city} ({z.price} {t('DH', 'د.م', 'MAD')})</option>
                   ))}
                 </select>
               </label>
@@ -1197,63 +1280,66 @@ export const SalesPage: React.FC = () => {
           </div>
 
           {plafondBlock && (
-            <div className="p-3 rounded-2xl bg-red-50 border border-red-200 text-xs text-red-800 space-y-2">
+            <div className="p-3 rounded-2xl bg-[#F2F6FC] border border-[#C7D6EA] text-xs text-[#1A3A7A] space-y-2">
               <div className="font-semibold flex items-center gap-1.5">
-                <AlertTriangle className="w-4 h-4 shrink-0" /> Crédit bloqué
+                <AlertTriangle className="w-4 h-4 shrink-0" /> {t('Crédit bloqué', 'تم حظر البيع الآجل', 'Credit Blocked')}
               </div>
               <p>{plafondBlock}</p>
-              <button onClick={() => finalizeSale('Cash')} className="px-3 py-1.5 rounded-full bg-[#000000] text-white font-semibold">
-                Vendre Cash à la place
+              <button onClick={() => finalizeSale('Cash')} className="px-3 py-1.5 rounded-full bg-[#FF7A00] text-white font-semibold">
+                {t('Vendre Cash à la place', 'البيع نقدًا بدلاً من ذلك', 'Sell for Cash Instead')}
               </button>
             </div>
           )}
 
-          <div className="border-t border-[#F0EDE6] pt-3 space-y-1 text-xs tabular-nums">
-            <div className="flex justify-between"><span>Sous-total</span><span>{formatMAD(subtotal)}</span></div>
-            <div className="flex justify-between"><span>Livraison {subtotal >= state.settings.freeDeliveryThreshold && subtotal > 0 ? '(offerte)' : ''}</span><span>{formatMAD(deliveryFee)}</span></div>
-            {tva > 0 && <div className="flex justify-between"><span>TVA ({state.settings.tvaRate}%)</span><span>{formatMAD(tva)}</span></div>}
+          <div className="border-t border-[#E2EAF4] pt-3 space-y-1 text-xs tabular-nums">
+            <div className="flex justify-between"><span>{t('Sous-total', 'المجموع الفرعي', 'Subtotal')}</span><span>{formatMAD(subtotal)}</span></div>
+            <div className="flex justify-between">
+              <span>{t('Livraison', 'التوصيل', 'Delivery')} {subtotal >= state.settings.freeDeliveryThreshold && subtotal > 0 ? t('(offerte)', '(مجاني)', '(free)') : ''}</span>
+              <span>{formatMAD(deliveryFee)}</span>
+            </div>
+            {tva > 0 && <div className="flex justify-between"><span>{t('TVA', 'ضريبة القيمة المضافة', 'VAT')} ({state.settings.tvaRate}%)</span><span>{formatMAD(tva)}</span></div>}
             <div className="flex justify-between text-base font-bold text-[#000000] pt-1">
-              <span>TOTAL</span><span>{formatMAD(total)}</span>
+              <span>{t('TOTAL', 'الإجمالي', 'TOTAL')}</span><span>{formatMAD(total)}</span>
             </div>
             {canSeeFinance && cart.length > 0 && (
-              <div className="flex justify-between text-[11px] text-[#8A6D2B] pt-1">
-                <span>Profit estimé (Achat {formatMAD(costTotal)})</span>
+              <div className="flex justify-between text-[11px] text-[#1A3A7A] pt-1">
+                <span>{t('Profit estimé', 'الربح المتوقع', 'Est. profit')} ({t('Achat', 'التكلفة', 'Cost')} {formatMAD(costTotal)})</span>
                 <span className="font-bold">+{formatMAD(profit)}</span>
               </div>
             )}
           </div>
 
           <button disabled={cart.length === 0} onClick={() => finalizeSale()} className="mx-btn-primary w-full py-3 text-sm font-semibold inline-flex items-center justify-center gap-2">
-            <CheckCircle2 className="w-4 h-4" /> Vendre & Créer Facture
+            <CheckCircle2 className="w-4 h-4" /> {t('Vendre & Créer Facture', 'بيع وإنشاء فاتورة', 'Complete Sale & Invoice')}
           </button>
         </div>
       </div>
 
       {/* Recent Sales Table */}
       <div className="mx-card p-5 overflow-x-auto">
-        <h2 className="font-serif text-lg font-bold text-[#000000] dark:text-white mb-3">Dernières ventes</h2>
-        <table className="w-full text-left border-collapse text-xs">
+        <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start mb-3">{t('Dernières ventes', 'آخر المبيعات', 'Recent Sales')}</h2>
+        <table className="w-full text-start border-collapse text-xs">
           <thead>
-            <tr className="border-b border-[#F0EDE6] text-[#777777]">
-              <th className="py-2 pr-2">Facture</th>
-              <th className="py-2 px-2">Date</th>
-              <th className="py-2 px-2">Client</th>
-              <th className="py-2 px-2">Paiement</th>
-              <th className="py-2 px-2 text-right">Total</th>
-              {canSeeFinance && <th className="py-2 px-2 text-right">Profit</th>}
-              <th className="py-2 pl-2 text-right">Action</th>
+            <tr className="border-b border-[#E2EAF4] text-[#777777]">
+              <th className="py-2 pe-2 text-start">{t('Facture', 'الفاتورة', 'Invoice')}</th>
+              <th className="py-2 px-2 text-start">{t('Date', 'التاريخ', 'Date')}</th>
+              <th className="py-2 px-2 text-start">{t('Client', 'العميل', 'Client')}</th>
+              <th className="py-2 px-2 text-start">{t('Paiement', 'الدفع', 'Payment')}</th>
+              <th className="py-2 px-2 text-end">{t('Total', 'الإجمالي', 'Total')}</th>
+              {canSeeFinance && <th className="py-2 px-2 text-end">{t('Profit', 'الربح', 'Profit')}</th>}
+              <th className="py-2 ps-2 text-end">{t('Action', 'إجراء', 'Action')}</th>
             </tr>
           </thead>
           <tbody>
             {state.sales.map((s) => (
-              <tr key={s.id} className="border-b border-[#F8F6F1] last:border-0">
-                <td className="py-2.5 pr-2 font-semibold text-[#000000] tabular-nums">{s.invoiceNumber}</td>
+              <tr key={s.id} className="border-b border-[#F2F6FC] last:border-0">
+                <td className="py-2.5 pe-2 font-semibold text-[#000000] tabular-nums">{s.invoiceNumber}</td>
                 <td className="py-2.5 px-2 tabular-nums text-[#64748B]">{s.date}</td>
                 <td className="py-2.5 px-2">{s.clientName}</td>
-                <td className="py-2.5 px-2">{s.payment}</td>
-                <td className="py-2.5 px-2 text-right tabular-nums font-bold">{formatMAD(s.total)}</td>
-                {canSeeFinance && <td className="py-2.5 px-2 text-right tabular-nums text-[#8A6D2B] font-semibold">+{formatMAD(s.profit)}</td>}
-                <td className="py-2.5 pl-2 text-right">
+                <td className="py-2.5 px-2">{translateTerm(s.payment, language)}</td>
+                <td className="py-2.5 px-2 text-end tabular-nums font-bold">{formatMAD(s.total)}</td>
+                {canSeeFinance && <td className="py-2.5 px-2 text-end tabular-nums text-[#1A3A7A] font-semibold">+{formatMAD(s.profit)}</td>}
+                <td className="py-2.5 ps-2 text-end">
                   <button
                     onClick={() =>
                       setPrintDoc({
@@ -1276,9 +1362,9 @@ export const SalesPage: React.FC = () => {
                         createdBy: s.commercialName,
                       })
                     }
-                    className="inline-flex items-center gap-1 text-[#111111] font-semibold hover:underline"
+                    className="inline-flex items-center gap-1 text-[#1A3A7A] font-semibold hover:underline"
                   >
-                    <Printer className="w-3.5 h-3.5" /> Imprimer
+                    <Printer className="w-3.5 h-3.5" /> {t('Imprimer', 'طباعة', 'Print')}
                   </button>
                 </td>
               </tr>

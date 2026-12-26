@@ -1,10 +1,12 @@
 import React, { useRef, useState } from 'react';
 import { Eraser, Check } from 'lucide-react';
+import { useApp } from '../store';
 
 export const SignaturePad: React.FC<{
   onSave: (dataUrl: string) => void;
   existing?: string;
 }> = ({ onSave, existing }) => {
+  const { t } = useApp();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [drawing, setDrawing] = useState(false);
   const [hasStroke, setHasStroke] = useState(false);
@@ -58,9 +60,9 @@ export const SignaturePad: React.FC<{
 
   return (
     <div className="space-y-2">
-      <div className="rounded-2xl border border-dashed border-[#111111]/45 bg-[#FAF9F6] overflow-hidden relative">
+      <div className="rounded-2xl border border-dashed border-[#1A3A7A]/45 bg-[#F8FAFD] overflow-hidden relative">
         {existing && !hasStroke ? (
-          <img src={existing} alt="Signature client" className="w-full h-32 object-contain bg-white" />
+          <img src={existing} alt={t('Signature client', 'توقيع العميل', 'Customer signature')} className="w-full h-32 object-contain bg-white" />
         ) : null}
         <canvas
           ref={canvasRef}
@@ -74,7 +76,7 @@ export const SignaturePad: React.FC<{
         />
         {!hasStroke && !existing && (
           <span className="pointer-events-none absolute inset-0 flex items-center justify-center text-xs text-[#64748B]">
-            Signer ici (client) / وقع هنا
+            {t('Signer ici (client)', 'وقّع هنا (العميل)', 'Sign here (customer)')}
           </span>
         )}
       </div>
@@ -84,7 +86,7 @@ export const SignaturePad: React.FC<{
           onClick={clear}
           className="mx-btn-outline px-3 py-1.5 text-xs font-medium inline-flex items-center gap-1.5"
         >
-          <Eraser className="w-3.5 h-3.5" /> Effacer
+          <Eraser className="w-3.5 h-3.5" /> {t('Effacer', 'مسح', 'Clear')}
         </button>
         <button
           type="button"
@@ -92,7 +94,7 @@ export const SignaturePad: React.FC<{
           onClick={save}
           className="mx-btn-primary px-4 py-1.5 text-xs font-medium inline-flex items-center gap-1.5"
         >
-          <Check className="w-3.5 h-3.5" /> Valider signature
+          <Check className="w-3.5 h-3.5" /> {t('Valider signature', 'تأكيد التوقيع', 'Confirm Signature')}
         </button>
       </div>
     </div>

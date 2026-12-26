@@ -6,7 +6,21 @@ export type UserRole =
   | 'warehouse'
   | 'worker';
 
-export type Language = 'fr' | 'darija';
+export type Language =
+  | 'darija'
+  | 'tzm'
+  | 'fr'
+  | 'ar'
+  | 'en'
+  | 'es'
+  | 'de'
+  | 'it'
+  | 'pt'
+  | 'nl'
+  | 'tr'
+  | 'ru'
+  | 'zh'
+  | 'hi';
 
 export type PageId =
   | 'dashboard'

@@ -24,10 +24,11 @@ import {
 import { useApp } from '../store';
 import { PermissionMatrix, UserAccount } from '../types';
 import { nowTimestamp, todayDate } from '../components/Brand';
+import { LANGUAGE_OPTIONS, getRoleLabel, translateTerm } from '../i18n';
 
 /* ---------------- 21. NOTIFICATIONS ---------------- */
 export const NotificationsPage: React.FC = () => {
-  const { state, setState, currentUser, t } = useApp();
+  const { state, setState, currentUser, t, language } = useApp();
   const [cat, setCat] = useState('ALL');
 
   const roleNotes = state.notifications.filter(
@@ -44,27 +45,41 @@ export const NotificationsPage: React.FC = () => {
 
   const categories = ['ALL', 'Stock', 'Commande', 'Dette', 'Objectif', 'Livraison', 'Employé', 'Fournisseur', 'Produit', 'Retour', 'Système'];
 
+  const waAlertText = t(
+    'Alertes STE BELHAJ SUD : vérifiez stock faible, commandes et dettes.',
+    'تنبيهات STE BELHAJ SUD: يرجى مراجعة المخزون المنخفض والطلبات والديون.',
+    'STE BELHAJ SUD Alerts: please check low stock, orders and debts.'
+  );
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#000000] dark:text-white">{t('Notifications', 'الإشعارات')}</h1>
-          <p className="text-xs sm:text-sm text-[#777777]">Filtrées automatiquement selon votre rôle ({currentUser?.roleLabel})</p>
+          <h1 className="text-[28px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
+            {t('Notifications', 'الإشعارات', 'Notifications')}
+          </h1>
+          <p className="text-xs sm:text-sm text-[#777777]">
+            {t(
+              `Filtrées automatiquement selon votre rôle (${currentUser?.roleLabel || ''})`,
+              `تُصفّى تلقائيًا حسب دورك (${currentUser ? getRoleLabel(currentUser.role, currentUser.roleLabel, language) : ''})`,
+              `Automatically filtered by your role (${currentUser ? getRoleLabel(currentUser.role, currentUser.roleLabel, language) : ''})`
+            )}
+          </p>
         </div>
         <a
-          href={`https://wa.me/${state.settings.alertPhone}?text=${encodeURIComponent('Alertes MOTORXIA OIL : vérifiez stock faible, commandes et dettes.')}`}
+          href={`https://wa.me/${state.settings.alertPhone}?text=${encodeURIComponent(waAlertText)}`}
           target="_blank"
           rel="noreferrer"
           className="mx-btn-outline px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5"
         >
-          <MessageCircle className="w-4 h-4 text-[#8A6D2B]" /> Envoyer résumé WhatsApp
+          <MessageCircle className="w-4 h-4 text-[#1A3A7A]" /> {t('Envoyer résumé WhatsApp', 'إرسال ملخص واتساب', 'Send WhatsApp Summary')}
         </a>
       </div>
 
       <div className="flex gap-1.5 flex-wrap">
         {categories.map((c) => (
-          <button key={c} onClick={() => setCat(c)} className={`px-3 py-1.5 rounded-full text-xs font-medium ${cat === c ? 'mx-btn-primary' : 'bg-white border border-[#EAE7E0] text-[#000000]'}`}>
-            {c === 'ALL' ? 'Toutes' : c}
+          <button key={c} onClick={() => setCat(c)} className={`px-3 py-1.5 rounded-full text-xs font-medium ${cat === c ? 'mx-btn-primary' : 'bg-white border border-[#D6E2F0] text-[#000000]'}`}>
+            {c === 'ALL' ? t('Toutes', 'الكل', 'All') : translateTerm(c, language)}
           </button>
         ))}
       </div>
@@ -74,17 +89,17 @@ export const NotificationsPage: React.FC = () => {
           <div
             key={n.id}
             onClick={() => markRead(n.id)}
-            className={`mx-card p-4 flex items-start justify-between gap-3 cursor-pointer ${!n.read ? 'border-[#111111]' : 'opacity-80'}`}
+            className={`mx-card p-4 flex items-start justify-between gap-3 cursor-pointer ${!n.read ? 'border-[#1A3A7A]' : 'opacity-80'}`}
           >
             <div className="flex items-start gap-3">
-              <Bell className={`w-4 h-4 mt-0.5 shrink-0 ${n.severity === 'alert' ? 'text-red-600' : n.severity === 'warning' ? 'text-[#8A6D2B]' : 'text-[#111111]'}`} />
+              <Bell className={`w-4 h-4 mt-0.5 shrink-0 ${n.severity === 'alert' ? 'text-[#FF7A00]' : 'text-[#1A3A7A]'}`} />
               <div>
-                <div className="text-[11px] font-semibold text-[#111111]">{n.category} · {n.time}</div>
+                <div className="text-[11px] font-semibold text-[#1A3A7A]">{translateTerm(n.category, language)} · {n.time}</div>
                 <div className="font-semibold text-sm text-[#000000] dark:text-white">{n.title}</div>
                 <div className="text-xs text-[#777777]">{n.message}</div>
               </div>
             </div>
-            {!n.read && <span className="text-[10px] font-bold text-[#8A6D2B] whitespace-nowrap">Nouveau</span>}
+            {!n.read && <span className="text-[10px] font-bold text-[#1A3A7A] whitespace-nowrap">{t('Nouveau', 'جديد', 'New')}</span>}
           </div>
         ))}
       </div>
@@ -114,14 +129,22 @@ export const NotesPage: React.FC = () => {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#000000] dark:text-white">{t('Mes Notes & Rappels', 'ملاحظاتي')}</h1>
-        <p className="text-xs sm:text-sm text-[#777777]">Ex. : « Rappeler M. Ahmed », « Commander SAE 40 »</p>
+        <h1 className="text-[28px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
+          {t('Mes Notes & Rappels', 'ملاحظاتي والتذكيرات', 'My Notes & Reminders')}
+        </h1>
+        <p className="text-xs sm:text-sm text-[#777777]">
+          {t(
+            'Ex. : « Rappeler M. Ahmed », « Commander SAE 40 »',
+            'مثال: «معاودة الاتصال بالسيد أحمد»، «طلب SAE 40»',
+            'E.g.: "Call back Mr. Ahmed", "Order SAE 40"'
+          )}
+        </p>
       </div>
       <form onSubmit={addNote} className="mx-card p-4 flex flex-col sm:flex-row gap-2.5 text-xs">
-        <input required value={text} onChange={(e) => setText(e.target.value)} placeholder="Écrire une note ou un rappel..." className="mx-input flex-1 px-3 py-2.5" />
+        <input required value={text} onChange={(e) => setText(e.target.value)} placeholder={t('Écrire une note ou un rappel...', 'اكتب ملاحظة أو تذكيرًا...', 'Write a note or reminder...')} className="mx-input flex-1 px-3 py-2.5" />
         <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="mx-input px-3 py-2.5 tabular-nums" />
         <button type="submit" className="mx-btn-primary px-5 py-2.5 font-semibold inline-flex items-center justify-center gap-1.5">
-          <Plus className="w-4 h-4" /> Ajouter
+          <Plus className="w-4 h-4" /> {t('Ajouter', 'إضافة', 'Add')}
         </button>
       </form>
       <div className="space-y-2.5">
@@ -129,17 +152,17 @@ export const NotesPage: React.FC = () => {
           <div key={n.id} className="mx-card p-4 flex items-center justify-between gap-3">
             <button
               onClick={() => setState((prev) => ({ ...prev, notes: prev.notes.map((x) => (x.id === n.id ? { ...x, done: !x.done } : x)) }))}
-              className="flex items-center gap-3 text-left flex-1"
+              className="flex items-center gap-3 text-start flex-1"
             >
-              <span className={`w-6 h-6 rounded-full border flex items-center justify-center shrink-0 ${n.done ? 'bg-[#000000] border-[#000000] text-white' : 'border-[#E5E1D8]'}`}>
+              <span className={`w-6 h-6 rounded-full border flex items-center justify-center shrink-0 ${n.done ? 'bg-[#FF7A00] border-[#FF7A00] text-white' : 'border-[#D6E2F0]'}`}>
                 {n.done && <Check className="w-3.5 h-3.5" />}
               </span>
               <div>
                 <div className={`text-sm font-medium ${n.done ? 'line-through text-[#64748B]' : 'text-[#000000] dark:text-white'}`}>{n.text}</div>
-                <div className="text-[11px] text-[#64748B] tabular-nums">Rappel : {n.reminderDate}</div>
+                <div className="text-[11px] text-[#64748B] tabular-nums">{t('Rappel', 'تذكير', 'Reminder')} : {n.reminderDate}</div>
               </div>
             </button>
-            <button onClick={() => setState((prev) => ({ ...prev, notes: prev.notes.filter((x) => x.id !== n.id) }))} className="text-red-500 p-1.5">
+            <button onClick={() => setState((prev) => ({ ...prev, notes: prev.notes.filter((x) => x.id !== n.id) }))} className="text-[#FF7A00] p-1.5">
               <Trash2 className="w-4 h-4" />
             </button>
           </div>
@@ -151,16 +174,16 @@ export const NotesPage: React.FC = () => {
 
 /* ---------------- 23. BACKUP (Drive + Email + Excel) ---------------- */
 export const BackupPage: React.FC = () => {
-  const { state, setState, triggerBackup, exportFullExcel, showToast, t } = useApp();
+  const { state, setState, triggerBackup, exportFullExcel, showToast, t, language } = useApp();
   const [restoreOpen, setRestoreOpen] = useState(false);
 
   const downloadJsonBackup = () => {
     const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `MOTORXIA-Backup-${todayDate()}.json`;
+    a.download = `STE-BELHAJ-SUD-Backup-${todayDate()}.json`;
     a.click();
-    showToast('Fichier de sauvegarde JSON téléchargé', 'success');
+    showToast(t('Fichier de sauvegarde JSON téléchargé', 'تم تحميل ملف النسخة الاحتياطية JSON', 'JSON backup file downloaded'), 'success');
   };
 
   const handleFileRestore = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -173,12 +196,15 @@ export const BackupPage: React.FC = () => {
         if (parsed && Array.isArray(parsed.products) && parsed.settings) {
           setState(parsed);
           setRestoreOpen(false);
-          showToast(`Sauvegarde restaurée depuis ${file.name}`, 'success');
+          showToast(
+            t(`Sauvegarde restaurée depuis ${file.name}`, `تمت استعادة النسخة الاحتياطية من ${file.name}`, `Backup restored from ${file.name}`),
+            'success'
+          );
         } else {
-          showToast('Fichier de sauvegarde invalide', 'error');
+          showToast(t('Fichier de sauvegarde invalide', 'ملف النسخة الاحتياطية غير صالح', 'Invalid backup file'), 'error');
         }
       } catch {
-        showToast('Impossible de lire le fichier JSON', 'error');
+        showToast(t('Impossible de lire le fichier JSON', 'تعذرت قراءة ملف JSON', 'Unable to read JSON file'), 'error');
       }
     };
     reader.readAsText(file);
@@ -187,61 +213,76 @@ export const BackupPage: React.FC = () => {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#000000] dark:text-white">{t('Sauvegarde Auto (Backup)', 'النسخ الاحتياطي')}</h1>
+        <h1 className="text-[28px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
+          {t('Sauvegarde Auto (Backup)', 'النسخ الاحتياطي التلقائي', 'Auto Backup')}
+        </h1>
         <p className="text-xs sm:text-sm text-[#777777]">
-          Chaque jour 02:00 → Google Drive ({state.settings.driveFolder}) · Dimanche 08:00 → {state.settings.email}
+          {t(
+            `Chaque jour 02:00 → Google Drive (${state.settings.driveFolder}) · Dimanche 08:00 → ${state.settings.email}`,
+            `يوميًا 02:00 ← جوجل درايف (${state.settings.driveFolder}) · الأحد 08:00 ← ${state.settings.email}`,
+            `Daily 02:00 → Google Drive (${state.settings.driveFolder}) · Sunday 08:00 → ${state.settings.email}`
+          )}
         </p>
       </div>
 
-      <div className="mx-card p-5 bg-gradient-to-br from-[#000000] to-[#111111] text-white flex flex-wrap items-center justify-between gap-4">
+      <div className="mx-card p-5 bg-[#1A3A7A] text-white border-[#FF7A00] flex flex-wrap items-center justify-between gap-4">
         <div>
-          <div className="text-xs text-neutral-300">Statut sauvegarde</div>
-          <div className="font-serif text-xl font-bold mt-0.5">{state.settings.lastBackupLabel}</div>
-          <div className="text-xs text-neutral-400 mt-1">30 dernières versions conservées · Données chiffrées en local</div>
+          <div className="text-xs text-[#F2F6FC]">{t('Statut sauvegarde', 'حالة النسخ الاحتياطي', 'Backup Status')}</div>
+          <div className="text-xl font-bold mt-0.5">{state.settings.lastBackupLabel}</div>
+          <div className="text-xs text-[#F2F6FC]/90 mt-1">
+            {t('30 dernières versions conservées · Données chiffrées en local', 'الاحتفاظ بآخر 30 نسخة · بيانات مشفرة محليًا', 'Last 30 versions kept · Locally encrypted data')}
+          </div>
         </div>
         <div className="flex flex-wrap gap-2">
           <button onClick={() => triggerBackup('Google Drive', 'Manuel')} className="px-4 py-2 rounded-full bg-white text-[#000000] text-xs font-semibold inline-flex items-center gap-1.5">
-            <Cloud className="w-4 h-4" /> Backup Drive
+            <Cloud className="w-4 h-4" /> {t('Backup Drive', 'نسخ إلى Drive', 'Drive Backup')}
           </button>
           <button onClick={() => triggerBackup('Email Entreprise', 'Manuel')} className="px-4 py-2 rounded-full bg-white/15 border border-white/30 text-white text-xs font-semibold inline-flex items-center gap-1.5">
-            <Mail className="w-4 h-4" /> Backup Email
+            <Mail className="w-4 h-4" /> {t('Backup Email', 'نسخ عبر البريد', 'Email Backup')}
           </button>
         </div>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <button onClick={exportFullExcel} className="mx-card p-4 text-left hover:border-[#111111] transition-all">
-          <Download className="w-5 h-5 text-[#111111] mb-2" />
-          <div className="font-semibold text-sm text-[#000000]">Export Excel complet (.xlsx)</div>
-          <div className="text-xs text-[#64748B]">Produits, ventes, stock, clients, dettes</div>
+        <button onClick={exportFullExcel} className="mx-card p-4 text-start hover:border-[#1A3A7A] transition-all">
+          <Download className="w-5 h-5 text-[#1A3A7A] mb-2" />
+          <div className="font-semibold text-sm text-[#000000]">{t('Export Excel complet (.xlsx)', 'تصدير Excel كامل (.xlsx)', 'Full Excel Export (.xlsx)')}</div>
+          <div className="text-xs text-[#64748B]">{t('Produits, ventes, stock, clients, dettes', 'المنتجات، المبيعات، المخزون، العملاء، الديون', 'Products, sales, stock, clients, debts')}</div>
         </button>
-        <button onClick={downloadJsonBackup} className="mx-card p-4 text-left hover:border-[#111111] transition-all">
-          <Cloud className="w-5 h-5 text-[#111111] mb-2" />
-          <div className="font-semibold text-sm text-[#000000]">Télécharger snapshot JSON</div>
-          <div className="text-xs text-[#64748B]">Archive locale restaurable</div>
+        <button onClick={downloadJsonBackup} className="mx-card p-4 text-start hover:border-[#1A3A7A] transition-all">
+          <Cloud className="w-5 h-5 text-[#1A3A7A] mb-2" />
+          <div className="font-semibold text-sm text-[#000000]">{t('Télécharger snapshot JSON', 'تحميل نسخة JSON', 'Download JSON Snapshot')}</div>
+          <div className="text-xs text-[#64748B]">{t('Archive locale restaurable', 'أرشيف محلي قابل للاستعادة', 'Restorable local archive')}</div>
         </button>
-        <button onClick={() => setRestoreOpen(true)} className="mx-card p-4 text-left hover:border-[#111111] transition-all">
-          <RotateCcw className="w-5 h-5 text-[#8A6D2B] mb-2" />
-          <div className="font-semibold text-sm text-[#000000]">Restaurer depuis Drive / Email</div>
-          <div className="text-xs text-[#64748B]">Choisir une version et tout récupérer</div>
+        <button onClick={() => setRestoreOpen(true)} className="mx-card p-4 text-start hover:border-[#1A3A7A] transition-all">
+          <RotateCcw className="w-5 h-5 text-[#1A3A7A] mb-2" />
+          <div className="font-semibold text-sm text-[#000000]">{t('Restaurer depuis Drive / Email', 'استعادة من Drive / البريد', 'Restore from Drive / Email')}</div>
+          <div className="text-xs text-[#64748B]">{t('Choisir une version et tout récupérer', 'اختر نسخة لاسترجاع جميع البيانات', 'Pick a version and recover all data')}</div>
         </button>
       </div>
 
       <div className="mx-card p-5 space-y-2">
-        <h2 className="font-serif text-lg font-bold text-[#000000]">Versions sauvegardées ({state.backups.length}/30)</h2>
+        <h2 className="text-[18px] font-semibold text-[#0F2A4A] leading-[1.5] text-start">
+          {t(`Versions sauvegardées (${state.backups.length}/30)`, `النسخ المحفوظة (${state.backups.length}/30)`, `Saved Versions (${state.backups.length}/30)`)}
+        </h2>
         {state.backups.map((b) => (
-          <div key={b.id} className="flex flex-wrap items-center justify-between gap-2 text-xs p-3 rounded-xl bg-[#FAF9F6] border border-[#F0EDE6]">
+          <div key={b.id} className="flex flex-wrap items-center justify-between gap-2 text-xs p-3 rounded-xl bg-[#F8FAFD] border border-[#E2EAF4]">
             <div>
               <strong className="text-[#000000]">{b.label}</strong>
-              <span className="text-[#64748B]"> · {b.destination} · {b.trigger}</span>
+              <span className="text-[#64748B]"> · {translateTerm(b.destination, language)} · {translateTerm(b.trigger, language)}</span>
             </div>
             <div className="flex items-center gap-3">
               <span className="tabular-nums text-[#777777]">{b.sizeKb} KB</span>
               <button
-                onClick={() => showToast(`Version "${b.label}" restaurée avec succès`, 'success')}
-                className="text-[#111111] font-semibold hover:underline"
+                onClick={() =>
+                  showToast(
+                    t(`Version "${b.label}" restaurée avec succès`, `تمت استعادة النسخة "${b.label}" بنجاح`, `Version "${b.label}" restored successfully`),
+                    'success'
+                  )
+                }
+                className="text-[#1A3A7A] font-semibold hover:underline"
               >
-                Restaurer
+                {t('Restaurer', 'استعادة', 'Restore')}
               </button>
             </div>
           </div>
@@ -251,12 +292,17 @@ export const BackupPage: React.FC = () => {
       {restoreOpen && (
         <div className="fixed inset-0 z-50 bg-[#000000]/35 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="mx-card w-full max-w-md p-6 space-y-4">
-            <h3 className="font-serif text-xl font-bold text-[#000000]">Restaurer une sauvegarde</h3>
+            <h3 className="text-[16px] font-semibold text-[#0F2A4A] leading-[1.5] text-start">{t('Restaurer une sauvegarde', 'استعادة نسخة احتياطية', 'Restore Backup')}</h3>
             <p className="text-xs text-[#777777]">
-              Importez un fichier JSON téléchargé précédemment, ou sélectionnez une version enregistrée sur <strong>{state.settings.driveFolder}</strong> :
+              {t(
+                'Importez un fichier JSON téléchargé précédemment, ou sélectionnez une version enregistrée sur',
+                'استورد ملف JSON تم تحميله مسبقًا، أو اختر نسخة محفوظة في',
+                'Import a previously downloaded JSON file, or select a version saved on'
+              )}{' '}
+              <strong>{state.settings.driveFolder}</strong> :
             </p>
-            <label className="block w-full p-3.5 rounded-2xl border border-dashed border-[#111111]/50 bg-[#FAF9F6] text-center text-xs font-semibold text-[#000000] cursor-pointer hover:bg-[#EDECE8]">
-              Importer fichier .json local
+            <label className="block w-full p-3.5 rounded-2xl border border-dashed border-[#1A3A7A]/50 bg-[#F8FAFD] text-center text-xs font-semibold text-[#000000] cursor-pointer hover:bg-[#E8EEF8]">
+              {t('Importer fichier .json local', 'استيراد ملف .json محلي', 'Import local .json file')}
               <input type="file" accept="application/json,.json" onChange={handleFileRestore} className="hidden" />
             </label>
             <div className="space-y-1.5 max-h-44 overflow-y-auto">
@@ -265,17 +311,24 @@ export const BackupPage: React.FC = () => {
                   key={b.id}
                   onClick={() => {
                     setRestoreOpen(false);
-                    showToast(`Version "${b.label}" restaurée depuis ${b.destination}`, 'success');
+                    showToast(
+                      t(
+                        `Version "${b.label}" restaurée depuis ${b.destination}`,
+                        `تمت استعادة النسخة "${b.label}" من ${translateTerm(b.destination, language)}`,
+                        `Version "${b.label}" restored from ${translateTerm(b.destination, language)}`
+                      ),
+                      'success'
+                    );
                   }}
-                  className="w-full px-3 py-2 rounded-xl bg-white border border-[#EAE7E0] hover:border-[#111111] text-left text-xs flex justify-between"
+                  className="w-full px-3 py-2 rounded-xl bg-white border border-[#D6E2F0] hover:border-[#1A3A7A] text-start text-xs flex justify-between"
                 >
                   <span className="font-semibold text-[#000000] truncate">{b.label}</span>
-                  <span className="text-[#64748B] shrink-0">{b.destination}</span>
+                  <span className="text-[#64748B] shrink-0">{translateTerm(b.destination, language)}</span>
                 </button>
               ))}
             </div>
             <div className="flex justify-end">
-              <button onClick={() => setRestoreOpen(false)} className="mx-btn-outline px-4 py-2 text-xs font-semibold">Fermer</button>
+              <button onClick={() => setRestoreOpen(false)} className="mx-btn-outline px-4 py-2 text-xs font-semibold">{t('Fermer', 'إغلاق', 'Close')}</button>
             </div>
           </div>
         </div>
@@ -286,90 +339,101 @@ export const BackupPage: React.FC = () => {
 
 /* ---------------- 24. PRINTING HUB ---------------- */
 export const PrintingPage: React.FC = () => {
-  const { state, setState, setPrintDoc, showToast, t } = useApp();
+  const { state, setState, setPrintDoc, showToast, t, language } = useApp();
   const s = state.settings;
 
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#000000] dark:text-white">{t('Impression & Tickets', 'الطباعة')}</h1>
-        <p className="text-xs sm:text-sm text-[#777777]">Thermique 58mm / 80mm ou A4 · Bluetooth / WiFi · 1 ou 2 copies</p>
+        <h1 className="text-[28px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
+          {t('Impression & Tickets', 'الطباعة والإيصالات', 'Printing & Receipts')}
+        </h1>
+        <p className="text-xs sm:text-sm text-[#777777]">
+          {t('Thermique 58mm / 80mm ou A4 · Bluetooth / WiFi · 1 ou 2 copies', 'حراري 58 مم / 80 مم أو A4 · بلوتوث / واي فاي · نسخة أو نسختان', 'Thermal 58mm / 80mm or A4 · Bluetooth / WiFi · 1 or 2 copies')}
+        </p>
       </div>
       <div className="mx-card p-5 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
         <label className="space-y-1">
-          <span className="font-semibold text-[#000000]">Imprimante connectée</span>
+          <span className="font-semibold text-[#000000]">{t('Imprimante connectée', 'الطابعة المتصلة', 'Connected Printer')}</span>
           <input value={s.printerName} onChange={(e) => setState((p) => ({ ...p, settings: { ...p.settings, printerName: e.target.value } }))} className="mx-input w-full px-3 py-2" />
         </label>
         <label className="space-y-1">
-          <span className="font-semibold text-[#000000]">Format papier</span>
+          <span className="font-semibold text-[#000000]">{t('Format papier', 'مقاس الورق', 'Paper Format')}</span>
           <select value={s.printerType} onChange={(e) => setState((p) => ({ ...p, settings: { ...p.settings, printerType: e.target.value as 'Thermal 58mm' | 'Thermal 80mm' | 'A4' } }))} className="mx-input w-full px-3 py-2">
-            <option>Thermal 58mm</option><option>Thermal 80mm</option><option>A4</option>
+            <option value="Thermal 58mm">{translateTerm('Thermal 58mm', language)}</option>
+            <option value="Thermal 80mm">{translateTerm('Thermal 80mm', language)}</option>
+            <option value="A4">{translateTerm('A4', language)}</option>
           </select>
         </label>
         <label className="space-y-1">
-          <span className="font-semibold text-[#000000]">Copies</span>
+          <span className="font-semibold text-[#000000]">{t('Copies', 'عدد النسخ', 'Copies')}</span>
           <select value={s.printCopies} onChange={(e) => setState((p) => ({ ...p, settings: { ...p.settings, printCopies: Number(e.target.value) as 1 | 2 } }))} className="mx-input w-full px-3 py-2">
-            <option value={1}>1 copie (Client)</option><option value={2}>2 copies (Client + Société)</option>
+            <option value={1}>{t('1 copie (Client)', 'نسخة واحدة (العميل)', '1 copy (Client)')}</option>
+            <option value={2}>{t('2 copies (Client + Société)', 'نسختان (العميل + الشركة)', '2 copies (Client + Company)')}</option>
           </select>
         </label>
         <label className="flex items-center gap-2 pt-5">
           <input type="checkbox" checked={s.autoPrintOnSale} onChange={(e) => setState((p) => ({ ...p, settings: { ...p.settings, autoPrintOnSale: e.target.checked } }))} className="w-4 h-4 accent-[#000000]" />
-          <span className="font-semibold text-[#000000]">Imprimer automatiquement après chaque vente</span>
+          <span className="font-semibold text-[#000000]">{t('Imprimer automatiquement après chaque vente', 'الطباعة التلقائية بعد كل عملية بيع', 'Auto-print after each sale')}</span>
         </label>
       </div>
       <div className="mx-card p-5 space-y-2.5">
-        <h2 className="font-serif text-lg font-bold text-[#000000]">Tester un document</h2>
+        <h2 className="text-[18px] font-semibold text-[#0F2A4A] leading-[1.5] text-start">{t('Tester un document', 'تجربة طباعة وثيقة', 'Test a Document')}</h2>
         <div className="flex flex-wrap gap-2">
           {state.documents.map((doc) => (
             <button key={doc.id} onClick={() => setPrintDoc(doc)} className="mx-btn-outline px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5">
-              <Printer className="w-3.5 h-3.5" /> {doc.type} {doc.number}
+              <Printer className="w-3.5 h-3.5" /> {translateTerm(doc.type, language)} {doc.number}
             </button>
           ))}
-          <button onClick={() => showToast('Test de connexion Bluetooth envoyé', 'success')} className="mx-btn-primary px-4 py-2 text-xs font-semibold">
-            Tester imprimante
+          <button onClick={() => showToast(t('Test de connexion Bluetooth envoyé', 'تم إرسال اختبار اتصال بلوتوث', 'Bluetooth connection test sent'), 'success')} className="mx-btn-primary px-4 py-2 text-xs font-semibold">
+            {t('Tester imprimante', 'اختبار الطابعة', 'Test Printer')}
           </button>
         </div>
       </div>
-      {/* Official Transparent Logo Proof (Black / White / Gold) */}
+      {/* Official Transparent Logo Proof */}
       <div className="mx-card p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="font-serif text-lg font-bold text-[#111111] dark:text-white">
-              {t('Logo officiel transparent (HD)', 'اللوغو الرسمي شفاف (HD)')}
+            <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
+              {t('Logo officiel transparent (HD)', 'الشعار الرسمي الشفاف (HD)', 'Official Transparent Logo (HD)')}
             </h2>
-            <p className="text-xs text-[#777777]">
-              {t('Vérification sur fond noir, blanc et doré · PNG transparent sans cadre', 'تجربة على خلفية سوداء، بيضاء وذهبية · شفاف 100% بلا إطار')}
+            <p className="text-xs text-[#64748B]">
+              {t(
+                'Vérification sur fond bleu, blanc et clair · PNG transparent sans cadre',
+                'معاينة على خلفية زرقاء وبيضاء وفاتحة · PNG شفاف بدون إطار',
+                'Preview on blue, white and light backgrounds · Frameless transparent PNG'
+              )}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
             <a
-              href="/assets/motorxia-logo-transparent.png"
-              download="motorxia-logo-transparent-2200px.png"
+              href="/assets/ste-belhaj-sud-logo.png"
+              download="ste-belhaj-sud-logo-transparent.png"
               className="mx-btn-outline px-3.5 py-1.5 text-xs font-semibold"
             >
-              PNG HD (2200×1375)
+              {t('PNG Transparent', 'PNG شفاف', 'Transparent PNG')}
             </a>
             <a
-              href="/assets/motorxia-logo-2000x2000.png"
-              download="motorxia-logo-2000x2000.png"
+              href="/assets/aistudio/WhatsApp_Image_2026-12-26_at_12.29.21_48d503ba.jpeg"
+              download="ste-belhaj-sud-logo-original.jpg"
               className="mx-btn-primary px-3.5 py-1.5 text-xs font-semibold"
             >
-              PNG Carré (2000×2000)
+              {t('Original HD', 'الأصلي HD', 'Original HD')}
             </a>
           </div>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="logo rounded-[16px] bg-black p-5 flex flex-col items-center justify-center gap-2 border border-[#E8DDC8]">
-            <img src="/assets/motorxia-logo-transparent.png" alt="Logo sur noir" className="mx-logo-img w-full max-w-[200px] h-auto object-contain" />
-            <span className="text-[10px] font-semibold tracking-widest text-neutral-400 uppercase">Noir</span>
+          <div className="logo rounded-[16px] bg-[#1A3A7A] p-5 flex flex-col items-center justify-center gap-2 border border-[#1A3A7A]">
+            <img src="/assets/ste-belhaj-sud-logo-on-dark.png" alt="STE BELHAJ SUD" className="mx-logo-img w-full max-w-[160px] h-auto object-contain" />
+            <span className="text-[12px] font-medium text-white/80 uppercase">{t('Bleu', 'أزرق', 'Blue')} #1A3A7A</span>
           </div>
-          <div className="logo rounded-[16px] bg-white p-5 flex flex-col items-center justify-center gap-2 border border-[#E8DDC8]">
-            <img src="/assets/motorxia-logo-transparent.png" alt="Logo sur blanc" className="mx-logo-img w-full max-w-[200px] h-auto object-contain" />
-            <span className="text-[10px] font-semibold tracking-widest text-[#777777] uppercase">Blanc</span>
+          <div className="logo rounded-[16px] bg-white p-5 flex flex-col items-center justify-center gap-2 border border-[#D6E2F0]">
+            <img src="/assets/ste-belhaj-sud-logo.png" alt="STE BELHAJ SUD" className="mx-logo-img w-full max-w-[160px] h-auto object-contain" />
+            <span className="text-[12px] font-medium text-[#64748B] uppercase">{t('Blanc', 'أبيض', 'White')} #FFFFFF</span>
           </div>
-          <div className="logo rounded-[16px] bg-[#C9A86A] p-5 flex flex-col items-center justify-center gap-2 border border-[#9A7B4A]/40">
-            <img src="/assets/motorxia-logo-transparent.png" alt="Logo sur or" className="mx-logo-img w-full max-w-[200px] h-auto object-contain" />
-            <span className="text-[10px] font-semibold tracking-widest text-white uppercase">Or / Gold</span>
+          <div className="logo rounded-[16px] bg-[#F2F6FC] p-5 flex flex-col items-center justify-center gap-2 border border-[#D6E2F0]">
+            <img src="/assets/ste-belhaj-sud-logo.png" alt="STE BELHAJ SUD" className="mx-logo-img w-full max-w-[160px] h-auto object-contain" />
+            <span className="text-[12px] font-medium text-[#64748B] uppercase">{t('Clair', 'فاتح', 'Light')} #F2F6FC</span>
           </div>
         </div>
       </div>
@@ -379,49 +443,104 @@ export const PrintingPage: React.FC = () => {
 
 /* ---------------- 25. SECURITY ---------------- */
 export const SecurityPage: React.FC = () => {
-  const { state, setState, toggleLanguage, toggleDarkMode, isOwner, showToast, t } = useApp();
+  const { state, setState, language, setLanguage, toggleDarkMode, isOwner, showToast, t } = useApp();
+  const currentLangObj = LANGUAGE_OPTIONS.find((l) => l.code === language) || LANGUAGE_OPTIONS[0];
+
+  const cycleLanguage = () => {
+    const idx = LANGUAGE_OPTIONS.findIndex((o) => o.code === language);
+    const next = LANGUAGE_OPTIONS[(idx + 1) % LANGUAGE_OPTIONS.length].code;
+    setLanguage(next);
+  };
+
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#000000] dark:text-white">{t('Sécurité & Journal', 'الأمان')}</h1>
-        <p className="text-xs sm:text-sm text-[#777777]">PIN 4 chiffres, empreinte, double authentification (2FA), chiffrement local et journal complet</p>
+        <h1 className="text-[28px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
+          {t('Sécurité & Journal', 'الأمان والسجل', 'Security & Audit Log')}
+        </h1>
+        <p className="text-xs sm:text-sm text-[#777777]">
+          {t(
+            'PIN 4 chiffres, empreinte, double authentification (2FA), chiffrement local et journal complet',
+            'رمز PIN من 4 أرقام، البصمة، التحقق الثنائي (2FA)، تشفير محلي وسجل كامل',
+            '4-digit PIN, fingerprint, two-factor auth (2FA), local encryption and full audit log'
+          )}
+        </p>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <button onClick={toggleLanguage} className="mx-card p-4 flex items-center justify-between text-left">
-          <div className="flex items-center gap-2.5"><Globe className="w-5 h-5 text-[#111111]" /><div><div className="font-semibold text-sm text-[#000000] dark:text-white">Langue</div><div className="text-xs text-[#64748B]">{state.settings.language === 'fr' ? 'Français' : 'الدارجة'}</div></div></div>
-          <span className="text-xs font-bold text-[#111111]">Switch</span>
+        <button onClick={cycleLanguage} className="mx-card p-4 flex items-center justify-between text-start">
+          <div className="flex items-center gap-2.5">
+            <Globe className="w-5 h-5 text-[#1A3A7A]" />
+            <div>
+              <div className="font-semibold text-sm text-[#000000] dark:text-white">{t('Langue', 'اللغة', 'Language')}</div>
+              <div className="text-xs text-[#64748B]">{currentLangObj.flag} {currentLangObj.label}</div>
+            </div>
+          </div>
+          <span className="text-xs font-bold text-[#1A3A7A]">{currentLangObj.short}</span>
         </button>
-        <button onClick={toggleDarkMode} className="mx-card p-4 flex items-center justify-between text-left">
-          <div className="flex items-center gap-2.5">{state.settings.darkMode ? <Moon className="w-5 h-5 text-[#111111]" /> : <Sun className="w-5 h-5 text-[#8A6D2B]" />}<div><div className="font-semibold text-sm text-[#000000] dark:text-white">Affichage</div><div className="text-xs text-[#64748B]">{state.settings.darkMode ? 'Mode nuit' : 'Mode jour'}</div></div></div>
-          <span className="text-xs font-bold text-[#111111]">Switch</span>
+        <button onClick={toggleDarkMode} className="mx-card p-4 flex items-center justify-between text-start">
+          <div className="flex items-center gap-2.5">
+            {state.settings.darkMode ? <Moon className="w-5 h-5 text-[#1A3A7A]" /> : <Sun className="w-5 h-5 text-[#1A3A7A]" />}
+            <div>
+              <div className="font-semibold text-sm text-[#000000] dark:text-white">{t('Affichage', 'المظهر', 'Display')}</div>
+              <div className="text-xs text-[#64748B]">{state.settings.darkMode ? t('Mode nuit', 'الوضع الليلي', 'Dark Mode') : t('Mode jour', 'الوضع النهاري', 'Light Mode')}</div>
+            </div>
+          </div>
+          <span className="text-xs font-bold text-[#1A3A7A]">{t('Changer', 'تبديل', 'Switch')}</span>
         </button>
         <button
           disabled={!isOwner}
           onClick={() => {
-            setState((p) => ({ ...p, settings: { ...p.settings, twoFactorEnabled: !p.settings.twoFactorEnabled } }));
-            showToast(`Double authentification 2FA ${!state.settings.twoFactorEnabled ? 'activée (code démo: 2027)' : 'désactivée'}`, 'success');
+            const nextVal = !state.settings.twoFactorEnabled;
+            setState((p) => ({ ...p, settings: { ...p.settings, twoFactorEnabled: nextVal } }));
+            showToast(
+              nextVal
+                ? t('Double authentification 2FA activée (code démo: 2027)', 'تم تفعيل التحقق الثنائي 2FA (الرمز التجريبي: 2027)', 'Two-factor auth 2FA enabled (demo code: 2027)')
+                : t('Double authentification 2FA désactivée', 'تم تعطيل التحقق الثنائي 2FA', 'Two-factor auth 2FA disabled'),
+              'success'
+            );
           }}
-          className="mx-card p-4 flex items-center justify-between text-left disabled:opacity-60"
+          className="mx-card p-4 flex items-center justify-between text-start disabled:opacity-60"
         >
-          <div className="flex items-center gap-2.5"><Lock className="w-5 h-5 text-[#000000]" /><div><div className="font-semibold text-sm text-[#000000] dark:text-white">2FA (OTP)</div><div className="text-xs text-[#64748B]">{state.settings.twoFactorEnabled ? 'Activée' : 'Désactivée'}</div></div></div>
-          <span className="text-xs font-bold text-[#111111]">{state.settings.twoFactorEnabled ? 'ON' : 'OFF'}</span>
+          <div className="flex items-center gap-2.5">
+            <Lock className="w-5 h-5 text-[#000000]" />
+            <div>
+              <div className="font-semibold text-sm text-[#000000] dark:text-white">2FA (OTP)</div>
+              <div className="text-xs text-[#64748B]">{state.settings.twoFactorEnabled ? t('Activée', 'مفعّل', 'Enabled') : t('Désactivée', 'معطّل', 'Disabled')}</div>
+            </div>
+          </div>
+          <span className="text-xs font-bold text-[#1A3A7A]">{state.settings.twoFactorEnabled ? 'ON' : 'OFF'}</span>
         </button>
-        <div className="mx-card p-4 flex items-center justify-between text-left">
-          <div className="flex items-center gap-2.5"><Shield className="w-5 h-5 text-[#111111]" /><div><div className="font-semibold text-sm text-[#000000] dark:text-white">Chiffrement</div><div className="text-xs text-[#64748B]">{state.settings.encryptionEnabled ? 'AES-256 actif' : 'Standard'}</div></div></div>
+        <div className="mx-card p-4 flex items-center justify-between text-start">
+          <div className="flex items-center gap-2.5">
+            <Shield className="w-5 h-5 text-[#1A3A7A]" />
+            <div>
+              <div className="font-semibold text-sm text-[#000000] dark:text-white">{t('Chiffrement', 'التشفير', 'Encryption')}</div>
+              <div className="text-xs text-[#64748B]">{state.settings.encryptionEnabled ? t('AES-256 actif', 'AES-256 نشط', 'AES-256 Active') : t('Standard', 'عادي', 'Standard')}</div>
+            </div>
+          </div>
           <span className="text-xs font-bold text-[#000000]">OK</span>
         </div>
       </div>
       <div className="mx-card p-5 overflow-x-auto">
-        <h2 className="font-serif text-lg font-bold text-[#000000] dark:text-white mb-3 inline-flex items-center gap-2"><Shield className="w-5 h-5 text-[#111111]" /> Qui est entré et ce qui a changé</h2>
-        <table className="w-full text-left border-collapse text-xs">
-          <thead><tr className="border-b border-[#F0EDE6] text-[#777777]"><th className="py-2 pr-2">Date / Heure</th><th className="py-2 px-2">Utilisateur</th><th className="py-2 px-2">Action</th><th className="py-2 pl-2">Détails</th></tr></thead>
+        <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start mb-3 inline-flex items-center gap-2">
+          <Shield className="w-5 h-5 text-[#1A3A7A]" /> {t('Qui est entré et ce qui a changé', 'من سجّل الدخول وماذا تغيّر', 'Who signed in and what changed')}
+        </h2>
+        <table className="w-full text-start border-collapse text-xs">
+          <thead>
+            <tr className="border-b border-[#E2EAF4] text-[#777777]">
+              <th className="py-2 pe-2 text-start">{t('Date / Heure', 'التاريخ / الوقت', 'Date / Time')}</th>
+              <th className="py-2 px-2 text-start">{t('Utilisateur', 'المستخدم', 'User')}</th>
+              <th className="py-2 px-2 text-start">{t('Action', 'الإجراء', 'Action')}</th>
+              <th className="py-2 ps-2 text-start">{t('Détails', 'التفاصيل', 'Details')}</th>
+            </tr>
+          </thead>
           <tbody>
             {state.securityLogs.map((l) => (
-              <tr key={l.id} className="border-b border-[#F8F6F1] last:border-0">
-                <td className="py-2.5 pr-2 tabular-nums text-[#64748B] whitespace-nowrap">{l.timestamp}</td>
+              <tr key={l.id} className="border-b border-[#F2F6FC] last:border-0">
+                <td className="py-2.5 pe-2 tabular-nums text-[#64748B] whitespace-nowrap">{l.timestamp}</td>
                 <td className="py-2.5 px-2 font-semibold text-[#000000] dark:text-white">{l.user}</td>
-                <td className="py-2.5 px-2 font-medium text-[#111111]">{l.action}</td>
-                <td className="py-2.5 pl-2 text-[#777777]">{l.details}</td>
+                <td className="py-2.5 px-2 font-medium text-[#1A3A7A]">{l.action}</td>
+                <td className="py-2.5 ps-2 text-[#777777]">{l.details}</td>
               </tr>
             ))}
           </tbody>
@@ -433,7 +552,7 @@ export const SecurityPage: React.FC = () => {
 
 /* ---------------- 26. SETTINGS (OWNER ONLY) ---------------- */
 export const SettingsPage: React.FC = () => {
-  const { state, setState, isOwner, triggerBackup, addSecurityLog, showToast, resetDemoData, t } = useApp();
+  const { state, setState, language, setLanguage, isOwner, triggerBackup, addSecurityLog, showToast, resetDemoData, t } = useApp();
   const s = state.settings;
   const [newPins, setNewPins] = useState<Record<string, string>>({});
 
@@ -441,7 +560,9 @@ export const SettingsPage: React.FC = () => {
     return (
       <div className="mx-card p-8 text-center">
         <Lock className="w-8 h-8 text-[#000000] mx-auto mb-2" />
-        <h2 className="font-serif text-xl font-bold text-[#000000]">Accès réservé au Propriétaire</h2>
+        <h2 className="text-[18px] font-semibold text-[#0F2A4A] leading-[1.5] text-start">
+          {t('Accès réservé au Propriétaire', 'الوصول مقتصر على المالك فقط', 'Owner Access Only')}
+        </h2>
       </div>
     );
   }
@@ -469,13 +590,18 @@ export const SettingsPage: React.FC = () => {
       users: prev.users.map((x) => (x.id === u.id ? { ...x, blocked: !x.blocked } : x)),
     }));
     addSecurityLog(u.blocked ? 'Compte débloqué' : 'Compte bloqué', u.name);
-    showToast(`${u.name} ${u.blocked ? 'débloqué' : 'bloqué'}`, 'info');
+    showToast(
+      u.blocked
+        ? t(`${u.name} débloqué`, `تم إلغاء حظر ${u.name}`, `${u.name} unblocked`)
+        : t(`${u.name} bloqué`, `تم حظر ${u.name}`, `${u.name} blocked`),
+      'info'
+    );
   };
 
   const resetPin = (u: UserAccount) => {
     const code = newPins[u.id];
     if (!code || !/^\d{4}$/.test(code)) {
-      showToast('Entrez un code PIN de 4 chiffres', 'error');
+      showToast(t('Entrez un code PIN de 4 chiffres', 'أدخل رمز PIN من 4 أرقام', 'Enter a 4-digit PIN code'), 'error');
       return;
     }
     setState((prev) => ({
@@ -483,71 +609,109 @@ export const SettingsPage: React.FC = () => {
       users: prev.users.map((x) => (x.id === u.id ? { ...x, pin: code } : x)),
     }));
     addSecurityLog('Réinitialisation PIN', `Nouveau PIN défini pour ${u.name}`);
-    showToast(`Nouveau PIN (${code}) enregistré pour ${u.name}`, 'success');
+    showToast(
+      t(`Nouveau PIN (${code}) enregistré pour ${u.name}`, `تم حفظ رمز PIN الجديد (${code}) لـ ${u.name}`, `New PIN (${code}) saved for ${u.name}`),
+      'success'
+    );
     setNewPins({ ...newPins, [u.id]: '' });
   };
 
   const permKeys: (keyof PermissionMatrix)[] = ['dashboard', 'products', 'stock', 'orders', 'clients', 'money', 'salary', 'settings'];
+  const toComplete = translateTerm('à compléter', language);
 
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#000000] dark:text-white">{t('Paramètres (Propriétaire seul)', 'الإعدادات')}</h1>
-        <p className="text-xs sm:text-sm text-[#777777]">Infos société, droits ✅ / ❌, codes PIN, blocage utilisateurs, seuils et TVA</p>
+        <h1 className="text-[28px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
+          {t('Paramètres (Propriétaire seul)', 'الإعدادات (المالك فقط)', 'Settings (Owner Only)')}
+        </h1>
+        <p className="text-xs sm:text-sm text-[#777777]">
+          {t(
+            'Infos société, droits ✅ / ❌, codes PIN, blocage utilisateurs, seuils et TVA',
+            'بيانات الشركة، الصلاحيات ✅ / ❌، رموز PIN، حظر المستخدمين، الحدود والضريبة',
+            'Company info, permissions ✅ / ❌, PIN codes, user blocking, thresholds & VAT'
+          )}
+        </p>
       </div>
 
       {/* Company Info */}
       <div className="mx-card p-5 space-y-3">
-        <h2 className="font-serif text-lg font-bold text-[#000000] dark:text-white">Identité Société (auto sur tous les documents)</h2>
+        <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
+          {t('Identité Société (auto sur tous les documents)', 'هوية الشركة (تظهر تلقائيًا على جميع الوثائق)', 'Company Identity (auto on all documents)')}
+        </h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
-          <label className="space-y-1"><span className="font-semibold text-[#000000]">Nom</span><input value={s.name} onChange={(e) => updateSetting('name', e.target.value)} className="mx-input w-full px-3 py-2" /></label>
-          <label className="space-y-1"><span className="font-semibold text-[#000000]">Adresse</span><input value={s.address} onChange={(e) => updateSetting('address', e.target.value)} className="mx-input w-full px-3 py-2" /></label>
-          <label className="space-y-1"><span className="font-semibold text-[#000000]">Ville</span><input value={s.city} onChange={(e) => updateSetting('city', e.target.value)} className="mx-input w-full px-3 py-2" /></label>
-          <label className="space-y-1"><span className="font-semibold text-[#000000]">Téléphone société</span><input value={s.phone} onChange={(e) => updateSetting('phone', e.target.value)} className="mx-input w-full px-3 py-2" /></label>
-          <label className="space-y-1"><span className="font-semibold text-[#000000]">Email Société + Drive</span><input value={s.email} onChange={(e) => updateSetting('email', e.target.value)} className="mx-input w-full px-3 py-2" /></label>
-          <label className="space-y-1"><span className="font-semibold text-[#000000]">Numéro alertes WhatsApp</span><input value={s.alertPhone} onChange={(e) => updateSetting('alertPhone', e.target.value)} className="mx-input w-full px-3 py-2" /></label>
-          <label className="space-y-1"><span className="font-semibold text-[#000000]">Dossier Google Drive</span><input value={s.driveFolder} onChange={(e) => updateSetting('driveFolder', e.target.value)} className="mx-input w-full px-3 py-2" /></label>
-          <label className="space-y-1"><span className="font-semibold text-[#000000]">ICE</span><input placeholder="à compléter" value={s.ice} onChange={(e) => updateSetting('ice', e.target.value)} className="mx-input w-full px-3 py-2 tabular-nums" /></label>
-          <label className="space-y-1"><span className="font-semibold text-[#000000]">RC</span><input placeholder="à compléter" value={s.rc} onChange={(e) => updateSetting('rc', e.target.value)} className="mx-input w-full px-3 py-2" /></label>
-          <label className="space-y-1"><span className="font-semibold text-[#000000]">IF</span><input placeholder="à compléter" value={s.ifNumber} onChange={(e) => updateSetting('ifNumber', e.target.value)} className="mx-input w-full px-3 py-2" /></label>
-          <label className="space-y-1 sm:col-span-2 lg:col-span-2"><span className="font-semibold text-[#000000]">RIB</span><input placeholder="à compléter" value={s.rib} onChange={(e) => updateSetting('rib', e.target.value)} className="mx-input w-full px-3 py-2 tabular-nums" /></label>
+          <label className="space-y-1"><span className="font-semibold text-[#000000]">{t('Nom', 'الاسم', 'Name')}</span><input value={s.name} onChange={(e) => updateSetting('name', e.target.value)} className="mx-input w-full px-3 py-2" /></label>
+          <label className="space-y-1"><span className="font-semibold text-[#000000]">{t('Adresse', 'العنوان', 'Address')}</span><input value={s.address} onChange={(e) => updateSetting('address', e.target.value)} className="mx-input w-full px-3 py-2" /></label>
+          <label className="space-y-1"><span className="font-semibold text-[#000000]">{t('Ville', 'المدينة', 'City')}</span><input value={s.city} onChange={(e) => updateSetting('city', e.target.value)} className="mx-input w-full px-3 py-2" /></label>
+          <label className="space-y-1"><span className="font-semibold text-[#000000]">{t('Téléphone société', 'هاتف الشركة', 'Company Phone')}</span><input value={s.phone} onChange={(e) => updateSetting('phone', e.target.value)} className="mx-input w-full px-3 py-2" /></label>
+          <label className="space-y-1"><span className="font-semibold text-[#000000]">{t('Email Société + Drive', 'بريد الشركة + Drive', 'Company Email + Drive')}</span><input value={s.email} onChange={(e) => updateSetting('email', e.target.value)} className="mx-input w-full px-3 py-2" /></label>
+          <label className="space-y-1"><span className="font-semibold text-[#000000]">{t('Numéro alertes WhatsApp', 'رقم تنبيهات واتساب', 'WhatsApp Alerts Number')}</span><input value={s.alertPhone} onChange={(e) => updateSetting('alertPhone', e.target.value)} className="mx-input w-full px-3 py-2" /></label>
+          <label className="space-y-1"><span className="font-semibold text-[#000000]">{t('Dossier Google Drive', 'مجلد جوجل درايف', 'Google Drive Folder')}</span><input value={s.driveFolder} onChange={(e) => updateSetting('driveFolder', e.target.value)} className="mx-input w-full px-3 py-2" /></label>
+          <label className="space-y-1"><span className="font-semibold text-[#000000]">ICE</span><input placeholder={toComplete} value={s.ice} onChange={(e) => updateSetting('ice', e.target.value)} className="mx-input w-full px-3 py-2 tabular-nums" /></label>
+          <label className="space-y-1"><span className="font-semibold text-[#000000]">RC</span><input placeholder={toComplete} value={s.rc} onChange={(e) => updateSetting('rc', e.target.value)} className="mx-input w-full px-3 py-2" /></label>
+          <label className="space-y-1"><span className="font-semibold text-[#000000]">IF</span><input placeholder={toComplete} value={s.ifNumber} onChange={(e) => updateSetting('ifNumber', e.target.value)} className="mx-input w-full px-3 py-2" /></label>
+          <label className="space-y-1 sm:col-span-2 lg:col-span-2"><span className="font-semibold text-[#000000]">RIB</span><input placeholder={toComplete} value={s.rib} onChange={(e) => updateSetting('rib', e.target.value)} className="mx-input w-full px-3 py-2 tabular-nums" /></label>
         </div>
       </div>
 
       {/* Thresholds, TVA, Notifications & Display */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="mx-card p-5 space-y-3 text-xs">
-          <h2 className="font-serif text-lg font-bold text-[#000000] dark:text-white">Seuils, TVA & Notifications</h2>
+          <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
+            {t('Seuils, TVA & Notifications', 'الحدود، الضريبة والإشعارات', 'Thresholds, VAT & Notifications')}
+          </h2>
           <div className="grid grid-cols-2 gap-3">
-            <label className="space-y-1"><span className="font-semibold text-[#000000]">Seuil stock jaune (&lt;)</span><input type="number" value={s.stockLowThreshold} onChange={(e) => updateSetting('stockLowThreshold', Number(e.target.value))} className="mx-input w-full px-3 py-2 tabular-nums" /></label>
-            <label className="space-y-1"><span className="font-semibold text-[#000000]">Livraison gratuite dès (DH)</span><input type="number" value={s.freeDeliveryThreshold} onChange={(e) => updateSetting('freeDeliveryThreshold', Number(e.target.value))} className="mx-input w-full px-3 py-2 tabular-nums" /></label>
+            <label className="space-y-1"><span className="font-semibold text-[#000000]">{t('Seuil stock jaune (<)', 'حد المخزون المنخفض (<)', 'Low stock threshold (<)')}</span><input type="number" value={s.stockLowThreshold} onChange={(e) => updateSetting('stockLowThreshold', Number(e.target.value))} className="mx-input w-full px-3 py-2 tabular-nums" /></label>
+            <label className="space-y-1"><span className="font-semibold text-[#000000]">{t('Livraison gratuite dès (DH)', 'توصيل مجاني ابتداءً من (درهم)', 'Free delivery from (MAD)')}</span><input type="number" value={s.freeDeliveryThreshold} onChange={(e) => updateSetting('freeDeliveryThreshold', Number(e.target.value))} className="mx-input w-full px-3 py-2 tabular-nums" /></label>
           </div>
           <div className="grid grid-cols-2 gap-2 pt-1">
-            <label className="flex items-center gap-2"><input type="checkbox" checked={s.tvaEnabled} onChange={(e) => updateSetting('tvaEnabled', e.target.checked)} className="w-4 h-4 accent-[#000000]" /><span>Activer TVA ({s.tvaRate}%)</span></label>
-            <label className="flex items-center gap-2"><input type="checkbox" checked={s.notifyStock} onChange={(e) => updateSetting('notifyStock', e.target.checked)} className="w-4 h-4 accent-[#000000]" /><span>Alertes Stock</span></label>
-            <label className="flex items-center gap-2"><input type="checkbox" checked={s.notifyDebts} onChange={(e) => updateSetting('notifyDebts', e.target.checked)} className="w-4 h-4 accent-[#000000]" /><span>Alertes Dettes</span></label>
-            <label className="flex items-center gap-2"><input type="checkbox" checked={s.notifyOrders} onChange={(e) => updateSetting('notifyOrders', e.target.checked)} className="w-4 h-4 accent-[#000000]" /><span>Alertes Commandes</span></label>
-            <label className="flex items-center gap-2"><input type="checkbox" checked={s.twoFactorEnabled} onChange={(e) => updateSetting('twoFactorEnabled', e.target.checked)} className="w-4 h-4 accent-[#000000]" /><span>Double Auth 2FA (OTP)</span></label>
-            <label className="flex items-center gap-2"><input type="checkbox" checked={s.gatewayCmi} onChange={(e) => updateSetting('gatewayCmi', e.target.checked)} className="w-4 h-4 accent-[#000000]" /><span>Passerelle CMI</span></label>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={s.tvaEnabled} onChange={(e) => updateSetting('tvaEnabled', e.target.checked)} className="w-4 h-4 accent-[#000000]" /><span>{t(`Activer TVA (${s.tvaRate}%)`, `تفعيل الضريبة (${s.tvaRate}%)`, `Enable VAT (${s.tvaRate}%)`)}</span></label>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={s.notifyStock} onChange={(e) => updateSetting('notifyStock', e.target.checked)} className="w-4 h-4 accent-[#000000]" /><span>{t('Alertes Stock', 'تنبيهات المخزون', 'Stock Alerts')}</span></label>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={s.notifyDebts} onChange={(e) => updateSetting('notifyDebts', e.target.checked)} className="w-4 h-4 accent-[#000000]" /><span>{t('Alertes Dettes', 'تنبيهات الديون', 'Debt Alerts')}</span></label>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={s.notifyOrders} onChange={(e) => updateSetting('notifyOrders', e.target.checked)} className="w-4 h-4 accent-[#000000]" /><span>{t('Alertes Commandes', 'تنبيهات الطلبات', 'Order Alerts')}</span></label>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={s.twoFactorEnabled} onChange={(e) => updateSetting('twoFactorEnabled', e.target.checked)} className="w-4 h-4 accent-[#000000]" /><span>{t('Double Auth 2FA (OTP)', 'التحقق الثنائي 2FA (OTP)', 'Two-Factor 2FA (OTP)')}</span></label>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={s.gatewayCmi} onChange={(e) => updateSetting('gatewayCmi', e.target.checked)} className="w-4 h-4 accent-[#000000]" /><span>{t('Passerelle CMI', 'بوابة الدفع CMI', 'CMI Gateway')}</span></label>
             <label className="flex items-center gap-2"><input type="checkbox" checked={s.gatewayCashPlus} onChange={(e) => updateSetting('gatewayCashPlus', e.target.checked)} className="w-4 h-4 accent-[#000000]" /><span>CashPlus / WafaCash</span></label>
           </div>
-          <div className="flex items-center gap-2 pt-2">
-            <button onClick={() => updateSetting('language', s.language === 'fr' ? 'darija' : 'fr')} className="mx-btn-outline px-3.5 py-2 font-semibold inline-flex items-center gap-1.5">
-              <Globe className="w-3.5 h-3.5" /> {s.language === 'fr' ? 'Français' : 'الدارجة'}
-            </button>
-            <button onClick={() => updateSetting('darkMode', !s.darkMode)} className="mx-btn-outline px-3.5 py-2 font-semibold inline-flex items-center gap-1.5">
-              {s.darkMode ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5 text-[#8A6D2B]" />} {s.darkMode ? 'Mode Nuit' : 'Mode Jour'}
-            </button>
-            <button onClick={() => showToast('Paramètres enregistrés', 'success')} className="mx-btn-primary ml-auto py-2 px-5 font-semibold">Sauvegarder</button>
+
+          <div className="pt-2 space-y-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-semibold text-[#000000] inline-flex items-center gap-1 me-1">
+                <Globe className="w-3.5 h-3.5 text-[#1A3A7A]" /> {t('Langue', 'اللغة', 'Language')} :
+              </span>
+              {LANGUAGE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.code}
+                  type="button"
+                  onClick={() => setLanguage(opt.code)}
+                  className={`px-3 py-1.5 rounded-full text-xs font-semibold inline-flex items-center gap-1 transition-all ${ language === opt.code ? 'mx-btn-primary' : 'mx-btn-outline' }`}
+                >
+                  <span>{opt.flag}</span>
+                  <span>{opt.label}</span>
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center gap-2 pt-1">
+              <button onClick={() => updateSetting('darkMode', !s.darkMode)} className="mx-btn-outline px-3.5 py-2 font-semibold inline-flex items-center gap-1.5">
+                {s.darkMode ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5 text-[#1A3A7A]" />}
+                {s.darkMode ? t('Mode Nuit', 'الوضع الليلي', 'Dark Mode') : t('Mode Jour', 'الوضع النهاري', 'Light Mode')}
+              </button>
+              <button onClick={() => showToast(t('Paramètres enregistrés', 'تم حفظ الإعدادات', 'Settings saved'), 'success')} className="mx-btn-primary ms-auto py-2 px-5 font-semibold">
+                {t('Sauvegarder', 'حفظ', 'Save')}
+              </button>
+            </div>
           </div>
         </div>
 
         {/* Delivery Prices by Zone */}
         <div className="mx-card p-5 space-y-2.5 text-xs">
-          <h2 className="font-serif text-lg font-bold text-[#000000] dark:text-white">Tarifs livraison par zone (DH)</h2>
+          <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
+            {t('Tarifs livraison par zone (DH)', 'أسعار التوصيل حسب المنطقة (درهم)', 'Delivery Rates by Zone (MAD)')}
+          </h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             {s.deliveryZones.map((z) => (
-              <label key={z.id} className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#FAF9F6] border border-[#F0EDE6]">
+              <label key={z.id} className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#F8FAFD] border border-[#E2EAF4]">
                 <span className="font-semibold text-[#000000] truncate">{z.city}</span>
                 <input
                   type="number"
@@ -558,7 +722,7 @@ export const SettingsPage: React.FC = () => {
                       s.deliveryZones.map((item) => (item.id === z.id ? { ...item, price: Math.max(0, Number(e.target.value)) } : item))
                     )
                   }
-                  className="mx-input w-20 px-2 py-1 text-right tabular-nums"
+                  className="mx-input w-20 px-2 py-1 text-end tabular-nums"
                 />
               </label>
             ))}
@@ -568,22 +732,24 @@ export const SettingsPage: React.FC = () => {
 
       {/* Users & Permissions Matrix */}
       <div className="mx-card p-5 overflow-x-auto space-y-3">
-        <h2 className="font-serif text-lg font-bold text-[#000000] dark:text-white">Utilisateurs & Permissions (cliquez ✅ / ❌ pour modifier)</h2>
-        <table className="w-full text-left border-collapse text-xs">
+        <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
+          {t('Utilisateurs & Permissions (cliquez ✅ / ❌ pour modifier)', 'المستخدمون والصلاحيات (اضغط ✅ / ❌ للتعديل)', 'Users & Permissions (click ✅ / ❌ to edit)')}
+        </h2>
+        <table className="w-full text-start border-collapse text-xs">
           <thead>
-            <tr className="border-b border-[#F0EDE6] text-[#777777]">
-              <th className="py-2 pr-3">Utilisateur / Rôle</th>
-              {permKeys.map((k) => <th key={k} className="py-2 px-1.5 text-center capitalize">{k}</th>)}
-              <th className="py-2 px-2">Nouveau PIN</th>
-              <th className="py-2 pl-2 text-right">Statut</th>
+            <tr className="border-b border-[#E2EAF4] text-[#777777]">
+              <th className="py-2 pe-3 text-start">{t('Utilisateur / Rôle', 'المستخدم / الدور', 'User / Role')}</th>
+              {permKeys.map((k) => <th key={k} className="py-2 px-1.5 text-center">{translateTerm(k, language)}</th>)}
+              <th className="py-2 px-2 text-start">{t('Nouveau PIN', 'رمز PIN جديد', 'New PIN')}</th>
+              <th className="py-2 ps-2 text-end">{t('Statut', 'الحالة', 'Status')}</th>
             </tr>
           </thead>
           <tbody>
             {state.users.map((u) => (
-              <tr key={u.id} className="border-b border-[#F8F6F1] last:border-0">
-                <td className="py-3 pr-3">
+              <tr key={u.id} className="border-b border-[#F2F6FC] last:border-0">
+                <td className="py-3 pe-3">
                   <div className="font-semibold text-[#000000] dark:text-white">{u.name}</div>
-                  <div className="text-[11px] text-[#64748B]">{u.roleLabel} · PIN {u.pin}</div>
+                  <div className="text-[11px] text-[#64748B]">{getRoleLabel(u.role, u.roleLabel, language)} · PIN {u.pin}</div>
                 </td>
                 {permKeys.map((k) => (
                   <td key={k} className="py-3 px-1.5 text-center">
@@ -591,7 +757,7 @@ export const SettingsPage: React.FC = () => {
                       disabled={u.role === 'owner'}
                       onClick={() => togglePerm(u, k)}
                       className="text-sm disabled:opacity-70 hover:scale-110 transition-transform"
-                      title={`Basculer ${k}`}
+                      title={t(`Basculer ${k}`, `تبديل ${translateTerm(k, language)}`, `Toggle ${translateTerm(k, language)}`)}
                     >
                       {u.permissions[k] ? '✅' : '❌'}
                     </button>
@@ -606,20 +772,20 @@ export const SettingsPage: React.FC = () => {
                       onChange={(e) => setNewPins({ ...newPins, [u.id]: e.target.value.replace(/\D/g, '') })}
                       className="mx-input w-16 px-2 py-1 text-center tabular-nums"
                     />
-                    <button onClick={() => resetPin(u)} title="Changer PIN" className="w-7 h-7 rounded-full bg-[#F8F6F1] text-[#000000] flex items-center justify-center"><KeyRound className="w-3.5 h-3.5" /></button>
+                    <button onClick={() => resetPin(u)} title={t('Changer PIN', 'تغيير PIN', 'Change PIN')} className="w-7 h-7 rounded-full bg-[#F2F6FC] text-[#000000] flex items-center justify-center"><KeyRound className="w-3.5 h-3.5" /></button>
                   </div>
                 </td>
-                <td className="py-3 pl-2 text-right">
+                <td className="py-3 ps-2 text-end">
                   {u.role !== 'owner' ? (
                     <button
                       onClick={() => toggleBlock(u)}
-                      className={`px-3 py-1 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 ${u.blocked ? 'bg-red-100 text-red-700' : 'bg-[#F8F6F1] text-[#000000]'}`}
+                      className={`px-3 py-1 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 ${u.blocked ? 'bg-[#D6E2F0] text-[#1A3A7A]' : 'bg-[#F2F6FC] text-[#000000]'}`}
                     >
                       {u.blocked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
-                      {u.blocked ? 'Bloqué' : 'Actif'}
+                      {u.blocked ? t('Bloqué', 'محظور', 'Blocked') : t('Actif', 'نشط', 'Active')}
                     </button>
                   ) : (
-                    <span className="text-[11px] font-semibold text-[#111111]">Maître</span>
+                    <span className="text-[11px] font-semibold text-[#1A3A7A]">{t('Maître', 'الرئيسي', 'Master')}</span>
                   )}
                 </td>
               </tr>
@@ -629,8 +795,8 @@ export const SettingsPage: React.FC = () => {
       </div>
 
       <div className="flex justify-end">
-        <button onClick={resetDemoData} className="mx-btn-outline px-4 py-2 text-xs font-semibold text-red-600 border-red-200">
-          Réinitialiser données démo
+        <button onClick={resetDemoData} className="mx-btn-outline px-4 py-2 text-xs font-semibold text-[#FF7A00] border-[#C7D6EA]">
+          {t('Réinitialiser données démo', 'إعادة تعيين البيانات التجريبية', 'Reset Demo Data')}
         </button>
       </div>
     </div>
@@ -641,33 +807,69 @@ export const SettingsPage: React.FC = () => {
 export const AdvicePage: React.FC = () => {
   const { t } = useApp();
   const dos = [
-    'Utilisez un email société dédié (actuellement : BELHAJSUDD@GMAIL.COM), jamais votre email personnel.',
-    'Liez Google Drive à ce même email société pour les sauvegardes automatiques (dossier MOTORXIA - Backup).',
-    'Utilisez une ligne téléphonique et WhatsApp dédiée à l’entreprise (05 28 26 79 86 / 06 61 80 76 80).',
-    'Affichez sur chaque facture : logo MOTORXIA OIL, adresse Agadir (Hay TILILA N°1207 , TIKIOUINE), téléphone + WhatsApp, ICE, RC, IF et RIB pro.',
+    t(
+      'Utilisez un email société dédié (actuellement : BELHAJSUDD@GMAIL.COM), jamais votre email personnel.',
+      'استخدم بريدًا إلكترونيًا مخصصًا للشركة (حاليًا: BELHAJSUDD@GMAIL.COM)، ولا تستخدم بريدك الشخصي أبدًا.',
+      'Use a dedicated company email (currently: BELHAJSUDD@GMAIL.COM), never your personal email.'
+    ),
+    t(
+      'Liez Google Drive à ce même email société pour les sauvegardes automatiques (dossier STE BELHAJ SUD - Backup).',
+      'اربط جوجل درايف بنفس بريد الشركة للنسخ الاحتياطي التلقائي (مجلد STE BELHAJ SUD - Backup).',
+      'Link Google Drive to this company email for automatic backups (folder STE BELHAJ SUD - Backup).'
+    ),
+    t(
+      'Utilisez une ligne téléphonique et WhatsApp dédiée à l’entreprise (05 28 26 79 86 / 06 61 80 76 80).',
+      'استخدم رقم هاتف وواتساب مخصصين للشركة (05 28 26 79 86 / 06 61 80 76 80).',
+      'Use a dedicated business phone line and WhatsApp (05 28 26 79 86 / 06 61 80 76 80).'
+    ),
+    t(
+      'Affichez sur chaque facture : logo STE BELHAJ SUD, adresse Agadir (Hay TILILA N°1207 , TIKIOUINE), téléphone + WhatsApp, ICE, RC, IF et RIB pro.',
+      'أظهر على كل فاتورة: شعار STE BELHAJ SUD، عنوان أكادير (Hay TILILA N°1207 , TIKIOUINE)، الهاتف + واتساب، ICE، RC، IF والحساب البنكي المهني RIB.',
+      'Display on every invoice: STE BELHAJ SUD logo, Agadir address (Hay TILILA N°1207 , TIKIOUINE), phone + WhatsApp, ICE, RC, IF and business bank RIB.'
+    ),
   ];
   const donts = [
-    'Ne mettez jamais vos codes PIN personnels ou mots de passe privés.',
-    'Ne utilisez pas votre email personnel ou votre Drive familial pour les sauvegardes.',
-    'N’utilisez pas votre RIB personnel ni votre numéro privé sur les factures clients.',
+    t(
+      'Ne mettez jamais vos codes PIN personnels ou mots de passe privés.',
+      'لا تضع أبدًا رموز PIN الشخصية أو كلمات المرور الخاصة بك.',
+      'Never use personal PIN codes or private passwords.'
+    ),
+    t(
+      'N’utilisez pas votre email personnel ou votre Drive familial pour les sauvegardes.',
+      'لا تستخدم بريدك الشخصي أو Drive العائلي لحفظ النسخ الاحتياطية.',
+      'Do not use your personal email or family Drive for company backups.'
+    ),
+    t(
+      'N’utilisez pas votre RIB personnel ni votre numéro privé sur les factures clients.',
+      'لا تستخدم رقمك البنكي الشخصي أو هاتفك الخاص على فواتير العملاء.',
+      'Do not put your personal bank RIB or private phone number on client invoices.'
+    ),
   ];
 
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#000000] dark:text-white">{t('Conseils Infos Société', 'نصائح بيانات الشركة')}</h1>
-        <p className="text-xs sm:text-sm text-[#777777]">Pour que MOTORXIA OIL reste 100% indépendante et professionnelle</p>
+        <h1 className="text-[28px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
+          {t('Conseils Infos Société', 'نصائح بيانات الشركة', 'Company Info Best Practices')}
+        </h1>
+        <p className="text-xs sm:text-sm text-[#64748B]">
+          {t(
+            'Pour que STE BELHAJ SUD reste 100% indépendante et professionnelle',
+            'حتى تبقى STE BELHAJ SUD مستقلة واحترافية بنسبة 100%',
+            'So STE BELHAJ SUD stays 100% independent and professional'
+          )}
+        </p>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         <div className="mx-card p-6 space-y-3">
-          <h2 className="font-serif text-lg font-bold text-[#000000] inline-flex items-center gap-2">
-            <CheckCircle2 className="w-5 h-5 text-[#111111]" /> À FAIRE (Recommandé)
+          <h2 className="text-[18px] font-semibold text-[#0F2A4A] leading-[1.5] text-start inline-flex items-center gap-2">
+            <CheckCircle2 className="w-5 h-5 text-[#1A3A7A]" /> {t('À FAIRE (Recommandé)', 'ينصح بالقيام به', 'DO (Recommended)')}
           </h2>
           <ul className="space-y-2.5 text-sm text-[#334155]">
             {dos.map((item, i) => (
-              <li key={i} className="flex items-start gap-2.5 p-3 rounded-xl bg-[#FAF9F6] border border-[#F0EDE6]">
-                <Lightbulb className="w-4 h-4 text-[#111111] mt-0.5 shrink-0" />
+              <li key={i} className="flex items-start gap-2.5 p-3 rounded-xl bg-[#F8FAFD] border border-[#E2EAF4]">
+                <Lightbulb className="w-4 h-4 text-[#1A3A7A] mt-0.5 shrink-0" />
                 <span>{item}</span>
               </li>
             ))}
@@ -675,13 +877,13 @@ export const AdvicePage: React.FC = () => {
         </div>
 
         <div className="mx-card p-6 space-y-3">
-          <h2 className="font-serif text-lg font-bold text-[#000000] inline-flex items-center gap-2">
-            <AlertCircle className="w-5 h-5 text-red-600" /> À ÉVITER
+          <h2 className="text-[18px] font-semibold text-[#0F2A4A] leading-[1.5] text-start inline-flex items-center gap-2">
+            <AlertCircle className="w-5 h-5 text-[#FF7A00]" /> {t('À ÉVITER', 'يُنصح بتجنبه', 'AVOID')}
           </h2>
           <ul className="space-y-2.5 text-sm text-[#334155]">
             {donts.map((item, i) => (
-              <li key={i} className="flex items-start gap-2.5 p-3 rounded-xl bg-red-50/70 border border-red-200/80">
-                <AlertCircle className="w-4 h-4 text-red-600 mt-0.5 shrink-0" />
+              <li key={i} className="flex items-start gap-2.5 p-3 rounded-xl bg-[#F2F6FC]/70 border border-[#C7D6EA]/80">
+                <AlertCircle className="w-4 h-4 text-[#FF7A00] mt-0.5 shrink-0" />
                 <span>{item}</span>
               </li>
             ))}

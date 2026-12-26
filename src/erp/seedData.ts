@@ -1394,14 +1394,14 @@ export const INITIAL_STATE: AppState = {
   ],
 
   settings: {
-    name: 'MOTORXIA OIL',
+    name: 'STE BELHAJ SUD',
     tagline: 'La puiscance qui protége votre moteur',
     address: 'Hay TILILA N°1207 , TIKIOUINE , AGADIR',
     city: 'Agadir',
     phone: '05 28 26 79 86',
     whatsapp: '212661807680',
     email: 'BELHAJSUDD@GMAIL.COM',
-    driveFolder: 'MOTORXIA - Backup',
+    driveFolder: 'STE BELHAJ SUD - Backup',
     alertPhone: '212661807680',
     ice: 'à compléter',
     rc: 'à compléter',
