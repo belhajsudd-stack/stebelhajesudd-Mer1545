@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   LayoutDashboard,
   Package,
@@ -43,6 +43,7 @@ import { LoginScreen } from './erp/components/LoginScreen';
 import { LanguageSwitcher } from './erp/components/LanguageSwitcher';
 import { MoroccanSidePattern } from './erp/components/Brand';
 import { PrintModal } from './erp/components/PrintModal';
+import { ProfileModal } from './erp/components/ProfileModal';
 import { DashboardPage, ProductsPage, StockPage, SalesPage } from './erp/pages/DashboardAndOps';
 import { OrdersPage, ClientsPage, WorkersPage, SuppliersPage, DistributorsPage } from './erp/pages/OrdersClientsPeople';
 import { DocumentsPage, CaissePage, ReturnsPage, ExpensesPage, DebtsPage } from './erp/pages/DocumentsAndFinance';
@@ -150,6 +151,62 @@ const ErpShell: React.FC = () => {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [pinned, setPinned] = useState(false);
   const [navSearch, setNavSearch] = useState('');
+  const [profileOpen, setProfileOpen] = useState(false);
+
+  const navRef = useRef<HTMLElement | null>(null);
+  const scrollSpeedRef = useRef<number>(0);
+  const rafIdRef = useRef<number | null>(null);
+
+  const stopAutoScroll = useCallback(() => {
+    scrollSpeedRef.current = 0;
+    if (rafIdRef.current !== null) {
+      cancelAnimationFrame(rafIdRef.current);
+      rafIdRef.current = null;
+    }
+  }, []);
+
+  const startAutoScrollLoop = useCallback(() => {
+    if (rafIdRef.current !== null) return;
+    const step = () => {
+      const el = navRef.current;
+      const speed = scrollSpeedRef.current;
+      if (!el || speed === 0) {
+        rafIdRef.current = null;
+        return;
+      }
+      el.scrollTop += speed;
+      rafIdRef.current = requestAnimationFrame(step);
+    };
+    rafIdRef.current = requestAnimationFrame(step);
+  }, []);
+
+  const handleNavMouseMove = useCallback(
+    (e: React.MouseEvent<HTMLElement>) => {
+      const el = navRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const edge = 60;
+      const y = e.clientY - rect.top;
+      const distBottom = rect.height - y;
+
+      if (y >= 0 && y < edge) {
+        const intensity = 1 - y / edge;
+        scrollSpeedRef.current = -(0.6 + intensity * 2.2);
+        startAutoScrollLoop();
+      } else if (distBottom >= 0 && distBottom < edge) {
+        const intensity = 1 - distBottom / edge;
+        scrollSpeedRef.current = 0.6 + intensity * 2.2;
+        startAutoScrollLoop();
+      } else {
+        stopAutoScroll();
+      }
+    },
+    [startAutoScrollLoop, stopAutoScroll]
+  );
+
+  useEffect(() => {
+    return () => stopAutoScroll();
+  }, [stopAutoScroll]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -238,14 +295,14 @@ const ErpShell: React.FC = () => {
   };
 
   const renderSidebarContent = () => (
-    <div className="flex flex-col h-full bg-[#0F2A4A] text-white">
+    <div className="flex flex-col h-full bg-transparent text-white">
       {/* Sidebar Top: ONE single centered transparent logo + STE BELHAJ SUD only */}
-      <div className="relative px-6 pt-7 pb-5 border-b border-white/10 flex flex-col items-center text-center">
+      <div className="relative px-6 pt-7 pb-5 bg-transparent border-b border-white/10 flex flex-col items-center text-center">
         <button
           onClick={handleTogglePin}
           aria-label={pinned ? t('Détacher le menu', 'إلغاء تثبيت القائمة', 'Unpin menu') : t('Épingler le menu', 'تثبيت القائمة', 'Pin menu')}
           title={pinned ? t('Détacher le menu', 'إلغاء تثبيت القائمة', 'Unpin menu') : t('Épingler le menu', 'تثبيت القائمة', 'Pin menu')}
-          className="hidden lg:inline-flex absolute top-3.5 start-3.5 w-8 h-8 rounded-[10px] text-white/65 hover:text-white hover:bg-[#1E3A5F] transition-colors items-center justify-center shrink-0 cursor-pointer"
+          className="hidden lg:inline-flex absolute top-3.5 start-3.5 w-8 h-8 rounded-[10px] text-white/65 hover:text-white hover:bg-white/10 transition-colors items-center justify-center shrink-0 cursor-pointer"
         >
           {pinned ? <PinOff className="w-4 h-4" /> : <Pin className="w-4 h-4" />}
         </button>
@@ -254,7 +311,7 @@ const ErpShell: React.FC = () => {
           onClick={handleCloseSidebar}
           aria-label={t('Fermer le menu', 'إغلاق القائمة', 'Close menu')}
           title={t('Fermer le menu', 'إغلاق القائمة', 'Close menu')}
-          className="absolute top-3.5 end-3.5 w-8 h-8 rounded-[10px] text-white/65 hover:text-white hover:bg-[#1E3A5F] transition-colors flex items-center justify-center shrink-0 cursor-pointer"
+          className="absolute top-3.5 end-3.5 w-8 h-8 rounded-[10px] text-white/65 hover:text-white hover:bg-white/10 transition-colors flex items-center justify-center shrink-0 cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>
@@ -266,44 +323,57 @@ const ErpShell: React.FC = () => {
             className="mx-logo-img w-[104px] h-auto object-contain block"
           />
         </div>
-        <div className="mt-3 text-[16px] font-semibold text-white">
+        <div className="mt-3 text-[16px] font-bold text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.45)]">
           STE BELHAJ SUD
         </div>
       </div>
 
-      {/* Minimal modern user card */}
+      {/* Glass User Card */}
       <div className="px-4 pt-4">
-        <div className="flex items-center gap-3 p-3 rounded-[12px] bg-white/[0.06] border border-white/10">
-          <div className="w-9 h-9 rounded-full bg-[#FF7A00] text-white text-xs font-bold flex items-center justify-center shrink-0">
-            {userInitials || 'SB'}
+        <button
+          type="button"
+          onClick={() => { setProfileOpen(true); setDrawerOpen(false); }}
+          className="w-full flex items-center gap-3 p-3 rounded-[12px] bg-white/[0.08] hover:bg-white/[0.14] backdrop-blur-md border border-white/15 text-start transition-colors cursor-pointer"
+        >
+          <div className="w-9 h-9 rounded-full bg-[#FF7A00]/85 text-white text-xs font-bold flex items-center justify-center shrink-0 overflow-hidden shadow-[0_4px_12px_rgba(255,122,0,0.28)]">
+            {currentUser.photo ? (
+              <img src={currentUser.photo} alt={currentUser.name} className="w-full h-full object-cover" />
+            ) : (
+              userInitials || 'SB'
+            )}
           </div>
           <div className="min-w-0">
             <div className="text-sm font-semibold text-white truncate">{currentUser.name}</div>
-            <div className="text-xs text-[#94A3B8] truncate">
+            <div className="text-xs text-white/70 truncate">
               {getRoleLabel(currentUser.role, currentUser.roleLabel, language)}
             </div>
           </div>
-        </div>
+        </button>
       </div>
 
-      {/* Modern white rounded search bar */}
+      {/* Glass Search Bar */}
       <div className="px-4 pt-4 pb-2">
         <div className="relative">
-          <Search className="w-4 h-4 text-[#64748B] absolute start-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-4 h-4 text-white/70 absolute start-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             value={navSearch}
             onChange={(e) => setNavSearch(e.target.value)}
             placeholder={t('Chercher une page...', 'ابحث عن صفحة...', 'Search a page...')}
-            className="w-full bg-white text-[#0F2A4A] placeholder:text-[#64748B] rounded-[12px] ps-10 pe-3.5 py-2.5 text-sm border border-transparent focus:outline-none focus:ring-2 focus:ring-[#FF7A00]/60 transition-all"
+            className="w-full bg-white/[0.08] backdrop-blur-md text-white placeholder:text-white/60 rounded-[12px] ps-10 pe-3.5 py-2.5 text-sm border border-white/15 focus:outline-none focus:bg-white/[0.14] focus:ring-2 focus:ring-[#FF7A00]/60 transition-all"
           />
         </div>
       </div>
 
-      {/* Navigation Sections */}
-      <nav className="flex-1 overflow-y-auto px-4 py-4 space-y-6">
+      {/* Navigation Sections — scrollable with hidden scrollbar + smooth mouse-edge auto-scroll */}
+      <nav
+        ref={navRef}
+        onMouseMove={handleNavMouseMove}
+        onMouseLeave={stopAutoScroll}
+        className="flex-1 overflow-y-auto px-4 py-4 space-y-6 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+      >
         {groups.map((grp) => (
           <div key={grp}>
-            <div className="px-3 mb-2 text-[12px] font-medium uppercase text-[#94A3B8]">
+            <div className="px-3 mb-2 text-[11px] font-medium uppercase text-white/50">
               {groupLabel(grp)}
             </div>
             <div className="space-y-1">
@@ -318,8 +388,8 @@ const ErpShell: React.FC = () => {
                       onClick={() => navigate(item.id)}
                       className={`w-full px-3.5 py-2.5 rounded-[12px] text-[14px] flex items-center gap-3 transition-colors whitespace-nowrap cursor-pointer ${
                         active
-                          ? 'bg-[#FF7A00] text-white font-semibold shadow-sm'
-                          : 'text-white/90 font-medium hover:bg-[#1E3A5F] hover:text-white'
+                          ? 'bg-[#FF7A00]/85 text-white font-bold shadow-[0_6px_18px_rgba(255,122,0,0.3)]'
+                          : 'bg-transparent text-white font-medium hover:bg-white/10'
                       }`}
                     >
                       <Icon className="w-[18px] h-[18px] shrink-0 text-white" />
@@ -327,7 +397,7 @@ const ErpShell: React.FC = () => {
                       {item.id === 'notifications' && unreadCount > 0 && (
                         <span
                           className={`ms-auto text-xs font-bold tabular-nums px-2 py-0.5 rounded-full ${
-                            active ? 'bg-white/25 text-white' : 'bg-[#FF7A00] text-white'
+                            active ? 'bg-white/25 text-white' : 'bg-[#FF7A00]/85 text-white'
                           }`}
                         >
                           {unreadCount}
@@ -341,11 +411,11 @@ const ErpShell: React.FC = () => {
         ))}
       </nav>
 
-      {/* Bottom Logout Button: white outline, rounded */}
+      {/* Bottom Logout Button: glass outline, rounded */}
       <div className="p-4 border-t border-white/10">
         <button
           onClick={logout}
-          className="w-full py-2.5 rounded-[12px] border border-white/50 text-sm font-medium text-white hover:bg-[#1E3A5F] hover:border-white/80 transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
+          className="w-full py-2.5 rounded-[12px] bg-transparent border border-white/30 text-sm font-medium text-white hover:bg-white/10 hover:border-white/50 transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
         >
           <LogOut className="w-4 h-4" />
           <span>{t('Déconnexion (PIN)', 'تسجيل الخروج (PIN)', 'Lock / Sign Out (PIN)')}</span>
@@ -366,9 +436,18 @@ const ErpShell: React.FC = () => {
         {/* Left side: User avatar + Language FR | AR | EN + Messages + Notifications bell */}
         <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 justify-self-start">
           {/* User avatar */}
-          <div className="flex items-center gap-2.5 pe-1 sm:pe-2.5 sm:border-e sm:border-[#E5EBF2] min-w-0">
-            <div className="w-10 h-10 rounded-full bg-[#0F2A4A] text-white text-xs font-bold flex items-center justify-center shrink-0 ring-2 ring-[#FF7A00]/25">
-              {userInitials || 'SB'}
+          <button
+            type="button"
+            onClick={() => setProfileOpen(true)}
+            title={t('Mon Profil', 'ملفي الشخصي', 'My Profile')}
+            className="flex items-center gap-2.5 pe-1 sm:pe-2.5 sm:border-e sm:border-[#E5EBF2] min-w-0 text-start cursor-pointer"
+          >
+            <div className="w-10 h-10 rounded-full bg-[#0F2A4A] text-white text-xs font-bold flex items-center justify-center shrink-0 ring-2 ring-[#FF7A00]/25 overflow-hidden">
+              {currentUser.photo ? (
+                <img src={currentUser.photo} alt={currentUser.name} className="w-full h-full object-cover" />
+              ) : (
+                userInitials || 'SB'
+              )}
             </div>
             <div className="hidden xl:flex flex-col leading-tight min-w-0">
               <span className="text-[14px] font-semibold text-[#0F2A4A] truncate max-w-[160px]">
@@ -378,7 +457,7 @@ const ErpShell: React.FC = () => {
                 {getRoleShortLabel(currentUser.role, currentUser.roleLabel, language)}
               </span>
             </div>
-          </div>
+          </button>
 
           {/* Language switcher dropdown FR | AR | EN */}
           <LanguageSwitcher align="left" />
@@ -445,13 +524,13 @@ const ErpShell: React.FC = () => {
         }`}
       />
 
-      {/* Collapsible Sliding Sidebar — opens from left BELOW the 72px header */}
+      {/* Collapsible Glass Sliding Sidebar — opens from left BELOW the 72px header */}
       <aside
         aria-hidden={!drawerOpen && !pinned}
-        className={`no-print fixed top-[72px] left-0 bottom-0 z-40 w-[280px] max-w-[85vw] h-[calc(100vh-72px)] bg-[#0F2A4A] overflow-hidden transition-transform duration-200 ease-out ${
+        className={`no-print fixed top-[72px] left-0 bottom-0 z-40 w-[280px] max-w-[85vw] h-[calc(100vh-72px)] bg-[#0F2A4A]/55 backdrop-blur-[25px] border-r border-white/15 overflow-hidden transition-transform duration-200 ease-out ${
           pinned
-            ? 'rounded-br-2xl lg:rounded-br-none shadow-[8px_4px_32px_rgba(15,42,74,0.28)] lg:shadow-[4px_0_24px_rgba(15,42,74,0.16)]'
-            : 'rounded-br-2xl shadow-[8px_4px_32px_rgba(15,42,74,0.28)]'
+            ? 'rounded-br-2xl lg:rounded-br-none shadow-[8px_4px_32px_rgba(15,42,74,0.22)] lg:shadow-[4px_0_24px_rgba(15,42,74,0.14)]'
+            : 'rounded-br-2xl shadow-[8px_4px_32px_rgba(15,42,74,0.22)]'
         } ${
           drawerOpen
             ? 'translate-x-0 pointer-events-auto'
@@ -505,6 +584,7 @@ const ErpShell: React.FC = () => {
       </nav>
 
       <PrintModal />
+      <ProfileModal open={profileOpen} onClose={() => setProfileOpen(false)} />
 
       {toast && (
         <div

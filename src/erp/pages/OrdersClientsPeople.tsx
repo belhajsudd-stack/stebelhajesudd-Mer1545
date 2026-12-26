@@ -10,6 +10,7 @@ import {
   FileText,
   Truck,
   Building2,
+  Lock,
 } from 'lucide-react';
 import { useApp } from '../store';
 import { Order, OrderStatus, Worker } from '../types';
@@ -298,7 +299,7 @@ export const ClientsPage: React.FC = () => {
 
 /* ---------------- 7. WORKERS (HR + Self-Sheet for Worker/Guard) ---------------- */
 export const WorkersPage: React.FC = () => {
-  const { state, setState, currentUser, isOwner, showToast, t, language } = useApp();
+  const { state, setState, currentUser, isOwner, canSeeSalaries, requireOwner, showToast, t, language } = useApp();
   const [advanceModal, setAdvanceModal] = useState<Worker | null>(null);
   const [advAmount, setAdvAmount] = useState(200);
   const [advReason, setAdvReason] = useState(translateTerm('Avance salaire', language));
@@ -314,6 +315,7 @@ export const WorkersPage: React.FC = () => {
   };
 
   const togglePresence = (id: string) => {
+    if (!requireOwner()) return;
     setState((prev) => ({
       ...prev,
       workers: prev.workers.map((w) =>
@@ -324,6 +326,7 @@ export const WorkersPage: React.FC = () => {
 
   const addAdvance = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!requireOwner()) return;
     if (!advanceModal || advAmount <= 0) return;
     setState((prev) => ({
       ...prev,
@@ -356,10 +359,19 @@ export const WorkersPage: React.FC = () => {
         </h1>
         <p className="text-xs sm:text-sm text-[#777777] dark:text-neutral-300">
           {isWorkerRole
-            ? t('Jours travaillés, avances, reste à payer et congés', 'أيام العمل، السلف، الصافي المستحق والإجازات', 'Days worked, advances, net balance due and leave')
+            ? canSeeSalaries
+              ? t('Jours travaillés, avances, reste à payer et congés', 'أيام العمل، السلف، الصافي المستحق والإجازات', 'Days worked, advances, net balance due and leave')
+              : t('Informations personnelles, jours travaillés et congés', 'المعلومات الشخصية، أيام العمل والإجازات', 'Personal info, days worked and leave')
             : t('Ouvrier / Employé / Chauffeur / Gardien · Calcul salaire auto, avances, CNSS, CDD/CDI', 'عامل / موظف / سائق / حارس · حساب الراتب التلقائي، السلف، CNSS، CDD/CDI', 'Worker / Employee / Driver / Guard · Auto salary calc, advances, CNSS, CDD/CDI')}
         </p>
       </div>
+
+      {!isOwner && (
+        <div className="mx-card px-4 py-3 bg-[#FFF4E8] border border-[#FF7A00]/35 text-xs font-semibold text-[#0F2A4A] flex items-center gap-2">
+          <Lock className="w-4 h-4 text-[#FF7A00] shrink-0" />
+          <span>{t('Seul le Propriétaire peut modifier.', 'المالك فقط يمكنه التعديل.', 'Only the Owner can edit.')}</span>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {workersToShow.map((w) => {
@@ -387,38 +399,50 @@ export const WorkersPage: React.FC = () => {
                 )}
               </div>
 
-              <div className="grid grid-cols-3 gap-2 text-xs tabular-nums bg-[#F8FAFD] dark:bg-[#1A1A1A] rounded-2xl p-3">
+              <div className={`grid ${canSeeSalaries ? 'grid-cols-3' : 'grid-cols-2'} gap-2 text-xs tabular-nums bg-[#F8FAFD] dark:bg-[#1A1A1A] rounded-2xl p-3`}>
                 <div>
                   <div className="text-[#64748B]">{t('Jours', 'الأيام', 'Days')}</div>
                   <div className="font-bold text-[#000000] dark:text-white">{w.daysWorked} {t('j', 'ي', 'd')}</div>
                 </div>
-                <div>
-                  <div className="text-[#64748B]">{t('Brut', 'الإجمالي', 'Gross')} ({translateTerm(w.salaryMode, language)})</div>
-                  <div className="font-bold text-[#000000] dark:text-white">{formatMAD(gross)}</div>
-                </div>
+                {canSeeSalaries && (
+                  <div>
+                    <div className="text-[#64748B]">{t('Brut', 'الإجمالي', 'Gross')} ({translateTerm(w.salaryMode, language)})</div>
+                    <div className="font-bold text-[#000000] dark:text-white">{formatMAD(gross)}</div>
+                  </div>
+                )}
                 <div>
                   <div className="text-[#64748B]">{t('Congé restant', 'رصيد الإجازة', 'Leave Left')}</div>
                   <div className="font-bold text-[#1A3A7A]">{w.leaveDaysLeft} {t('j', 'ي', 'd')}</div>
                 </div>
-                <div>
-                  <div className="text-[#64748B]">{t('Déplacement', 'بدل التنقل', 'Travel')}</div>
-                  <div className="font-semibold">+{formatMAD(w.deplacement)}</div>
-                </div>
-                <div>
-                  <div className="text-[#64748B]">{t('Primes', 'المكافآت', 'Bonuses')}</div>
-                  <div className="font-semibold">+{formatMAD(w.primes)}</div>
-                </div>
-                <div>
-                  <div className="text-[#64748B]">{t('Avances', 'السلف', 'Advances')}</div>
-                  <div className="font-semibold text-[#FF7A00]">−{formatMAD(w.advances)}</div>
-                </div>
+                {canSeeSalaries && (
+                  <>
+                    <div>
+                      <div className="text-[#64748B]">{t('Déplacement', 'بدل التنقل', 'Travel')}</div>
+                      <div className="font-semibold">+{formatMAD(w.deplacement)}</div>
+                    </div>
+                    <div>
+                      <div className="text-[#64748B]">{t('Primes', 'المكافآت', 'Bonuses')}</div>
+                      <div className="font-semibold">+{formatMAD(w.primes)}</div>
+                    </div>
+                    <div>
+                      <div className="text-[#64748B]">{t('Avances', 'السلف', 'Advances')}</div>
+                      <div className="font-semibold text-[#FF7A00]">−{formatMAD(w.advances)}</div>
+                    </div>
+                  </>
+                )}
               </div>
 
               <div className="flex items-center justify-between pt-1">
-                <div>
-                  <div className="text-[11px] text-[#64748B]">{t('Reste à payer net', 'الصافي المستحق للدفع', 'Net Balance Due')}</div>
-                  <div className="text-xl font-bold tabular-nums text-[#000000] dark:text-white">{formatMAD(net)}</div>
-                </div>
+                {canSeeSalaries ? (
+                  <div>
+                    <div className="text-[11px] text-[#64748B]">{t('Reste à payer net', 'الصافي المستحق للدفع', 'Net Balance Due')}</div>
+                    <div className="text-xl font-bold tabular-nums text-[#000000] dark:text-white">{formatMAD(net)}</div>
+                  </div>
+                ) : (
+                  <div className="text-xs font-semibold text-[#64748B] inline-flex items-center gap-1.5">
+                    <Lock className="w-3.5 h-3.5" /> {t('Salaire masqué', 'الراتب مخفي', 'Salary hidden')}
+                  </div>
+                )}
                 <div className="flex gap-2">
                   {isWorkerRole && (
                     <button

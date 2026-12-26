@@ -9,7 +9,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
-app.use(express.json({ limit: '2mb' }));
+app.use(express.json({ limit: '15mb' }));
 
 const getGeminiClient = () => {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -160,6 +160,111 @@ app.post('/api/ai/daily-summary', async (req, res) => {
   }
 });
 
+// Server-side technical datasheet (PDF / Image) parser using @google/genai Interactions API
+app.post('/api/ai/parse-datasheet', async (req, res) => {
+  try {
+    const ai = getGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        error: 'GEMINI_API_KEY non configurée. Veuillez ajouter la clé dans Settings > Secrets.',
+      });
+      return;
+    }
+
+    const { fileDataBase64, mimeType, fileName } = req.body as {
+      fileDataBase64?: string;
+      mimeType?: string;
+      fileName?: string;
+    };
+
+    if (!fileDataBase64 || !mimeType) {
+      res.status(400).json({ error: 'Fichier manquant ou format invalide.' });
+      return;
+    }
+
+    const isPdf = mimeType === 'application/pdf';
+    const isImage = mimeType.startsWith('image/');
+    if (!isPdf && !isImage) {
+      res.status(400).json({ error: 'Format non supporté. Utilisez un fichier PDF ou une image.' });
+      return;
+    }
+
+    const cleanBase64 = fileDataBase64.includes(',') ? fileDataBase64.split(',')[1] : fileDataBase64;
+    const blockType = isPdf ? 'document' : 'image';
+
+    const interaction = await ai.interactions.create({
+      model: 'gemini-helium',
+      input: [
+        {
+          type: blockType,
+          mime_type: mimeType,
+          data: cleanBase64,
+        },
+        {
+          type: 'text',
+          text: `Analyse cette fiche technique ou photo de produit lubrifiant (${fileName || 'fiche'}) et extrais toutes les informations produit exactes en français. Si une info n'est pas présente, laisse une chaîne vide ou un tableau vide.`,
+        },
+      ],
+      system_instruction:
+        'Tu es un expert technique en lubrifiants automobiles et industriels. Extrais fidèlement les informations de la fiche technique sans inventer de code-barres inexistant.',
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            name: { type: 'string', description: 'Nom commercial exact du produit' },
+            brand: { type: 'string', description: 'Marque du produit (ex: MOTORXIA, Castrol, Total, Shell)' },
+            category: { type: 'string', description: 'Catégorie (ex: Huile Moteur, Huile Transmission, Huile Hydraulique, Graisse, Liquide de Refroidissement)' },
+            subCategory: { type: 'string', description: 'Essence, Diesel, Moto, ou Camion si identifiable' },
+            oilType: { type: 'string', description: 'SYNTHETIC, MINERAL, ou SEMI' },
+            viscosityGrade: { type: 'string', description: 'Grade de viscosité ex: 5W-30, 10W-40, 20W-50, SAE 40' },
+            normes: {
+              type: 'array',
+              items: { type: 'string' },
+              description: 'Normes API, ACEA, VW, MB, JASO, etc.',
+            },
+            packs: {
+              type: 'array',
+              items: { type: 'string' },
+              description: 'Conditionnements/packs mentionnés ex: 1L, 4L, 5L, 20L, 200L',
+            },
+            compatibility: {
+              type: 'array',
+              items: { type: 'string' },
+              description: 'Compatibilité véhicules ex: Essence, Diesel, Hybride, Moto, Camion',
+            },
+            description: { type: 'string', description: 'Description technique concise en français (2-4 phrases)' },
+            barcode: { type: 'string', description: 'Code-barres EAN s’il est visible dans le document' },
+            size: { type: 'string', description: 'Taille principale ex: 1L, 4L, 5L, 20L, 200L, 1KGS' },
+            unit: { type: 'string', description: 'L, Kg, Pièce, ou Carton' },
+          },
+          required: ['name'],
+        },
+      },
+      generation_config: {
+        thinking_level: 'low',
+      },
+    });
+
+    const rawText = interaction.output_text?.trim() || '{}';
+    let parsed: Record<string, unknown> = {};
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      parsed = {};
+    }
+
+    res.json({ extracted: parsed });
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : 'Erreur lors de l’analyse de la fiche technique.';
+    console.error('Datasheet parse error:', error);
+    res.status(500).json({ error: message });
+  }
+});
+
 const isProd = process.env.NODE_ENV === 'production';
 
 async function startServer() {
@@ -174,7 +279,11 @@ async function startServer() {
     const distPath = path.resolve(__dirname, 'dist');
     if (fs.existsSync(distPath)) {
       app.use(express.static(distPath));
-      app.get('/{*splat}', (_req, res) => {
+      app.use((req, res, next) => {
+        if (req.method !== 'GET' || req.path.startsWith('/api/')) {
+          next();
+          return;
+        }
         res.sendFile(path.join(distPath, 'index.html'));
       });
     }

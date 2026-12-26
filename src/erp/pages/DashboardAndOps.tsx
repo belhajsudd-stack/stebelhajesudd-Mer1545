@@ -27,6 +27,10 @@ import {
   EyeOff,
   Eye,
   FileEdit,
+  FileText,
+  Download,
+  Globe,
+  Lock,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useApp } from '../store';
@@ -42,6 +46,9 @@ import {
 } from '../types';
 import { ProductImage, formatMAD, nowTimestamp, todayDate } from '../components/Brand';
 import { AiInsightsPanel } from '../components/AiInsightsPanel';
+import { ProductFormModal } from '../components/ProductFormModal';
+import { BulkImportModal } from '../components/BulkImportModal';
+import { ParsedProductDraft } from '../utils/localCatalogParser';
 
 /* ---------------- 1. DASHBOARD ---------------- */
 export const DashboardPage: React.FC = () => {
@@ -300,22 +307,39 @@ export const DashboardPage: React.FC = () => {
 
 /* ---------------- 2. PRODUCTS ---------------- */
 export const ProductsPage: React.FC = () => {
-  const { state, setState, canSeeFinance, isOwner, currentUser, showToast, triggerBackup, addSecurityLog, getStockLevel, language, t } = useApp();
+  const { state, setState, canSeeFinance, isOwner, currentUser, showToast, triggerBackup, addSecurityLog, getStockLevel, setActivePage, language, t } = useApp();
   const [search, setSearch] = useState('');
   const [sizeFilter, setSizeFilter] = useState<'ALL' | ProductSize>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | ProductStatus>('ALL');
   const [editing, setEditing] = useState<Partial<Product> | null>(null);
+  const [detailProduct, setDetailProduct] = useState<Product | null>(null);
   const [qrProduct, setQrProduct] = useState<Product | null>(null);
   const [historyProduct, setHistoryProduct] = useState<Product | null>(null);
   const [scanOpen, setScanOpen] = useState(false);
+  const [pdfViewerProduct, setPdfViewerProduct] = useState<Product | null>(null);
+  const [bulkImportState, setBulkImportState] = useState<{
+    drafts: ParsedProductDraft[];
+    fileName: string;
+  } | null>(null);
+  const [activeCardSize, setActiveCardSize] = useState<Record<string, string>>({});
+  const [detailSize, setDetailSize] = useState<string | null>(null);
 
-  const filtered = state.products.filter((p) => {
-    const q = search.toLowerCase();
-    const matchQ = !q || p.name.toLowerCase().includes(q) || p.barcode.includes(q) || p.sku.toLowerCase().includes(q);
-    const matchSize = sizeFilter === 'ALL' || p.size === sizeFilter;
-    const matchStatus = statusFilter === 'ALL' || p.status === statusFilter;
-    return matchQ && matchSize && matchStatus;
-  });
+  const formatTechFileSize = (bytes?: number): string => {
+    if (!bytes || bytes <= 0) return '—';
+    if (bytes < 1024) return `${bytes} o`;
+    if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} Ko`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} Mo`;
+  };
+
+  const filtered = state.products
+    .filter((p) => {
+      const q = search.toLowerCase();
+      const matchQ = !q || p.name.toLowerCase().includes(q) || p.barcode.includes(q) || p.sku.toLowerCase().includes(q);
+      const matchSize = sizeFilter === 'ALL' || p.size === sizeFilter;
+      const matchStatus = statusFilter === 'ALL' || p.status === statusFilter;
+      return matchQ && matchSize && matchStatus;
+    })
+    .sort((a, b) => Number(Boolean(b.featured)) - Number(Boolean(a.featured)));
 
   const saveProduct = (e: React.FormEvent) => {
     e.preventDefault();
@@ -392,11 +416,34 @@ export const ProductsPage: React.FC = () => {
     showToast(t(`${p.name} supprimé (backup sauvegardé)`, `تم حذف ${p.name} (تم حفظ نسخة احتياطية)`, `${p.name} deleted (backup saved)`), 'info');
   };
 
-  const statusIcon = (s: ProductStatus) => {
-    if (s === 'Affiché') return <Eye className="w-3.5 h-3.5" />;
-    if (s === 'Caché') return <EyeOff className="w-3.5 h-3.5" />;
-    if (s === 'Programmé') return <Clock className="w-3.5 h-3.5" />;
-    return <FileEdit className="w-3.5 h-3.5" />;
+  const extractViscosity = (p: Product) => {
+    const match = p.name.match(/\b(\d+W-\d+|SAE\s*\d+|HD\s*\d+|ISO\s*VG|DEX-VI|EP-?\d|MP\d)\b/i);
+    if (match) return match[1].toUpperCase();
+    return p.gradeType || p.size;
+  };
+
+  const getContainerLabel = (size: ProductSize) => {
+    if (size === '200L' || size === '180KGS') return t('Fût', 'برميل', 'Drum');
+    if (size === '500GM' || size === '1KGS') return t('Pot', 'علبة', 'Jar');
+    if (size === '5KGS' || size === '15KGS') return t('Seau', 'دلو', 'Pail');
+    return t('Bidon', 'عبوة', 'Can');
+  };
+
+  const buildInfoLine = (p: Product) => {
+    const parts: string[] = [p.size, getContainerLabel(p.size)];
+    if (p.specs) {
+      const apiMatch = p.specs.match(/API\s+[A-Z0-9/\-]+/i);
+      const aceaMatch = p.specs.match(/ACEA\s+[A-Z0-9/\-]+/i);
+      const normParts = [apiMatch?.[0], aceaMatch?.[0]].filter(Boolean);
+      if (normParts.length > 0) {
+        parts.push(normParts.join(' / '));
+      } else {
+        parts.push(p.specs.split(',')[0].trim());
+      }
+    } else if (p.gradeType) {
+      parts.push(p.gradeType);
+    }
+    return parts.join(' • ');
   };
 
   const toComplete = t('à compléter', 'قيد الاستكمال', 'to complete');
@@ -468,197 +515,450 @@ export const ProductsPage: React.FC = () => {
       </div>
 
       {/* Cards Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        {filtered.map((p) => {
-          const lvl = getStockLevel(p);
-          const localizedDesc = getProductDescription(p, language);
-          return (
-            <div key={p.id} className="mx-card overflow-hidden flex flex-col">
-              <div className="h-44 bg-gradient-to-b from-[#FFFFFF] to-[#F2F6FC] dark:from-[#163063] dark:to-[#0F2349] p-3 flex items-center justify-center border-b border-[#C7D6EA]/70 dark:border-white/10">
-                <ProductImage src={p.image} alt={p.name} className="h-full w-full object-contain rounded-xl" />
-              </div>
-              <div className="p-4 flex-1 flex flex-col justify-between space-y-3">
-                <div>
-                  <div className="flex items-center justify-between gap-2 text-[11px] text-[#1A3A7A] dark:text-neutral-300">
-                    <span className="inline-flex items-center gap-1 font-semibold">
-                      {statusIcon(p.status)}
-                      {translateTerm(p.status, language)}{p.status === 'Programmé' && p.scheduledAt ? ` (${p.scheduledAt})` : ''}
-                    </span>
-                    <span className="font-semibold text-[#1A3A7A] dark:text-white">{p.size}</span>
-                  </div>
-                  <h3 className="text-[16px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start mt-1">
-                    {p.name}
-                  </h3>
-                  {p.gradeType && (
-                    <div className="text-[12px] font-medium uppercase text-[#1A3A7A] mt-0.5">
-                      {p.gradeType}
+      {filtered.length === 0 ? (
+        <div className="bg-white rounded-[18px] border border-[#E8ECF1] py-16 px-6 text-center shadow-[0_4px_20px_-8px_rgba(15,42,74,0.08)]">
+          <div className="text-[16px] font-semibold text-[#0F2A4A]">
+            {t('Aucun produit trouvé', 'لم يتم العثور على أي منتج', 'No products found')}
+          </div>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+          {filtered.map((p) => {
+            const lvl = getStockLevel(p);
+            const totalStock = lvl.total;
+            const stockBadge =
+              totalStock === 0
+                ? {
+                    label: t('Rupture', 'نفد المخزون', 'Out of stock'),
+                    cls: 'bg-red-50 text-red-700 border border-red-200',
+                  }
+                : totalStock > 10
+                ? {
+                    label: t('En Stock', 'متوفر', 'In Stock'),
+                    cls: 'bg-emerald-50 text-emerald-700 border border-emerald-200',
+                  }
+                : {
+                    label: t('Stock Faible', 'مخزون منخفض', 'Low Stock'),
+                    cls: 'bg-orange-50 text-[#FF7A00] border border-orange-200',
+                  };
+            const viscosity = extractViscosity(p);
+            const infoLine = buildInfoLine(p);
+            const cardImages = Array.isArray(p.images) ? p.images : [];
+            const selectedSz = activeCardSize[p.id];
+            const activeImgObj =
+              (selectedSz
+                ? cardImages.find((img) => img.size.toUpperCase() === selectedSz.toUpperCase())
+                : undefined) ||
+              cardImages.find((img) => img.isPrimary) ||
+              cardImages[0];
+            const displayImage = activeImgObj?.url || p.image;
+            const sizeChoices = Array.from(new Set(cardImages.map((img) => img.size)));
+
+            return (
+              <div
+                key={p.id}
+                className="group bg-white rounded-[18px] border border-[#E8ECF1] overflow-hidden flex flex-col shadow-[0_4px_20px_-8px_rgba(15,42,74,0.08),0_1px_4px_rgba(15,42,74,0.04)] hover:-translate-y-1 hover:shadow-[0_14px_30px_-10px_rgba(15,42,74,0.16),0_4px_10px_rgba(15,42,74,0.06)] transition-all duration-200 ease-out"
+              >
+                {/* Top image area */}
+                <div className="relative h-[170px] w-full bg-[#F7F8FA] p-4 flex items-center justify-center">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDetailSize(activeImgObj?.size || null);
+                      setDetailProduct(p);
+                    }}
+                    className="w-full h-full flex items-center justify-center cursor-pointer"
+                  >
+                    <ProductImage src={displayImage} alt={p.name} className="w-auto h-auto max-h-full max-w-full object-contain" />
+                  </button>
+                  <span className="absolute top-3 start-3 px-2.5 py-1 rounded-full bg-[#0F2A4A]/[0.08] text-[#0F2A4A] text-[11px] font-bold uppercase max-w-[55%] truncate pointer-events-none">
+                    {p.category}
+                  </span>
+                  <span className={`absolute top-3 end-3 px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap pointer-events-none ${stockBadge.cls}`}>
+                    {stockBadge.label}
+                  </span>
+                  {sizeChoices.length > 1 && (
+                    <div className="absolute bottom-2 start-1/2 -translate-x-1/2 flex items-center gap-1 bg-white/95 backdrop-blur-xs border border-[#E2E8F0] rounded-full px-1.5 py-0.5 shadow-sm max-w-[92%] overflow-x-auto">
+                      {sizeChoices.map((sz) => {
+                        const isActiveSz = (activeImgObj?.size || p.size).toUpperCase() === sz.toUpperCase();
+                        return (
+                          <button
+                            key={sz}
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setActiveCardSize((prev) => ({ ...prev, [p.id]: sz }));
+                            }}
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                              isActiveSz
+                                ? 'bg-[#FF7A00] text-white'
+                                : 'text-[#0F2A4A] hover:bg-[#0F2A4A]/10'
+                            }`}
+                          >
+                            {sz}
+                          </button>
+                        );
+                      })}
                     </div>
-                  )}
-                  <div className="text-[11px] text-[#1A3A7A] dark:text-neutral-400 tabular-nums mt-0.5">
-                    SKU: {p.sku} · EAN: {p.barcode || toComplete}
-                  </div>
-                  {(p.availablePacks || p.viscosityGrades || p.specs) && (
-                    <div className="mt-2 space-y-0.5 text-[10.5px] text-[#555555] dark:text-neutral-300">
-                      {p.availablePacks && (
-                        <div className="truncate" title={p.availablePacks}>
-                          <strong className="text-[#1A3A7A] dark:text-white">{t('Packs', 'العبوات', 'Packs')} :</strong> {p.availablePacks}
-                        </div>
-                      )}
-                      {p.viscosityGrades && (
-                        <div className="truncate" title={p.viscosityGrades}>
-                          <strong className="text-[#1A3A7A] dark:text-white">{t('Grades', 'درجات اللزوجة', 'Grades')} :</strong> {p.viscosityGrades}
-                        </div>
-                      )}
-                      {p.specs && (
-                        <div className="line-clamp-2" title={p.specs}>
-                          <strong className="text-[#1A3A7A] dark:text-white">{t('Normes', 'المعايير', 'Specs')} :</strong> {p.specs}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                  {localizedDesc && (
-                    <p className="mt-1.5 text-[10.5px] text-[#1A3A7A] dark:text-neutral-400 line-clamp-2" title={localizedDesc}>
-                      {localizedDesc}
-                    </p>
                   )}
                 </div>
 
-                <div className="flex items-baseline justify-between border-t border-[#F2F6FC] pt-2.5">
-                  <div>
-                    <div className="text-base sm:text-lg font-bold tabular-nums text-[#000000] dark:text-white">
-                      {p.salePrice > 0 ? formatMAD(p.salePrice) : toComplete}
+                {/* Body */}
+                <div className="p-5 flex-1 flex flex-col">
+                  <button
+                    type="button"
+                    onClick={() => setDetailProduct(p)}
+                    className="text-start cursor-pointer"
+                  >
+                    <h3 className="text-[16px] font-bold text-[#0F2A4A] truncate leading-snug" title={p.name}>
+                      {p.name}
+                    </h3>
+                    <div className="text-[18px] font-bold text-[#0F2A4A] mt-1">
+                      {viscosity}
                     </div>
-                    {canSeeFinance && (
-                      <div className="text-[11px] text-[#64748B] tabular-nums">
-                        {t('Achat', 'الشراء', 'Cost')}: {p.purchasePrice > 0 ? formatMAD(p.purchasePrice) : toComplete}
-                        {p.salePrice > 0 && p.purchasePrice > 0 ? ` · ${t('Marge', 'الهامش', 'Margin')}: ${formatMAD(p.salePrice - p.purchasePrice)}` : ''}
+                    <div className="text-[13px] text-[#64748B] truncate mt-1" title={infoLine}>
+                      {infoLine}
+                    </div>
+                  </button>
+
+                  <div className="border-t border-[#E8ECF1] my-4" />
+
+                  {/* Price & Stock Row */}
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="text-[18px] font-bold text-[#FF7A00] tabular-nums leading-tight">
+                        {p.salePrice > 0 ? formatMAD(p.salePrice) : toComplete}
                       </div>
-                    )}
+                      {canSeeFinance && (
+                        <div className="text-[11px] text-[#64748B] tabular-nums mt-0.5">
+                          {t('Prix Achat', 'سعر الشراء', 'Cost')}: {p.purchasePrice > 0 ? formatMAD(p.purchasePrice) : toComplete}
+                        </div>
+                      )}
+                    </div>
+                    <div className="text-end shrink-0">
+                      <div className="text-[18px] font-bold text-[#0F2A4A] tabular-nums leading-tight">
+                        {totalStock}
+                      </div>
+                      <div className="text-[11px] text-[#64748B] mt-0.5">
+                        {t('en stock', 'في المخزون', 'in stock')}
+                      </div>
+                    </div>
                   </div>
-                  <div className={`text-end text-xs font-bold tabular-nums ${ lvl.color === 'red' || lvl.color === 'yellow' || lvl.color === 'blue' ? 'text-[#FF7A00]' : 'text-[#1A3A7A]' }`}>
-                    {lvl.total} {unitShort}
-                    <div className="text-[10px] font-medium">{lvl.label}</div>
-                  </div>
-                </div>
 
-                <div className="flex items-center gap-1.5 pt-1">
-                  <button
-                    onClick={() => setQrProduct(p)}
-                    className="mx-btn-outline flex-1 py-1.5 text-[11px] font-semibold"
-                  >
-                    {t('QR / Code', 'QR / الرمز', 'QR / Code')}
-                  </button>
-                  <button
-                    onClick={() => setHistoryProduct(p)}
-                    aria-label={t('Historique', 'السجل', 'History')}
-                    title={t('Historique', 'السجل', 'History')}
-                    className="w-8 h-8 rounded-full border border-[#D6E2F0] flex items-center justify-center text-[#000000] hover:bg-[#F2F6FC]"
-                  >
-                    <History className="w-3.5 h-3.5" />
-                  </button>
-                  {isOwner && (
-                    <>
-                      <button
-                        onClick={() => setEditing(p)}
-                        aria-label={t('Modifier', 'تعديل', 'Edit')}
-                        title={t('Modifier', 'تعديل', 'Edit')}
-                        className="w-8 h-8 rounded-full border border-[#D6E2F0] flex items-center justify-center text-[#000000] hover:bg-[#F2F6FC]"
-                      >
-                        <Edit3 className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        onClick={() => deleteProduct(p)}
-                        aria-label={t('Supprimer', 'حذف', 'Delete')}
-                        title={t('Supprimer', 'حذف', 'Delete')}
-                        className="w-8 h-8 rounded-full border border-[#C7D6EA] flex items-center justify-center text-[#FF7A00] hover:bg-[#F2F6FC]"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </>
-                  )}
+                  {/* Buttons Row */}
+                  <div className="grid grid-cols-2 gap-2.5 mt-4 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!isOwner) {
+                          showToast(t('Accès refusé - Propriétaire seul', 'تم رفض الوصول - المالك فقط', 'Access denied - Owner only'), 'error');
+                          return;
+                        }
+                        setEditing(p);
+                      }}
+                      className="w-full py-2.5 rounded-[12px] bg-white border border-[#0F2A4A] text-[#0F2A4A] hover:bg-[#0F2A4A]/5 text-xs font-semibold transition-colors cursor-pointer"
+                    >
+                      {t('Modifier', 'تعديل', 'Edit')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActivePage('sales')}
+                      className="w-full py-2.5 rounded-[12px] bg-[#FF7A00] hover:bg-[#E86E00] text-white text-xs font-semibold transition-colors cursor-pointer"
+                    >
+                      {t('Vendre', 'بيع', 'Sell')}
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      )}
 
-      {/* Add/Edit Modal */}
-      {editing && (
-        <div className="fixed inset-0 z-50 bg-[#000000]/30 backdrop-blur-sm flex items-center justify-center p-4">
-          <form onSubmit={saveProduct} className="mx-card w-full max-w-lg p-6 space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between">
-              <h3 className="text-[16px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
-                {editing.id ? t('Modifier le produit', 'تعديل المنتج', 'Edit Product') : t('Nouveau produit', 'منتج جديد', 'New Product')}
-              </h3>
-              <button type="button" onClick={() => setEditing(null)} className="w-8 h-8 rounded-full bg-[#F2F6FC] flex items-center justify-center">
-                <X className="w-4 h-4 text-[#000000]" />
+      {/* Product Detail Popup (SKU, Packs, Grades, Normes, QR, History, Delete) */}
+      {detailProduct && (
+        <div className="fixed inset-0 z-50 bg-[#000000]/35 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <div className="mx-card w-full max-w-lg p-6 space-y-4 my-auto text-xs">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <span className="inline-block px-2.5 py-0.5 rounded-full bg-[#0F2A4A]/[0.08] text-[#0F2A4A] text-[11px] font-bold uppercase mb-1.5">
+                  {detailProduct.category}
+                </span>
+                <h3 className="text-[18px] font-bold text-[#0F2A4A] dark:text-white leading-snug">
+                  {detailProduct.name}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDetailProduct(null)}
+                aria-label={t('Fermer', 'إغلاق', 'Close')}
+                className="w-8 h-8 rounded-full bg-[#F2F6FC] text-[#0F2A4A] flex items-center justify-center hover:bg-[#E2EAF4] shrink-0"
+              >
+                <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <label className="space-y-1 sm:col-span-2">
-                <span className="font-semibold text-[#000000]">{t('Nom', 'الاسم', 'Name')}</span>
-                <input required value={editing.name || ''} onChange={(e) => setEditing({ ...editing, name: e.target.value })} className="mx-input w-full px-3 py-2" />
-              </label>
-              <label className="space-y-1">
-                <span className="font-semibold text-[#000000]">{t('Taille', 'الحجم', 'Size')}</span>
-                <select value={editing.size || '5L'} onChange={(e) => setEditing({ ...editing, size: e.target.value as ProductSize })} className="mx-input w-full px-3 py-2">
-                  <option>1L</option><option>1.8L</option><option>4L</option><option>5L</option><option>20L</option><option>200L</option><option>500GM</option><option>1KGS</option><option>5KGS</option><option>15KGS</option><option>180KGS</option>
-                </select>
-              </label>
-              <label className="space-y-1">
-                <span className="font-semibold text-[#000000]">{t('Statut', 'الحالة', 'Status')}</span>
-                <select value={editing.status || 'Brouillon'} onChange={(e) => setEditing({ ...editing, status: e.target.value as ProductStatus })} className="mx-input w-full px-3 py-2">
-                  <option value="Brouillon">{t('Brouillon (ERP seul)', 'مسودة (النظام فقط)', 'Draft (ERP only)')}</option>
-                  <option value="Caché">{t('Caché (en stock)', 'مخفي (في المخزون)', 'Hidden (in stock)')}</option>
-                  <option value="Affiché">{t('Affiché (Site 1)', 'معروض (الموقع 1)', 'Published (Website)')}</option>
-                  <option value="Programmé">{t('Programmé', 'مجدول', 'Scheduled')}</option>
-                </select>
-              </label>
-              {editing.status === 'Programmé' && (
-                <label className="space-y-1 sm:col-span-2">
-                  <span className="font-semibold text-[#000000]">{t('Heure publication auto', 'وقت النشر التلقائي', 'Auto publish time')}</span>
-                  <input value={editing.scheduledAt || t('Samedi 10:00', 'السبت 10:00', 'Saturday 10:00')} onChange={(e) => setEditing({ ...editing, scheduledAt: e.target.value })} className="mx-input w-full px-3 py-2" />
-                </label>
+
+            {(() => {
+              const dImgs = Array.isArray(detailProduct.images) ? detailProduct.images : [];
+              const dActive =
+                (detailSize
+                  ? dImgs.find((i) => i.size.toUpperCase() === detailSize.toUpperCase())
+                  : undefined) ||
+                dImgs.find((i) => i.isPrimary) ||
+                dImgs[0];
+              const dSrc = dActive?.url || detailProduct.image;
+              const dSizes = Array.from(new Set(dImgs.map((i) => i.size)));
+              return (
+                <div className="space-y-2">
+                  <div className="h-[190px] rounded-2xl bg-[#F7F8FA] p-4 flex items-center justify-center relative">
+                    <ProductImage src={dSrc} alt={detailProduct.name} className="w-auto h-auto max-h-full max-w-full object-contain" />
+                    {dActive?.size && (
+                      <span className="absolute top-2.5 end-2.5 px-2 py-0.5 rounded-full bg-[#0F2A4A]/10 text-[#0F2A4A] text-[10px] font-bold">
+                        {dActive.size}
+                      </span>
+                    )}
+                  </div>
+                  {dSizes.length > 1 && (
+                    <div className="flex flex-wrap gap-1.5 justify-center">
+                      {dSizes.map((sz) => {
+                        const isSel = (dActive?.size || '').toUpperCase() === sz.toUpperCase();
+                        return (
+                          <button
+                            key={sz}
+                            type="button"
+                            onClick={() => setDetailSize(sz)}
+                            className={`px-3 py-1 rounded-full text-[11px] font-bold cursor-pointer transition-colors ${
+                              isSel
+                                ? 'bg-[#FF7A00] text-white'
+                                : 'bg-[#F2F4F7] text-[#0F2A4A] hover:bg-[#E2E8F0]'
+                            }`}
+                          >
+                            {sz}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
+            <div className="grid grid-cols-2 gap-2.5 bg-[#F8FAFD] border border-[#E8ECF1] rounded-xl p-3.5">
+              <div>
+                <div className="text-[#64748B] font-medium">SKU</div>
+                <div className="font-semibold text-[#0F2A4A] tabular-nums">{detailProduct.sku}</div>
+              </div>
+              <div>
+                <div className="text-[#64748B] font-medium">EAN</div>
+                <div className="font-semibold text-[#0F2A4A] tabular-nums">{detailProduct.barcode || toComplete}</div>
+              </div>
+              {detailProduct.availablePacks && (
+                <div className="col-span-2">
+                  <div className="text-[#64748B] font-medium">{t('Packs', 'العبوات', 'Packs')}</div>
+                  <div className="font-semibold text-[#0F2A4A]">{detailProduct.availablePacks}</div>
+                </div>
               )}
-              <label className="space-y-1">
-                <span className="font-semibold text-[#1A3A7A] dark:text-white">{t('Code-barres (EAN)', 'الباركود (EAN)', 'Barcode (EAN)')}</span>
-                <input placeholder={toComplete} value={editing.barcode || ''} onChange={(e) => setEditing({ ...editing, barcode: e.target.value })} className="mx-input w-full px-3 py-2 tabular-nums" />
-              </label>
-              <label className="space-y-1">
-                <span className="font-semibold text-[#1A3A7A] dark:text-white">{t('Type / Grade', 'النوع / الدرجة', 'Type / Grade')}</span>
-                <input placeholder="SYNTHETIC, MINERAL..." value={editing.gradeType || ''} onChange={(e) => setEditing({ ...editing, gradeType: e.target.value })} className="mx-input w-full px-3 py-2" />
-              </label>
-              <label className="space-y-1">
-                <span className="font-semibold text-[#1A3A7A] dark:text-white">{t('Packs disponibles', 'العبوات المتوفرة', 'Available packs')}</span>
-                <input value={editing.availablePacks || ''} onChange={(e) => setEditing({ ...editing, availablePacks: e.target.value })} className="mx-input w-full px-3 py-2" />
-              </label>
-              <label className="space-y-1">
-                <span className="font-semibold text-[#1A3A7A] dark:text-white">{t('Grades de viscosité', 'درجات اللزوجة', 'Viscosity grades')}</span>
-                <input value={editing.viscosityGrades || ''} onChange={(e) => setEditing({ ...editing, viscosityGrades: e.target.value })} className="mx-input w-full px-3 py-2" />
-              </label>
-              <label className="space-y-1 sm:col-span-2">
-                <span className="font-semibold text-[#1A3A7A] dark:text-white">{t('Normes / Spécifications', 'المعايير / المواصفات', 'Standards / Specifications')}</span>
-                <input value={editing.specs || ''} onChange={(e) => setEditing({ ...editing, specs: e.target.value })} className="mx-input w-full px-3 py-2" />
-              </label>
-              <label className="space-y-1">
-                <span className="font-semibold text-[#1A3A7A] dark:text-white">{t('Prix d’achat (DH)', 'سعر الشراء (د.م)', 'Purchase price (MAD)')}</span>
-                <input type="number" min={0} value={editing.purchasePrice ?? 0} onChange={(e) => setEditing({ ...editing, purchasePrice: Number(e.target.value) })} className="mx-input w-full px-3 py-2 tabular-nums" />
-              </label>
-              <label className="space-y-1">
-                <span className="font-semibold text-[#1A3A7A] dark:text-white">{t('Prix de vente (DH)', 'سعر البيع (د.م)', 'Sale price (MAD)')}</span>
-                <input type="number" min={0} value={editing.salePrice ?? 0} onChange={(e) => setEditing({ ...editing, salePrice: Number(e.target.value) })} className="mx-input w-full px-3 py-2 tabular-nums" />
-              </label>
-              <label className="space-y-1 sm:col-span-2">
-                <span className="font-semibold text-[#1A3A7A] dark:text-white">{t('Description', 'الوصف', 'Description')}</span>
-                <textarea rows={3} value={editing.description || ''} onChange={(e) => setEditing({ ...editing, description: e.target.value })} className="mx-input w-full px-3 py-2" />
-              </label>
+              {detailProduct.viscosityGrades && (
+                <div className="col-span-2">
+                  <div className="text-[#64748B] font-medium">{t('Grades', 'درجات اللزوجة', 'Grades')}</div>
+                  <div className="font-semibold text-[#0F2A4A]">{detailProduct.viscosityGrades}</div>
+                </div>
+              )}
+              {detailProduct.specs && (
+                <div className="col-span-2">
+                  <div className="text-[#64748B] font-medium">{t('Normes', 'المعايير', 'Specs')}</div>
+                  <div className="font-semibold text-[#0F2A4A]">{detailProduct.specs}</div>
+                </div>
+              )}
+              <div>
+                <div className="text-[#64748B] font-medium">{t('Statut', 'الحالة', 'Status')}</div>
+                <div className="font-semibold text-[#0F2A4A]">
+                  {translateTerm(detailProduct.status, language)}
+                  {detailProduct.status === 'Programmé' && detailProduct.scheduledAt ? ` (${detailProduct.scheduledAt})` : ''}
+                </div>
+              </div>
+              <div>
+                <div className="text-[#64748B] font-medium">{t('Stock Magasin / Dépôt', 'المخزون متجر / مستودع', 'Shop / Depot Stock')}</div>
+                <div className="font-semibold text-[#0F2A4A] tabular-nums">
+                  {detailProduct.stockShop} / {detailProduct.stockWarehouse} {unitShort}
+                </div>
+              </div>
             </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setEditing(null)} className="mx-btn-outline px-4 py-2 text-xs font-semibold">{t('Annuler', 'إلغاء', 'Cancel')}</button>
-              <button type="submit" className="mx-btn-primary px-5 py-2 text-xs font-semibold">{t('Sauvegarder', 'حفظ', 'Save')}</button>
+
+            {getProductDescription(detailProduct, language) && (
+              <p className="text-xs text-[#475569] leading-relaxed">
+                {getProductDescription(detailProduct, language)}
+              </p>
+            )}
+
+            {/* Dedicated Fiche Technique section inside Admin Product Detail */}
+            {detailProduct.techSheetUrl && (isOwner || detailProduct.techSheetVisibility !== 'hidden') && (() => {
+              const vis = detailProduct.techSheetVisibility || 'internal';
+              return (
+                <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <FileText className="w-4 h-4 text-[#FF7A00] shrink-0" />
+                      <span className="font-bold text-[#0F2A4A] text-xs truncate">
+                        Fiche Technique
+                      </span>
+                    </div>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold inline-flex items-center gap-1 shrink-0 ${
+                        vis === 'public'
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          : vis === 'hidden'
+                            ? 'bg-slate-100 text-slate-600 border border-slate-200'
+                            : 'bg-orange-50 text-[#FF7A00] border border-orange-200'
+                      }`}
+                    >
+                      {vis === 'public' ? (
+                        <>
+                          <Globe className="w-3 h-3" /> Public
+                        </>
+                      ) : vis === 'hidden' ? (
+                        <>
+                          <EyeOff className="w-3 h-3" /> Masquée
+                        </>
+                      ) : (
+                        <>
+                          <Lock className="w-3 h-3" /> Interne
+                        </>
+                      )}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-[11px] text-[#64748B] truncate max-w-[240px]">
+                      {detailProduct.techSheetName || 'fiche-technique.pdf'} · {formatTechFileSize(detailProduct.techSheetSize)}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => { setPdfViewerProduct(detailProduct); setDetailProduct(null); }}
+                        className="px-3 py-1.5 rounded-lg bg-[#0F2A4A] text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <FileEdit className="w-3 h-3" /> Voir PDF
+                      </button>
+                      <a
+                        href={detailProduct.techSheetUrl}
+                        download={detailProduct.techSheetName || `fiche-${detailProduct.sku}.pdf`}
+                        className="px-3 py-1.5 rounded-lg border border-[#0F2A4A] text-[#0F2A4A] bg-white hover:bg-[#0F2A4A]/5 text-[11px] font-bold inline-flex items-center gap-1"
+                      >
+                        <Download className="w-3 h-3" /> Télécharger
+                      </a>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
+            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#E8ECF1]">
+              <button
+                type="button"
+                onClick={() => { setQrProduct(detailProduct); setDetailProduct(null); }}
+                className="mx-btn-outline px-3.5 py-2 text-xs font-semibold"
+              >
+                {t('QR / Code', 'QR / الرمز', 'QR / Code')}
+              </button>
+              <button
+                type="button"
+                onClick={() => { setHistoryProduct(detailProduct); setDetailProduct(null); }}
+                className="mx-btn-outline px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-1"
+              >
+                <History className="w-3.5 h-3.5" /> {t('Historique', 'السجل', 'History')}
+              </button>
+              {isOwner && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => { setEditing(detailProduct); setDetailProduct(null); }}
+                    className="mx-btn-outline px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-1"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" /> {t('Modifier', 'تعديل', 'Edit')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { deleteProduct(detailProduct); setDetailProduct(null); }}
+                    className="ms-auto px-3.5 py-2 rounded-xl border border-red-200 text-red-600 hover:bg-red-50 text-xs font-semibold inline-flex items-center gap-1"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> {t('Supprimer', 'حذف', 'Delete')}
+                  </button>
+                </>
+              )}
             </div>
-          </form>
+          </div>
+        </div>
+      )}
+
+      {/* Full Professional Add/Edit Modal */}
+      {editing && (
+        <ProductFormModal
+          initialProduct={editing}
+          onClose={() => setEditing(null)}
+          onBulkExtracted={(drafts, fileName) => {
+            setEditing(null);
+            setBulkImportState({ drafts, fileName });
+          }}
+        />
+      )}
+
+      {/* Bulk Smart Import Review Modal */}
+      {bulkImportState && (
+        <BulkImportModal
+          initialDrafts={bulkImportState.drafts}
+          fileName={bulkImportState.fileName}
+          onClose={() => setBulkImportState(null)}
+          onSaved={() => setBulkImportState(null)}
+        />
+      )}
+
+      {/* Attached Datasheet PDF / Image Viewer */}
+      {pdfViewerProduct && pdfViewerProduct.techSheetUrl && (
+        <div className="fixed inset-0 z-50 bg-[#0F2A4A]/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-[20px] shadow-2xl w-full max-w-4xl h-[85vh] flex flex-col overflow-hidden">
+            <div className="px-5 py-3.5 bg-[#0F2A4A] text-white flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h3 className="text-sm font-bold text-white truncate">
+                  Fiche Technique — {pdfViewerProduct.name}
+                </h3>
+                <p className="text-[11px] text-white/70 truncate">
+                  {pdfViewerProduct.techSheetName || 'Document joint'}
+                  {pdfViewerProduct.techSheetSize ? ` · ${formatTechFileSize(pdfViewerProduct.techSheetSize)}` : ''}
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <a
+                  href={pdfViewerProduct.techSheetUrl}
+                  download={pdfViewerProduct.techSheetName || `fiche-${pdfViewerProduct.sku}.pdf`}
+                  className="px-3 py-1.5 rounded-lg bg-[#FF7A00] text-white text-xs font-bold"
+                >
+                  Télécharger
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setPdfViewerProduct(null)}
+                  className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4 text-white" />
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 bg-[#F2F4F7] overflow-hidden flex items-center justify-center">
+              {pdfViewerProduct.techSheetMime === 'application/pdf' ? (
+                <iframe
+                  title={pdfViewerProduct.techSheetName || 'Fiche technique PDF'}
+                  src={pdfViewerProduct.techSheetUrl}
+                  className="w-full h-full border-0"
+                />
+              ) : (
+                <img
+                  src={pdfViewerProduct.techSheetUrl}
+                  alt={pdfViewerProduct.techSheetName || 'Fiche technique'}
+                  className="max-w-full max-h-full object-contain p-4"
+                />
+              )}
+            </div>
+          </div>
         </div>
       )}
 
@@ -733,248 +1033,7 @@ export const ProductsPage: React.FC = () => {
 };
 
 /* ---------------- 3. STOCK ---------------- */
-export const StockPage: React.FC = () => {
-  const { state, setState, currentUser, canSeeFinance, getStockLevel, showToast, triggerBackup, language, t } = useApp();
-  const [moveType, setMoveType] = useState<'IN' | 'OUT'>('IN');
-  const [productId, setProductId] = useState(state.products[0]?.id || '');
-  const [qty, setQty] = useState(5);
-  const [location, setLocation] = useState<StockLocation>('Dépôt');
-  const [party, setParty] = useState('Maghreb Lubrifiants SA');
-  const [note, setNote] = useState('');
-  const [filterType, setFilterType] = useState<'ALL' | 'IN' | 'OUT' | 'DAMAGED' | 'RETURN'>('ALL');
-
-  const isWarehouse = currentUser?.role === 'warehouse';
-
-  const submitMovement = (e: React.FormEvent) => {
-    e.preventDefault();
-    const product = state.products.find((p) => p.id === productId);
-    if (!product || qty <= 0) return;
-
-    const unitPrice = moveType === 'IN' ? product.purchasePrice : product.salePrice;
-    const ts = nowTimestamp();
-
-    setState((prev) => ({
-      ...prev,
-      products: prev.products.map((p) => {
-        if (p.id !== product.id) return p;
-        const delta = moveType === 'IN' ? qty : -qty;
-        return {
-          ...p,
-          stockShop: location === 'Magasin' ? Math.max(0, p.stockShop + delta) : p.stockShop,
-          stockWarehouse: location === 'Dépôt' ? Math.max(0, p.stockWarehouse + delta) : p.stockWarehouse,
-        };
-      }),
-      stockMovements: [
-        {
-          id: `sm-${Date.now()}`,
-          type: moveType,
-          productId: product.id,
-          productName: `${product.name} (${product.size})`,
-          qty,
-          unitPrice,
-          totalPrice: unitPrice * qty,
-          who: currentUser?.name || t('Magasinier', 'أمين المخزن', 'Warehouse Keeper'),
-          party: party || (moveType === 'IN' ? 'Fournisseur' : 'Client'),
-          location,
-          timestamp: ts,
-          note: note || (moveType === 'IN' ? t('Entrée stock', 'إدخال مخزون', 'Stock in') : t('Sortie stock', 'إخراج مخزون', 'Stock out')),
-        },
-        ...prev.stockMovements,
-      ],
-    }));
-    triggerBackup('Cloud Auto', 'Vente / Stock');
-    showToast(
-      `${moveType === 'IN' ? t('Entrée', 'إدخال', 'Inbound') : t('Sortie', 'إخراج', 'Outbound')} ${t('enregistrée', 'تم تسجيله', 'recorded')} : ${qty}× ${product.name}`,
-      'success'
-    );
-    setNote('');
-  };
-
-  const levelStyles: Record<string, string> = {
-    green: 'bg-[#F2F6FC] text-[#1A3A7A] border-[#C7D6EA]',
-    yellow: 'bg-[#F2F6FC] text-[#1A3A7A] border-[#C7D6EA]',
-    red: 'bg-[#F2F6FC] text-[#1A3A7A] border-[#C7D6EA]',
-    blue: 'bg-[#E8EEF8] text-[#FF7A00] border-[#D6E2F0]',
-  };
-
-  const movements = state.stockMovements.filter((m) => filterType === 'ALL' || m.type === filterType);
-
-  return (
-    <div className="space-y-5">
-      <div>
-        <h1 className="text-[28px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
-          {t('Stock & Mouvements', 'المخزون والحركات', 'Stock & Movements')}
-        </h1>
-        <p className="text-xs sm:text-sm text-[#777777] dark:text-neutral-300">
-          {t(
-            `Vert = bon · Jaune = faible (<${state.settings.stockLowThreshold}) · Rouge = 0 (Non disponible Site 1) · Bleu = nouveau`,
-            `أخضر = جيد · أصفر = منخفض (<${state.settings.stockLowThreshold}) · أحمر = 0 (غير متوفر بالموقع 1) · أزرق = جديد`,
-            `Green = good · Yellow = low (<${state.settings.stockLowThreshold}) · Red = 0 (Unavailable on Website) · Blue = new`
-          )}
-        </p>
-      </div>
-
-      {/* Summary Colors */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        {[
-          { key: 'green', label: t('Bon stock', 'مخزون جيد', 'Good Stock'), count: state.products.filter((p) => getStockLevel(p).color === 'green').length, cls: 'text-[#1A3A7A]' },
-          { key: 'yellow', label: `${t('Faible', 'منخفض', 'Low')} (<${state.settings.stockLowThreshold})`, count: state.products.filter((p) => getStockLevel(p).color === 'yellow').length, cls: 'text-[#1A3A7A]' },
-          { key: 'red', label: t('Rupture (0)', 'نفاد (0)', 'Out of Stock (0)'), count: state.products.filter((p) => getStockLevel(p).color === 'red').length, cls: 'text-[#FF7A00]' },
-          { key: 'blue', label: t('Nouveaux', 'جديدة', 'New Items'), count: state.products.filter((p) => getStockLevel(p).color === 'blue').length, cls: 'text-[#1A3A7A]' },
-        ].map((c) => (
-          <div key={c.key} className="mx-card p-4">
-            <div className="text-xs text-[#64748B]">{c.label}</div>
-            <div className={`text-[24px] font-bold tabular-nums mt-1 ${c.cls}`}>{c.count}</div>
-          </div>
-        ))}
-      </div>
-
-      {/* Stock Movement Form + Inventory Table */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        <form onSubmit={submitMovement} className="mx-card p-5 space-y-3.5 h-fit">
-          <div className="flex items-center gap-1.5 p-1 bg-[#F2F6FC] rounded-full">
-            <button
-              type="button"
-              onClick={() => { setMoveType('IN'); setParty('Maghreb Lubrifiants SA'); }}
-              className={`flex-1 py-2 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1 ${moveType === 'IN' ? 'mx-btn-primary' : 'text-[#000000]'}`}
-            >
-              <ArrowDownLeft className="w-3.5 h-3.5" /> {t('Entrée (IN)', 'دخول (IN)', 'Stock IN')}
-            </button>
-            <button
-              type="button"
-              onClick={() => { setMoveType('OUT'); setParty('Garage Atlas Marrakech'); }}
-              className={`flex-1 py-2 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1 ${moveType === 'OUT' ? 'mx-btn-primary' : 'text-[#000000]'}`}
-            >
-              <ArrowUpRight className="w-3.5 h-3.5" /> {t('Sortie (OUT)', 'خروج (OUT)', 'Stock OUT')}
-            </button>
-          </div>
-
-          <label className="block space-y-1 text-xs">
-            <span className="font-semibold text-[#000000]">{t('Produit', 'المنتج', 'Product')}</span>
-            <select value={productId} onChange={(e) => setProductId(e.target.value)} className="mx-input w-full px-3 py-2">
-              {state.products.map((p) => (
-                <option key={p.id} value={p.id}>{p.name} ({p.size}) — {t('Dispo', 'متوفر', 'Avail')}: {p.stockShop + p.stockWarehouse}</option>
-              ))}
-            </select>
-          </label>
-          <div className="grid grid-cols-2 gap-2.5 text-xs">
-            <label className="space-y-1">
-              <span className="font-semibold text-[#000000]">{t('Quantité', 'الكمية', 'Quantity')}</span>
-              <input type="number" min={1} value={qty} onChange={(e) => setQty(Number(e.target.value))} className="mx-input w-full px-3 py-2 tabular-nums" />
-            </label>
-            <label className="space-y-1">
-              <span className="font-semibold text-[#000000]">{t('Lieu', 'الموقع', 'Location')}</span>
-              <select value={location} onChange={(e) => setLocation(e.target.value as StockLocation)} className="mx-input w-full px-3 py-2">
-                <option value="Dépôt">{translateTerm('Dépôt', language)}</option>
-                <option value="Magasin">{translateTerm('Magasin', language)}</option>
-              </select>
-            </label>
-          </div>
-          <label className="block space-y-1 text-xs">
-            <span className="font-semibold text-[#000000]">
-              {moveType === 'IN' ? t('Fournisseur', 'المورّد', 'Supplier') : t('Destination / Qui a pris', 'الوجهة / المستلم', 'Destination / Taken by')}
-            </span>
-            <input value={party} onChange={(e) => setParty(e.target.value)} className="mx-input w-full px-3 py-2" />
-          </label>
-          <label className="block space-y-1 text-xs">
-            <span className="font-semibold text-[#000000]">{t('Note', 'ملاحظة', 'Note')}</span>
-            <input value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('Bon # / motif', 'رقم الإذن / السبب', 'Slip # / reason')} className="mx-input w-full px-3 py-2" />
-          </label>
-          <button type="submit" className="mx-btn-primary w-full py-2.5 text-xs font-semibold">
-            {moveType === 'IN' ? t('Valider Entrée Stock', 'تأكيد إدخال المخزون', 'Confirm Stock IN') : t('Valider Sortie Stock', 'تأكيد إخراج المخزون', 'Confirm Stock OUT')}
-          </button>
-        </form>
-
-        <div className="mx-card p-5 lg:col-span-2 overflow-x-auto">
-          <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start mb-3">
-            {t('Inventaire Magasin & Dépôt', 'جرد المتجر والمستودع', 'Shop & Warehouse Inventory')}
-          </h2>
-          <table className="w-full text-start border-collapse text-xs">
-            <thead>
-              <tr className="border-b border-[#E2EAF4] text-[#777777]">
-                <th className="py-2 pe-3 text-start">{t('Produit', 'المنتج', 'Product')}</th>
-                <th className="py-2 px-2 text-end">{translateTerm('Magasin', language)}</th>
-                <th className="py-2 px-2 text-end">{translateTerm('Dépôt', language)}</th>
-                <th className="py-2 px-2 text-end">{t('Abîmé', 'تالف', 'Damaged')}</th>
-                <th className="py-2 px-2 text-end">{t('Total', 'الإجمالي', 'Total')}</th>
-                <th className="py-2 ps-2 text-start">{t('Statut', 'الحالة', 'Status')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {state.products.map((p) => {
-                const lvl = getStockLevel(p);
-                return (
-                  <tr key={p.id} className="border-b border-[#F2F6FC] last:border-0">
-                    <td className="py-2.5 pe-3 font-medium text-[#0F172A] dark:text-white">
-                      {p.name} <span className="text-[#64748B]">({p.size})</span>
-                    </td>
-                    <td className="py-2.5 px-2 text-end tabular-nums">{p.stockShop}</td>
-                    <td className="py-2.5 px-2 text-end tabular-nums">{p.stockWarehouse}</td>
-                    <td className="py-2.5 px-2 text-end tabular-nums text-[#FF7A00]">{p.stockDamaged}</td>
-                    <td className="py-2.5 px-2 text-end tabular-nums font-bold text-[#000000] dark:text-white">{lvl.total}</td>
-                    <td className="py-2.5 ps-2">
-                      <span className={`inline-block px-2 py-0.5 rounded-lg border text-[11px] font-semibold ${levelStyles[lvl.color]}`}>
-                        {lvl.label}{lvl.color === 'red' ? ` · ${t('Site 1 off', 'الموقع متوقف', 'Site off')}` : ''}
-                      </span>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* Exact Movements Log */}
-      <div className="mx-card p-5 overflow-x-auto">
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-          <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
-            {t('Journal détaillé (à la seconde)', 'السجل التفصيلي (بالثانية)', 'Detailed Movements Log')}
-          </h2>
-          <div className="flex items-center gap-1.5 flex-wrap">
-            {(['ALL', 'IN', 'OUT', 'DAMAGED', 'RETURN'] as const).map((ft) => (
-              <button
-                key={ft}
-                onClick={() => setFilterType(ft)}
-                className={`px-3 py-1 rounded-full text-[11px] font-medium ${filterType === ft ? 'bg-[#FF7A00] text-white' : 'bg-[#F2F6FC] text-[#000000]'}`}
-              >
-                {ft === 'ALL' ? t('Tous', 'الكل', 'All') : translateTerm(ft, language)}
-              </button>
-            ))}
-          </div>
-        </div>
-        <table className="w-full text-start border-collapse text-xs">
-          <thead>
-            <tr className="border-b border-[#E2EAF4] text-[#777777]">
-              <th className="py-2 pe-2 text-start">{t('Date & Heure', 'التاريخ والوقت', 'Date & Time')}</th>
-              <th className="py-2 px-2 text-start">{t('Type', 'النوع', 'Type')}</th>
-              <th className="py-2 px-2 text-start">{t('Produit', 'المنتج', 'Product')}</th>
-              <th className="py-2 px-2 text-end">{t('Qté', 'الكمية', 'Qty')}</th>
-              {!isWarehouse && canSeeFinance && <th className="py-2 px-2 text-end">{t('Prix', 'السعر', 'Price')}</th>}
-              <th className="py-2 px-2 text-start">{t('Qui', 'بواسطة', 'By')}</th>
-              <th className="py-2 px-2 text-start">{t('Tiers / Lieu', 'الطرف / الموقع', 'Party / Location')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {movements.map((m) => (
-              <tr key={m.id} className="border-b border-[#F2F6FC] last:border-0">
-                <td className="py-2.5 pe-2 tabular-nums text-[#777777] whitespace-nowrap">{m.timestamp}</td>
-                <td className="py-2.5 px-2 font-semibold text-[#000000]">{translateTerm(m.type, language)}</td>
-                <td className="py-2.5 px-2 font-medium">{m.productName}</td>
-                <td className="py-2.5 px-2 text-end tabular-nums font-bold">{m.type === 'IN' || m.type === 'RETURN' ? `+${m.qty}` : `-${m.qty}`}</td>
-                {!isWarehouse && canSeeFinance && (
-                  <td className="py-2.5 px-2 text-end tabular-nums">{formatMAD(m.unitPrice)}</td>
-                )}
-                <td className="py-2.5 px-2">{m.who}</td>
-                <td className="py-2.5 px-2 text-[#64748B]">{m.party} · {translateTerm(m.location, language)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  );
-};
+export { StockPage } from './StockPage';
 
 /* ---------------- 4. SALES + QUICK SALE ---------------- */
 export const SalesPage: React.FC = () => {

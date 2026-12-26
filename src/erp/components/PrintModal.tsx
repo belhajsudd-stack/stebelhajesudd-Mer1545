@@ -22,8 +22,9 @@ export const PrintModal: React.FC = () => {
   const paymentLabel = translateTerm(printDoc.payment, language);
   const partyTypeLabel = translateTerm(printDoc.partyType, language);
   const toComplete = t('à compléter', 'قيد الاستكمال', 'to complete');
+  const companyName = s.name || 'STE BELHAJ SUD';
   const whatsappText = encodeURIComponent(
-    `STE BELHAJ SUD - ${docTypeLabel} ${printDoc.number}\n` +
+    `${companyName} - ${docTypeLabel} ${printDoc.number}\n` +
       `${t('Client', 'العميل', 'Client')}: ${printDoc.partyName}\n` +
       `${t('Ville', 'المدينة', 'City')}: ${printDoc.city}\n` +
       printDoc.items.map((it) => `- ${it.name} ×${it.qty} : ${it.unitPrice > 0 ? formatMAD(it.qty * it.unitPrice) : toComplete}`).join('\n') +
@@ -87,9 +88,12 @@ export const PrintModal: React.FC = () => {
                 <div className="logo flex items-center gap-3">
                   <img
                     src={OFFICIAL_LOGO_URL}
-                    alt="STE BELHAJ SUD"
+                    alt={companyName}
                     className={`mx-logo-img block h-auto object-contain shrink-0 ${isTicket ? 'w-[108px]' : 'w-[168px]'}`}
                   />
+                  <div className="font-bold text-[#0F2A4A] text-xs sm:text-sm leading-tight">
+                    {companyName}
+                  </div>
                 </div>
                 <div className="text-end">
                   <div className="font-bold text-[#000000] uppercase text-xs">{docTypeLabel}</div>
@@ -181,7 +185,7 @@ export const PrintModal: React.FC = () => {
               <div className="mt-3 pt-2 border-t border-slate-200 text-center text-[10px] text-slate-500">
                 RIB : {s.rib || toComplete} · {t('Imprimante', 'الطابعة', 'Printer')} : {s.printerName}
                 <div className="mt-0.5 text-[#1A3A7A] font-medium">
-                  {t('Merci pour votre confiance — STE BELHAJ SUD', 'شكرًا لثقتكم — STE BELHAJ SUD', 'Thank you for your trust — STE BELHAJ SUD')}
+                  {t(`Merci pour votre confiance — ${companyName}`, `شكرًا لثقتكم — ${companyName}`, `Thank you for your trust — ${companyName}`)}
                 </div>
               </div>
             </div>

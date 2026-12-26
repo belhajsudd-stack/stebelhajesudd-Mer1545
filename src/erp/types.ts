@@ -70,6 +70,9 @@ export interface UserAccount {
   roleLabel: string;
   pin: string;
   phone: string;
+  email?: string;
+  password?: string;
+  photo?: string;
   city: string;
   blocked: boolean;
   fingerprintEnabled: boolean;
@@ -100,22 +103,68 @@ export interface ProductHistoryEntry {
   details: string;
 }
 
+export interface ProductGalleryImage {
+  id: string;
+  size: string;
+  url: string;
+  originalUrl?: string;
+  isPrimary?: boolean;
+}
+
+export interface ProductVariant {
+  id: string;
+  size: string;
+  price: number;
+  purchasePrice?: number;
+  stock: number;
+  barcode: string;
+  image?: string;
+}
+
+export type TechSheetVisibility = 'internal' | 'public' | 'hidden';
+
 export interface Product {
   id: string;
   sku: string;
   barcode: string;
   name: string;
+  brand?: string;
   category: string;
+  subCategory?: string;
   size: ProductSize;
+  unit?: string;
   gradeType?: string;
   viscosityGrades?: string;
   availablePacks?: string;
   specs?: string;
+  compatibility?: string[];
+  variants?: ProductVariant[];
+  images?: ProductGalleryImage[];
+  techSheetUrl?: string;
+  techSheetName?: string;
+  techSheetMime?: string;
+  techSheetSize?: number;
+  techSheetVisibility?: TechSheetVisibility;
   purchasePrice: number;
   salePrice: number;
+  tvaRate?: number;
+  promoPrice?: number;
+  promoStart?: string;
+  promoEnd?: string;
   stockShop: number;
   stockWarehouse: number;
   stockDamaged: number;
+  stockAlertThreshold?: number;
+  stockMin?: number;
+  location?: StockLocation;
+  supplierName?: string;
+  batchNumber?: string;
+  expiryDate?: string;
+  manufactureDate?: string;
+  shelfLocation?: string;
+  visibleInSales?: boolean;
+  featured?: boolean;
+  productStatus?: 'Actif' | 'Brouillon' | 'Archivé' | 'Rupture';
   isNew: boolean;
   status: ProductStatus;
   scheduledAt?: string;
@@ -125,13 +174,14 @@ export interface Product {
   history: ProductHistoryEntry[];
 }
 
-export type StockLocation = 'Magasin' | 'Dépôt';
+export type StockLocation = 'Magasin' | 'Dépôt' | 'Site 1' | 'Site 2' | 'Camion' | 'Autre';
 
 export interface StockMovement {
   id: string;
   type: 'IN' | 'OUT' | 'DAMAGED' | 'RETURN';
   productId: string;
   productName: string;
+  size?: string;
   qty: number;
   unitPrice: number;
   totalPrice: number;
@@ -140,6 +190,12 @@ export interface StockMovement {
   location: StockLocation;
   timestamp: string; // YYYY-MM-DD HH:mm:ss
   note: string;
+  motif?: string;
+  invoiceRef?: string;
+  destinationType?: string;
+  cancelled?: boolean;
+  appliedShopDelta?: number;
+  appliedWarehouseDelta?: number;
 }
 
 export type PaymentMethod = 'Cash' | 'Virement' | 'Crédit' | 'CMI' | 'CashPlus' | 'Carte';

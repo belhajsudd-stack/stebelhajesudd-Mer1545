@@ -20,9 +20,12 @@ import {
   Moon,
   Globe,
   Lightbulb,
+  Camera,
+  Pencil,
+  X,
 } from 'lucide-react';
 import { useApp } from '../store';
-import { PermissionMatrix, UserAccount } from '../types';
+import { PermissionMatrix, UserAccount, UserRole } from '../types';
 import { nowTimestamp, todayDate } from '../components/Brand';
 import { LANGUAGE_OPTIONS, getRoleLabel, translateTerm } from '../i18n';
 
@@ -339,7 +342,7 @@ export const BackupPage: React.FC = () => {
 
 /* ---------------- 24. PRINTING HUB ---------------- */
 export const PrintingPage: React.FC = () => {
-  const { state, setState, setPrintDoc, showToast, t, language } = useApp();
+  const { state, setState, isOwner, requireOwner, setPrintDoc, showToast, t, language } = useApp();
   const s = state.settings;
 
   return (
@@ -352,14 +355,20 @@ export const PrintingPage: React.FC = () => {
           {t('Thermique 58mm / 80mm ou A4 · Bluetooth / WiFi · 1 ou 2 copies', 'حراري 58 مم / 80 مم أو A4 · بلوتوث / واي فاي · نسخة أو نسختان', 'Thermal 58mm / 80mm or A4 · Bluetooth / WiFi · 1 or 2 copies')}
         </p>
       </div>
+      {!isOwner && (
+        <div className="mx-card px-4 py-3 bg-[#FFF4E8] border border-[#FF7A00]/35 text-xs font-semibold text-[#0F2A4A] flex items-center gap-2">
+          <Lock className="w-4 h-4 text-[#FF7A00] shrink-0" />
+          <span>{t('Seul le Propriétaire peut modifier.', 'المالك فقط يمكنه التعديل.', 'Only the Owner can edit.')}</span>
+        </div>
+      )}
       <div className="mx-card p-5 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
         <label className="space-y-1">
           <span className="font-semibold text-[#000000]">{t('Imprimante connectée', 'الطابعة المتصلة', 'Connected Printer')}</span>
-          <input value={s.printerName} onChange={(e) => setState((p) => ({ ...p, settings: { ...p.settings, printerName: e.target.value } }))} className="mx-input w-full px-3 py-2" />
+          <input value={s.printerName} readOnly={!isOwner} onClick={() => { if (!isOwner) requireOwner(); }} onChange={(e) => { if (isOwner) setState((p) => ({ ...p, settings: { ...p.settings, printerName: e.target.value } })); }} className="mx-input w-full px-3 py-2" />
         </label>
         <label className="space-y-1">
           <span className="font-semibold text-[#000000]">{t('Format papier', 'مقاس الورق', 'Paper Format')}</span>
-          <select value={s.printerType} onChange={(e) => setState((p) => ({ ...p, settings: { ...p.settings, printerType: e.target.value as 'Thermal 58mm' | 'Thermal 80mm' | 'A4' } }))} className="mx-input w-full px-3 py-2">
+          <select value={s.printerType} disabled={!isOwner} onClick={() => { if (!isOwner) requireOwner(); }} onChange={(e) => { if (isOwner) setState((p) => ({ ...p, settings: { ...p.settings, printerType: e.target.value as 'Thermal 58mm' | 'Thermal 80mm' | 'A4' } })); }} className="mx-input w-full px-3 py-2 disabled:opacity-70">
             <option value="Thermal 58mm">{translateTerm('Thermal 58mm', language)}</option>
             <option value="Thermal 80mm">{translateTerm('Thermal 80mm', language)}</option>
             <option value="A4">{translateTerm('A4', language)}</option>
@@ -367,13 +376,13 @@ export const PrintingPage: React.FC = () => {
         </label>
         <label className="space-y-1">
           <span className="font-semibold text-[#000000]">{t('Copies', 'عدد النسخ', 'Copies')}</span>
-          <select value={s.printCopies} onChange={(e) => setState((p) => ({ ...p, settings: { ...p.settings, printCopies: Number(e.target.value) as 1 | 2 } }))} className="mx-input w-full px-3 py-2">
+          <select value={s.printCopies} disabled={!isOwner} onClick={() => { if (!isOwner) requireOwner(); }} onChange={(e) => { if (isOwner) setState((p) => ({ ...p, settings: { ...p.settings, printCopies: Number(e.target.value) as 1 | 2 } })); }} className="mx-input w-full px-3 py-2 disabled:opacity-70">
             <option value={1}>{t('1 copie (Client)', 'نسخة واحدة (العميل)', '1 copy (Client)')}</option>
             <option value={2}>{t('2 copies (Client + Société)', 'نسختان (العميل + الشركة)', '2 copies (Client + Company)')}</option>
           </select>
         </label>
         <label className="flex items-center gap-2 pt-5">
-          <input type="checkbox" checked={s.autoPrintOnSale} onChange={(e) => setState((p) => ({ ...p, settings: { ...p.settings, autoPrintOnSale: e.target.checked } }))} className="w-4 h-4 accent-[#000000]" />
+          <input type="checkbox" checked={s.autoPrintOnSale} onChange={(e) => { if (!requireOwner()) return; setState((p) => ({ ...p, settings: { ...p.settings, autoPrintOnSale: e.target.checked } })); }} className="w-4 h-4 accent-[#000000]" />
           <span className="font-semibold text-[#000000]">{t('Imprimer automatiquement après chaque vente', 'الطباعة التلقائية بعد كل عملية بيع', 'Auto-print after each sale')}</span>
         </label>
       </div>
@@ -443,7 +452,7 @@ export const PrintingPage: React.FC = () => {
 
 /* ---------------- 25. SECURITY ---------------- */
 export const SecurityPage: React.FC = () => {
-  const { state, setState, language, setLanguage, toggleDarkMode, isOwner, showToast, t } = useApp();
+  const { state, setState, language, setLanguage, toggleDarkMode, requireOwner, showToast, t } = useApp();
   const currentLangObj = LANGUAGE_OPTIONS.find((l) => l.code === language) || LANGUAGE_OPTIONS[0];
 
   const cycleLanguage = () => {
@@ -488,8 +497,8 @@ export const SecurityPage: React.FC = () => {
           <span className="text-xs font-bold text-[#1A3A7A]">{t('Changer', 'تبديل', 'Switch')}</span>
         </button>
         <button
-          disabled={!isOwner}
           onClick={() => {
+            if (!requireOwner()) return;
             const nextVal = !state.settings.twoFactorEnabled;
             setState((p) => ({ ...p, settings: { ...p.settings, twoFactorEnabled: nextVal } }));
             showToast(
@@ -499,7 +508,7 @@ export const SecurityPage: React.FC = () => {
               'success'
             );
           }}
-          className="mx-card p-4 flex items-center justify-between text-start disabled:opacity-60"
+          className="mx-card p-4 flex items-center justify-between text-start"
         >
           <div className="flex items-center gap-2.5">
             <Lock className="w-5 h-5 text-[#000000]" />
@@ -555,14 +564,34 @@ export const SettingsPage: React.FC = () => {
   const { state, setState, language, setLanguage, isOwner, triggerBackup, addSecurityLog, showToast, resetDemoData, t } = useApp();
   const s = state.settings;
   const [newPins, setNewPins] = useState<Record<string, string>>({});
+  const [editingUser, setEditingUser] = useState<UserAccount | null>(null);
+  const [editDraft, setEditDraft] = useState<{
+    name: string;
+    role: UserRole;
+    roleLabel: string;
+    phone: string;
+    email: string;
+    password: string;
+    pin: string;
+    city: string;
+    photo?: string;
+    blocked: boolean;
+    permissions: PermissionMatrix;
+    salaryMode: 'Mensuel' | 'Journalier';
+    baseRate: number;
+    hasWorker: boolean;
+  } | null>(null);
 
   if (!isOwner) {
     return (
-      <div className="mx-card p-8 text-center">
-        <Lock className="w-8 h-8 text-[#000000] mx-auto mb-2" />
-        <h2 className="text-[18px] font-semibold text-[#0F2A4A] leading-[1.5] text-start">
-          {t('Accès réservé au Propriétaire', 'الوصول مقتصر على المالك فقط', 'Owner Access Only')}
+      <div className="mx-card p-8 text-center space-y-2">
+        <Lock className="w-8 h-8 text-[#FF7A00] mx-auto" />
+        <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5]">
+          {t('Accès refusé - Propriétaire seul', 'تم رفض الوصول - المالك فقط', 'Access denied - Owner only')}
         </h2>
+        <p className="text-xs text-[#64748B]">
+          {t('Seul le Propriétaire peut modifier.', 'المالك فقط يمكنه التعديل.', 'Only the Owner can edit.')}
+        </p>
       </div>
     );
   }
@@ -573,6 +602,10 @@ export const SettingsPage: React.FC = () => {
 
   const togglePerm = (u: UserAccount, key: keyof PermissionMatrix) => {
     if (u.role === 'owner') return;
+    if (key === 'settings') {
+      showToast(t('Accès refusé - Propriétaire seul', 'تم رفض الوصول - المالك فقط', 'Access denied - Owner only'), 'error');
+      return;
+    }
     setState((prev) => ({
       ...prev,
       users: prev.users.map((x) =>
@@ -616,8 +649,120 @@ export const SettingsPage: React.FC = () => {
     setNewPins({ ...newPins, [u.id]: '' });
   };
 
+  const openProfileEditor = (u: UserAccount) => {
+    const linkedWorker =
+      (u.workerId ? state.workers.find((w) => w.id === u.workerId) : undefined) ||
+      state.workers.find((w) => w.name.toLowerCase() === u.name.toLowerCase());
+    setEditingUser(u);
+    setEditDraft({
+      name: u.name,
+      role: u.role,
+      roleLabel: u.roleLabel,
+      phone: u.phone,
+      email: u.email || '',
+      password: u.password || '',
+      pin: u.pin,
+      city: u.city,
+      photo: u.photo,
+      blocked: u.blocked,
+      permissions: { ...u.permissions },
+      salaryMode: linkedWorker?.salaryMode || 'Mensuel',
+      baseRate: linkedWorker?.baseRate ?? 0,
+      hasWorker: Boolean(linkedWorker),
+    });
+  };
+
+  const handleDraftPhoto = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !editDraft) return;
+    const reader = new FileReader();
+    reader.onload = () => setEditDraft((prev) => (prev ? { ...prev, photo: String(reader.result) } : prev));
+    reader.readAsDataURL(file);
+  };
+
+  const saveUserProfile = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingUser || !editDraft) return;
+    const cleanPin = editDraft.pin.replace(/\D/g, '');
+    if (cleanPin.length !== 4) {
+      showToast(t('Entrez un code PIN de 4 chiffres', 'أدخل رمز PIN من 4 أرقام', 'Enter a 4-digit PIN code'), 'error');
+      return;
+    }
+    if (!editDraft.name.trim()) {
+      showToast(t('Le nom est requis', 'الاسم مطلوب', 'Name is required'), 'error');
+      return;
+    }
+    const isTargetOwner = editingUser.role === 'owner';
+    triggerBackup('Cloud Auto', 'Avant modification');
+    setState((prev) => ({
+      ...prev,
+      users: prev.users.map((u) =>
+        u.id === editingUser.id
+          ? {
+              ...u,
+              name: editDraft.name.trim(),
+              role: isTargetOwner ? 'owner' : editDraft.role,
+              roleLabel: isTargetOwner ? u.roleLabel : editDraft.roleLabel.trim() || u.roleLabel,
+              phone: editDraft.phone.trim(),
+              email: editDraft.email.trim(),
+              password: editDraft.password,
+              pin: cleanPin,
+              city: editDraft.city.trim() || u.city,
+              photo: editDraft.photo,
+              blocked: isTargetOwner ? false : editDraft.blocked,
+              permissions: isTargetOwner
+                ? {
+                    dashboard: true,
+                    products: true,
+                    stock: true,
+                    orders: true,
+                    clients: true,
+                    money: true,
+                    salary: true,
+                    settings: true,
+                  }
+                : { ...editDraft.permissions, settings: false },
+            }
+          : u
+      ),
+      workers: prev.workers.map((w) => {
+        const isMatch = editingUser.workerId
+          ? w.id === editingUser.workerId
+          : w.name.toLowerCase() === editingUser.name.toLowerCase();
+        return isMatch
+          ? {
+              ...w,
+              name: editDraft.name.trim(),
+              phone: editDraft.phone.trim(),
+              salaryMode: editDraft.salaryMode,
+              baseRate: Math.max(0, Number(editDraft.baseRate) || 0),
+            }
+          : w;
+      }),
+    }));
+    addSecurityLog('Profil modifié', editDraft.name.trim());
+    showToast(
+      t(`Profil de ${editDraft.name.trim()} enregistré`, `تم حفظ ملف ${editDraft.name.trim()}`, `${editDraft.name.trim()}'s profile saved`),
+      'success'
+    );
+    setEditingUser(null);
+    setEditDraft(null);
+  };
+
+  const saveAllSettings = () => {
+    addSecurityLog('Paramètres sauvegardés', `Société : ${s.name} · TVA ${s.tvaEnabled ? `${s.tvaRate}%` : 'OFF'}`);
+    showToast(t('Paramètres et permissions sauvegardés', 'تم حفظ الإعدادات والصلاحيات', 'Settings and permissions saved'), 'success');
+  };
+
   const permKeys: (keyof PermissionMatrix)[] = ['dashboard', 'products', 'stock', 'orders', 'clients', 'money', 'salary', 'settings'];
   const toComplete = translateTerm('à compléter', language);
+  const roleOptions: { value: UserRole; label: string }[] = [
+    { value: 'secretary', label: 'Secrétaire' },
+    { value: 'commercial', label: 'Commercial' },
+    { value: 'driver', label: 'Chauffeur / Livreur' },
+    { value: 'warehouse', label: 'Magasinier' },
+    { value: 'worker', label: 'Gardien / Ouvrier' },
+  ];
 
   return (
     <div className="space-y-6">
@@ -660,9 +805,10 @@ export const SettingsPage: React.FC = () => {
           <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
             {t('Seuils, TVA & Notifications', 'الحدود، الضريبة والإشعارات', 'Thresholds, VAT & Notifications')}
           </h2>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-3 gap-3">
             <label className="space-y-1"><span className="font-semibold text-[#000000]">{t('Seuil stock jaune (<)', 'حد المخزون المنخفض (<)', 'Low stock threshold (<)')}</span><input type="number" value={s.stockLowThreshold} onChange={(e) => updateSetting('stockLowThreshold', Number(e.target.value))} className="mx-input w-full px-3 py-2 tabular-nums" /></label>
             <label className="space-y-1"><span className="font-semibold text-[#000000]">{t('Livraison gratuite dès (DH)', 'توصيل مجاني ابتداءً من (درهم)', 'Free delivery from (MAD)')}</span><input type="number" value={s.freeDeliveryThreshold} onChange={(e) => updateSetting('freeDeliveryThreshold', Number(e.target.value))} className="mx-input w-full px-3 py-2 tabular-nums" /></label>
+            <label className="space-y-1"><span className="font-semibold text-[#000000]">{t('Taux TVA (%)', 'نسبة الضريبة (%)', 'VAT Rate (%)')}</span><input type="number" min={0} max={100} value={s.tvaRate} onChange={(e) => updateSetting('tvaRate', Math.max(0, Math.min(100, Number(e.target.value))))} className="mx-input w-full px-3 py-2 tabular-nums" /></label>
           </div>
           <div className="grid grid-cols-2 gap-2 pt-1">
             <label className="flex items-center gap-2"><input type="checkbox" checked={s.tvaEnabled} onChange={(e) => updateSetting('tvaEnabled', e.target.checked)} className="w-4 h-4 accent-[#000000]" /><span>{t(`Activer TVA (${s.tvaRate}%)`, `تفعيل الضريبة (${s.tvaRate}%)`, `Enable VAT (${s.tvaRate}%)`)}</span></label>
@@ -697,7 +843,7 @@ export const SettingsPage: React.FC = () => {
                 {s.darkMode ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5 text-[#1A3A7A]" />}
                 {s.darkMode ? t('Mode Nuit', 'الوضع الليلي', 'Dark Mode') : t('Mode Jour', 'الوضع النهاري', 'Light Mode')}
               </button>
-              <button onClick={() => showToast(t('Paramètres enregistrés', 'تم حفظ الإعدادات', 'Settings saved'), 'success')} className="mx-btn-primary ms-auto py-2 px-5 font-semibold">
+              <button onClick={saveAllSettings} className="mx-btn-primary ms-auto py-2 px-5 font-semibold">
                 {t('Sauvegarder', 'حفظ', 'Save')}
               </button>
             </div>
@@ -732,9 +878,14 @@ export const SettingsPage: React.FC = () => {
 
       {/* Users & Permissions Matrix */}
       <div className="mx-card p-5 overflow-x-auto space-y-3">
-        <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
-          {t('Utilisateurs & Permissions (cliquez ✅ / ❌ pour modifier)', 'المستخدمون والصلاحيات (اضغط ✅ / ❌ للتعديل)', 'Users & Permissions (click ✅ / ❌ to edit)')}
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
+            {t('Utilisateurs & Permissions (cliquez ✅ / ❌ pour modifier)', 'المستخدمون والصلاحيات (اضغط ✅ / ❌ للتعديل)', 'Users & Permissions (click ✅ / ❌ to edit)')}
+          </h2>
+          <button onClick={saveAllSettings} className="mx-btn-primary py-2 px-5 text-xs font-semibold">
+            {t('Sauvegarder', 'حفظ', 'Save')}
+          </button>
+        </div>
         <table className="w-full text-start border-collapse text-xs">
           <thead>
             <tr className="border-b border-[#E2EAF4] text-[#777777]">
@@ -748,18 +899,43 @@ export const SettingsPage: React.FC = () => {
             {state.users.map((u) => (
               <tr key={u.id} className="border-b border-[#F2F6FC] last:border-0">
                 <td className="py-3 pe-3">
-                  <div className="font-semibold text-[#000000] dark:text-white">{u.name}</div>
-                  <div className="text-[11px] text-[#64748B]">{getRoleLabel(u.role, u.roleLabel, language)} · PIN {u.pin}</div>
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-full bg-[#0F2A4A] text-white text-[10px] font-bold flex items-center justify-center shrink-0 overflow-hidden">
+                      {u.photo ? (
+                        <img src={u.photo} alt={u.name} className="w-full h-full object-cover" />
+                      ) : (
+                        u.name.split(' ').filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase() ?? '').join('')
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="font-semibold text-[#000000] dark:text-white flex items-center gap-1.5">
+                        <span className="truncate">{u.name}</span>
+                        <button
+                          type="button"
+                          onClick={() => openProfileEditor(u)}
+                          title={t('Modifier le profil', 'تعديل الملف', 'Edit profile')}
+                          className="w-6 h-6 rounded-full bg-[#F2F6FC] hover:bg-[#E2EAF4] text-[#1A3A7A] inline-flex items-center justify-center shrink-0"
+                        >
+                          <Pencil className="w-3 h-3" />
+                        </button>
+                      </div>
+                      <div className="text-[11px] text-[#64748B]">{getRoleLabel(u.role, u.roleLabel, language)} · PIN {u.pin}</div>
+                    </div>
+                  </div>
                 </td>
                 {permKeys.map((k) => (
                   <td key={k} className="py-3 px-1.5 text-center">
                     <button
-                      disabled={u.role === 'owner'}
+                      disabled={u.role === 'owner' || k === 'settings'}
                       onClick={() => togglePerm(u, k)}
                       className="text-sm disabled:opacity-70 hover:scale-110 transition-transform"
-                      title={t(`Basculer ${k}`, `تبديل ${translateTerm(k, language)}`, `Toggle ${translateTerm(k, language)}`)}
+                      title={
+                        u.role !== 'owner' && k === 'settings'
+                          ? t('Accès refusé - Propriétaire seul', 'تم رفض الوصول - المالك فقط', 'Access denied - Owner only')
+                          : t(`Basculer ${k}`, `تبديل ${translateTerm(k, language)}`, `Toggle ${translateTerm(k, language)}`)
+                      }
                     >
-                      {u.permissions[k] ? '✅' : '❌'}
+                      {u.role === 'owner' ? '✅' : k === 'settings' ? '❌' : u.permissions[k] ? '✅' : '❌'}
                     </button>
                   </td>
                 ))}
@@ -799,6 +975,167 @@ export const SettingsPage: React.FC = () => {
           {t('Réinitialiser données démo', 'إعادة تعيين البيانات التجريبية', 'Reset Demo Data')}
         </button>
       </div>
+
+      {/* Owner-only User / Employee Profile Editor Modal */}
+      {editingUser && editDraft && (
+        <div className="fixed inset-0 z-50 bg-[#000000]/35 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <form onSubmit={saveUserProfile} className="mx-card w-full max-w-lg p-6 space-y-4 my-auto text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-[16px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5]">
+                {editingUser.role === 'owner'
+                  ? t('Modifier mon profil (Propriétaire)', 'تعديل ملفي (المالك)', 'Edit my profile (Owner)')
+                  : t(`Modifier profil · ${editingUser.name}`, `تعديل ملف · ${editingUser.name}`, `Edit profile · ${editingUser.name}`)}
+              </h3>
+              <button
+                type="button"
+                onClick={() => { setEditingUser(null); setEditDraft(null); }}
+                className="w-8 h-8 rounded-full bg-[#F2F6FC] text-[#0F2A4A] flex items-center justify-center hover:bg-[#E2EAF4]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-4">
+              <div className="w-16 h-16 rounded-full bg-[#0F2A4A] text-white text-lg font-bold flex items-center justify-center overflow-hidden shrink-0 ring-2 ring-[#FF7A00]/30">
+                {editDraft.photo ? (
+                  <img src={editDraft.photo} alt={editDraft.name} className="w-full h-full object-cover" />
+                ) : (
+                  editDraft.name.split(' ').filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase() ?? '').join('')
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <label className="mx-btn-outline px-3 py-1.5 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer">
+                  <Camera className="w-3.5 h-3.5" /> {t('Photo', 'صورة', 'Photo')}
+                  <input type="file" accept="image/*" onChange={handleDraftPhoto} className="hidden" />
+                </label>
+                {editDraft.photo && (
+                  <button type="button" onClick={() => setEditDraft({ ...editDraft, photo: undefined })} className="text-[11px] text-[#FF7A00] font-semibold hover:underline">
+                    {t('Retirer', 'إزالة', 'Remove')}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="space-y-1">
+                <span className="font-semibold text-[#000000] dark:text-white">{t('Nom', 'الاسم', 'Name')}</span>
+                <input required value={editDraft.name} onChange={(e) => setEditDraft({ ...editDraft, name: e.target.value })} className="mx-input w-full px-3 py-2" />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-[#000000] dark:text-white">{t('Téléphone', 'الهاتف', 'Phone')}</span>
+                <input value={editDraft.phone} onChange={(e) => setEditDraft({ ...editDraft, phone: e.target.value })} className="mx-input w-full px-3 py-2" />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-[#000000] dark:text-white">{t('Email', 'البريد الإلكتروني', 'Email')}</span>
+                <input type="email" value={editDraft.email} onChange={(e) => setEditDraft({ ...editDraft, email: e.target.value })} className="mx-input w-full px-3 py-2" />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-[#000000] dark:text-white">{t('Mot de passe', 'كلمة المرور', 'Password')}</span>
+                <input type="password" placeholder="••••••••" value={editDraft.password} onChange={(e) => setEditDraft({ ...editDraft, password: e.target.value })} className="mx-input w-full px-3 py-2" />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-[#000000] dark:text-white">PIN (4)</span>
+                <input maxLength={4} value={editDraft.pin} onChange={(e) => setEditDraft({ ...editDraft, pin: e.target.value.replace(/\D/g, '').slice(0, 4) })} className="mx-input w-full px-3 py-2 tabular-nums" />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-[#000000] dark:text-white">{t('Ville', 'المدينة', 'City')}</span>
+                <input value={editDraft.city} onChange={(e) => setEditDraft({ ...editDraft, city: e.target.value })} className="mx-input w-full px-3 py-2" />
+              </label>
+
+              {editingUser.role !== 'owner' && (
+                <>
+                  <label className="space-y-1">
+                    <span className="font-semibold text-[#000000] dark:text-white">{t('Rôle', 'الدور', 'Role')}</span>
+                    <select
+                      value={editDraft.role}
+                      onChange={(e) => {
+                        const r = e.target.value as UserRole;
+                        const found = roleOptions.find((o) => o.value === r);
+                        setEditDraft({ ...editDraft, role: r, roleLabel: found?.label || editDraft.roleLabel });
+                      }}
+                      className="mx-input w-full px-3 py-2"
+                    >
+                      {roleOptions.map((o) => (
+                        <option key={o.value} value={o.value}>{o.label}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="space-y-1">
+                    <span className="font-semibold text-[#000000] dark:text-white">{t('Statut', 'الحالة', 'Status')}</span>
+                    <select
+                      value={editDraft.blocked ? 'blocked' : 'active'}
+                      onChange={(e) => setEditDraft({ ...editDraft, blocked: e.target.value === 'blocked' })}
+                      className="mx-input w-full px-3 py-2"
+                    >
+                      <option value="active">{t('Actif', 'نشط', 'Active')}</option>
+                      <option value="blocked">{t('Bloqué', 'محظور', 'Blocked')}</option>
+                    </select>
+                  </label>
+                  {editDraft.hasWorker && (
+                    <>
+                      <label className="space-y-1">
+                        <span className="font-semibold text-[#000000] dark:text-white">{t('Mode salaire', 'نظام الراتب', 'Salary Mode')}</span>
+                        <select
+                          value={editDraft.salaryMode}
+                          onChange={(e) => setEditDraft({ ...editDraft, salaryMode: e.target.value as 'Mensuel' | 'Journalier' })}
+                          className="mx-input w-full px-3 py-2"
+                        >
+                          <option value="Mensuel">{translateTerm('Mensuel', language)}</option>
+                          <option value="Journalier">{translateTerm('Journalier', language)}</option>
+                        </select>
+                      </label>
+                      <label className="space-y-1">
+                        <span className="font-semibold text-[#000000] dark:text-white">{t('Salaire de base (DH)', 'الراتب الأساسي (درهم)', 'Base Salary (MAD)')}</span>
+                        <input
+                          type="number"
+                          min={0}
+                          value={editDraft.baseRate}
+                          onChange={(e) => setEditDraft({ ...editDraft, baseRate: Number(e.target.value) })}
+                          className="mx-input w-full px-3 py-2 tabular-nums"
+                        />
+                      </label>
+                    </>
+                  )}
+                </>
+              )}
+            </div>
+
+            {editingUser.role !== 'owner' && (
+              <div className="space-y-2 pt-1">
+                <div className="font-semibold text-[#000000] dark:text-white">{t('Permissions', 'الصلاحيات', 'Permissions')}</div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                  {permKeys.map((k) => (
+                    <button
+                      key={k}
+                      type="button"
+                      disabled={k === 'settings'}
+                      onClick={() =>
+                        setEditDraft({
+                          ...editDraft,
+                          permissions: { ...editDraft.permissions, [k]: !editDraft.permissions[k] },
+                        })
+                      }
+                      className="px-2 py-1.5 rounded-lg bg-[#F8FAFD] border border-[#E2EAF4] flex items-center justify-between text-[11px] disabled:opacity-60"
+                    >
+                      <span className="truncate">{translateTerm(k, language)}</span>
+                      <span>{k === 'settings' ? '❌' : editDraft.permissions[k] ? '✅' : '❌'}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-[#E2EAF4]">
+              <button type="button" onClick={() => { setEditingUser(null); setEditDraft(null); }} className="mx-btn-outline px-4 py-2 font-semibold">
+                {t('Annuler', 'إلغاء', 'Cancel')}
+              </button>
+              <button type="submit" className="mx-btn-primary px-5 py-2 font-semibold">
+                {t('Sauvegarder', 'حفظ', 'Save')}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 };

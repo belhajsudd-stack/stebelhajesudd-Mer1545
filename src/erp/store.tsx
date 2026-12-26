@@ -38,6 +38,7 @@ interface AppContextValue {
   canSeeFinance: boolean; // Profit, purchase prices, expenses, net profit
   canSeeSalaries: boolean;
   isOwner: boolean;
+  requireOwner: () => boolean;
   toast: { message: string; type: 'info' | 'success' | 'error' } | null;
   showToast: (message: string, type?: 'info' | 'success' | 'error') => void;
   printDoc: BusinessDocument | null;
@@ -58,46 +59,46 @@ interface AppContextValue {
 const AppContext = createContext<AppContextValue | null>(null);
 
 export const canUserAccessPage = (user: UserAccount | null, page: PageId): boolean => {
-  if (!user) return false;
+  if (!user || user.blocked) return false;
   if (user.role === 'owner') return true;
-  if (page === 'settings') return user.permissions.settings;
-  if (page === 'advice' || page === 'growth-2027') return false;
+  if (page === 'settings' || page === 'advice' || page === 'growth-2027' || page === 'backup') {
+    return false;
+  }
+
+  // Strictly enforce explicit permission flags for controlled areas
+  if (page === 'dashboard') return Boolean(user.permissions.dashboard);
+  if (page === 'products') return Boolean(user.permissions.products);
+  if (page === 'stock') return Boolean(user.permissions.stock);
+  if (page === 'orders') return Boolean(user.permissions.orders);
+  if (page === 'clients') return Boolean(user.permissions.clients);
+  if (page === 'caisse' || page === 'expenses' || page === 'debts' || page === 'reports') {
+    return Boolean(user.permissions.money);
+  }
+  if (page === 'workers') {
+    // Workers can open their own read-only profile sheet; salary figures are gated separately
+    return user.role === 'worker' || Boolean(user.permissions.salary);
+  }
 
   switch (user.role) {
     case 'driver':
       return ['delivery', 'notifications', 'notes', 'security'].includes(page);
     case 'warehouse':
-      return ['stock', 'notifications', 'notes', 'security'].includes(page);
+      return ['notifications', 'notes', 'security'].includes(page);
     case 'worker':
-      return ['workers', 'notifications', 'notes', 'security'].includes(page);
+      return ['notifications', 'notes', 'security'].includes(page);
     case 'commercial':
-      return ['products', 'stock', 'sales', 'clients', 'targets', 'delivery', 'notifications', 'notes', 'security'].includes(page)
-        && (page === 'products' ? user.permissions.products
-          : page === 'stock' ? user.permissions.stock
-          : page === 'clients' ? user.permissions.clients
-          : true);
+      return ['sales', 'targets', 'delivery', 'notifications', 'notes', 'security'].includes(page);
     case 'secretary':
       return [
-        'orders',
-        'clients',
-        'products',
-        'stock',
         'sales',
         'documents',
-        'caisse',
         'returns',
         'delivery',
-        'debts',
         'printing',
         'notifications',
         'notes',
         'security',
-      ].includes(page)
-        && (page === 'products' ? user.permissions.products
-          : page === 'stock' ? user.permissions.stock
-          : page === 'orders' ? user.permissions.orders
-          : page === 'clients' ? user.permissions.clients
-          : true);
+      ].includes(page);
     default:
       return false;
   }
@@ -121,12 +122,49 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved) as Partial<AppState>;
-        const mergedSettings = {
+        const rawSettings = {
           ...INITIAL_STATE.settings,
           ...(parsed.settings || {}),
           language: savedLang || normalizeLanguage(parsed.settings?.language),
         };
-        return { ...INITIAL_STATE, ...parsed, settings: mergedSettings };
+        const mergedSettings = {
+          ...rawSettings,
+          name:
+            !rawSettings.name || /motorxia/i.test(rawSettings.name.trim())
+              ? 'STE BELHAJ SUD'
+              : rawSettings.name,
+          driveFolder:
+            !rawSettings.driveFolder || /motorxia/i.test(rawSettings.driveFolder.trim())
+              ? 'STE BELHAJ SUD - Backup'
+              : rawSettings.driveFolder,
+        };
+        const rawUsers = Array.isArray(parsed.users) && parsed.users.length > 0 ? parsed.users : INITIAL_STATE.users;
+        const normalizedUsers: UserAccount[] = rawUsers.map((u) => {
+          if (u.role === 'owner') {
+            return {
+              ...u,
+              blocked: false,
+              permissions: {
+                dashboard: true,
+                products: true,
+                stock: true,
+                orders: true,
+                clients: true,
+                money: true,
+                salary: true,
+                settings: true,
+              },
+            };
+          }
+          return {
+            ...u,
+            permissions: {
+              ...u.permissions,
+              settings: false,
+            },
+          };
+        });
+        return { ...INITIAL_STATE, ...parsed, users: normalizedUsers, settings: mergedSettings };
       }
     } catch {
       // Fallback to initial demo state
@@ -185,7 +223,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const setActivePage = (page: PageId) => {
     if (currentUser && !canUserAccessPage(currentUser, page)) {
       showToast(
-        tr(language, 'Accès refusé pour ce rôle', 'غير مسموح بالدخول لهذا الدور', 'Access denied for this role'),
+        tr(language, 'Accès refusé - Propriétaire seul', 'تم رفض الوصول - المالك فقط', 'Access denied - Owner only'),
         'error'
       );
       return;
@@ -435,6 +473,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const isOwner = currentUser?.role === 'owner';
+  const requireOwner = () => {
+    if (isOwner) return true;
+    showToast(
+      tr(language, 'Accès refusé - Propriétaire seul', 'تم رفض الوصول - المالك فقط', 'Access denied - Owner only'),
+      'error'
+    );
+    return false;
+  };
   const canSeeFinance = Boolean(isOwner || currentUser?.permissions.money);
   const canSeeSalaries = Boolean(isOwner || currentUser?.permissions.salary);
 
@@ -452,6 +498,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         canSeeFinance,
         canSeeSalaries,
         isOwner,
+        requireOwner,
         toast,
         showToast,
         printDoc,
