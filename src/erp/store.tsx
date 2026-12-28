@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import {
   AppState,
@@ -46,7 +46,8 @@ interface AppContextValue {
   isOwner: boolean;
   requireOwner: () => boolean;
   toast: { message: string; type: 'info' | 'success' | 'error' } | null;
-  showToast: (message: string, type?: 'info' | 'success' | 'error') => void;
+  showToast: (message: string, type?: 'info' | 'success' | 'error', durationMs?: number) => void;
+  registerBackInterceptor: (fn: () => boolean) => () => void;
   printDoc: BusinessDocument | null;
   setPrintDoc: (doc: BusinessDocument | null) => void;
   addSecurityLog: (action: string, details: string) => void;
@@ -292,14 +293,169 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     saveLanguage(language);
   }, [language]);
 
-  const showToast = (message: string, type: 'info' | 'success' | 'error' = 'info') => {
+  const toastTimerRef = useRef<number | null>(null);
+  const showToast = useCallback((message: string, type: 'info' | 'success' | 'error' = 'info', durationMs = 3200) => {
     setToast({ message, type });
-    window.setTimeout(() => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
       setToast((prev) => (prev?.message === message ? null : prev));
-    }, 3200);
-  };
+      toastTimerRef.current = null;
+    }, durationMs);
+  }, []);
 
   const t = (fr: string, ar: string, en?: string) => tr(language, fr, ar, en ?? fr);
+
+  // Global History API navigation + double-back-to-exit refs
+  const activePageRef = useRef<PageId>(activePage);
+  const currentUserRef = useRef<UserAccount | null>(currentUser);
+  const languageRef = useRef<Language>(language);
+  const depthRef = useRef<number>(1);
+  const lastBackPressRef = useRef<number>(0);
+  const exitTimerRef = useRef<number | null>(null);
+  const allowExitRef = useRef<boolean>(false);
+  const backInterceptorsRef = useRef<Array<() => boolean>>([]);
+
+  activePageRef.current = activePage;
+  currentUserRef.current = currentUser;
+  languageRef.current = language;
+
+  const registerBackInterceptor = useCallback((fn: () => boolean) => {
+    backInterceptorsRef.current.push(fn);
+    return () => {
+      backInterceptorsRef.current = backInterceptorsRef.current.filter((item) => item !== fn);
+    };
+  }, []);
+
+  const resetExitAttempt = useCallback(() => {
+    lastBackPressRef.current = 0;
+    if (exitTimerRef.current !== null) {
+      window.clearTimeout(exitTimerRef.current);
+      exitTimerRef.current = null;
+    }
+  }, []);
+
+  // Initialize root sentinel + initial page entry once (no duplicate entries in StrictMode)
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.history) return;
+    const initialState = window.history.state as { __sbsNav?: boolean; depth?: number; page?: PageId } | null;
+    if (!initialState?.__sbsNav) {
+      window.history.replaceState(
+        { __sbsNav: true, isSentinel: true, page: activePageRef.current, depth: 0 },
+        ''
+      );
+      window.history.pushState(
+        { __sbsNav: true, isSentinel: false, page: activePageRef.current, depth: 1 },
+        ''
+      );
+      depthRef.current = 1;
+    } else if (typeof initialState.depth === 'number') {
+      depthRef.current = Math.max(1, initialState.depth);
+      if (initialState.page) {
+        setActivePageRaw(initialState.page);
+      }
+    }
+
+    const EXIT_WINDOW_MS = 2000;
+
+    const handlePopState = (event: PopStateEvent) => {
+      if (allowExitRef.current) return;
+
+      const nextState = event.state as { __sbsNav?: boolean; isSentinel?: boolean; page?: PageId; depth?: number } | null;
+
+      // 1) Let any open overlay (sidebar drawer, profile modal, print modal) consume back first
+      for (let i = backInterceptorsRef.current.length - 1; i >= 0; i -= 1) {
+        const consumed = backInterceptorsRef.current[i]();
+        if (consumed) {
+          resetExitAttempt();
+          window.history.pushState(
+            { __sbsNav: true, isSentinel: false, page: activePageRef.current, depth: Math.max(1, depthRef.current) },
+            ''
+          );
+          return;
+        }
+      }
+
+      // 2) Normal in-app back/forward navigation between pages
+      if (nextState?.__sbsNav && !nextState.isSentinel && nextState.page) {
+        const user = currentUserRef.current;
+        if (user && canUserAccessPage(user, nextState.page)) {
+          resetExitAttempt();
+          depthRef.current = Math.max(1, nextState.depth ?? 1);
+          setActivePageRaw(nextState.page);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          return;
+        }
+      }
+
+      // 3) Reached the root sentinel — if logged in on a non-home page, return home first
+      const user = currentUserRef.current;
+      if (user) {
+        const home = defaultLandingPage(user.role);
+        if (activePageRef.current !== home) {
+          resetExitAttempt();
+          depthRef.current = 1;
+          setActivePageRaw(home);
+          window.history.pushState(
+            { __sbsNav: true, isSentinel: false, page: home, depth: 1 },
+            ''
+          );
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          return;
+        }
+      }
+
+      // 4) Already at root/home (or LoginScreen): double-back within 2 seconds to exit
+      const now = Date.now();
+      if (lastBackPressRef.current > 0 && now - lastBackPressRef.current <= EXIT_WINDOW_MS) {
+        resetExitAttempt();
+        allowExitRef.current = true;
+        if (nextState?.isSentinel) {
+          window.history.back();
+        }
+        return;
+      }
+
+      // First back click: stay inside the app and prompt user
+      lastBackPressRef.current = now;
+      depthRef.current = 1;
+      window.history.pushState(
+        { __sbsNav: true, isSentinel: false, page: activePageRef.current, depth: 1 },
+        ''
+      );
+      showToast(
+        tr(
+          languageRef.current,
+          'Appuyez à nouveau pour quitter',
+          'اضغط مرة أخرى للخروج',
+          'Press back again to exit'
+        ),
+        'info',
+        EXIT_WINDOW_MS
+      );
+      if (exitTimerRef.current !== null) {
+        window.clearTimeout(exitTimerRef.current);
+      }
+      exitTimerRef.current = window.setTimeout(() => {
+        lastBackPressRef.current = 0;
+        exitTimerRef.current = null;
+      }, EXIT_WINDOW_MS);
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+      if (exitTimerRef.current !== null) {
+        window.clearTimeout(exitTimerRef.current);
+        exitTimerRef.current = null;
+      }
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = null;
+      }
+    };
+  }, [resetExitAttempt, showToast]);
 
   const setActivePage = (page: PageId) => {
     if (currentUser && !canUserAccessPage(currentUser, page)) {
@@ -309,7 +465,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
       return;
     }
+    if (page === activePageRef.current) return;
+    resetExitAttempt();
     setActivePageRaw(page);
+    if (typeof window !== 'undefined' && window.history) {
+      const nextDepth = Math.max(1, depthRef.current) + 1;
+      depthRef.current = nextDepth;
+      window.history.pushState(
+        { __sbsNav: true, isSentinel: false, page, depth: nextDepth },
+        ''
+      );
+    }
   };
 
   const loginWithPin = (pin: string, method: 'PIN' | 'Empreinte' = 'PIN') => {
@@ -332,8 +498,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
     }
     const ts = nowTimestamp();
+    const landing = defaultLandingPage(user.role);
+    resetExitAttempt();
+    allowExitRef.current = false;
     setCurrentUserId(user.id);
-    setActivePageRaw(defaultLandingPage(user.role));
+    setActivePageRaw(landing);
+    if (typeof window !== 'undefined' && window.history) {
+      depthRef.current = 1;
+      window.history.replaceState(
+        { __sbsNav: true, isSentinel: false, page: landing, depth: 1 },
+        ''
+      );
+    }
     setState((prev) => ({
       ...prev,
       users: prev.users.map((u) => (u.id === user.id ? { ...u, lastLogin: ts } : u)),
@@ -363,8 +539,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const logout = () => {
+    resetExitAttempt();
+    allowExitRef.current = false;
     setCurrentUserId(null);
     setPrintDoc(null);
+    if (typeof window !== 'undefined' && window.history) {
+      depthRef.current = 1;
+      window.history.replaceState(
+        { __sbsNav: true, isSentinel: false, page: 'dashboard', depth: 1 },
+        ''
+      );
+    }
   };
 
   const addSecurityLog = (action: string, details: string) => {
@@ -582,6 +767,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         requireOwner,
         toast,
         showToast,
+        registerBackInterceptor,
         printDoc,
         setPrintDoc,
         addSecurityLog,

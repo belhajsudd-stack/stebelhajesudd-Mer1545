@@ -146,6 +146,9 @@ const ErpShell: React.FC = () => {
     state,
     language,
     toast,
+    printDoc,
+    setPrintDoc,
+    registerBackInterceptor,
     t,
   } = useApp();
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -207,6 +210,24 @@ const ErpShell: React.FC = () => {
   useEffect(() => {
     return () => stopAutoScroll();
   }, [stopAutoScroll]);
+
+  useEffect(() => {
+    return registerBackInterceptor(() => {
+      if (printDoc) {
+        setPrintDoc(null);
+        return true;
+      }
+      if (profileOpen) {
+        setProfileOpen(false);
+        return true;
+      }
+      if (drawerOpen) {
+        setDrawerOpen(false);
+        return true;
+      }
+      return false;
+    });
+  }, [registerBackInterceptor, printDoc, setPrintDoc, profileOpen, drawerOpen]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
