@@ -530,30 +530,46 @@ export const SecurityPage: React.FC = () => {
           <span className="text-xs font-bold text-[#000000]">OK</span>
         </div>
       </div>
-      <div className="mx-card p-5 overflow-x-auto">
+      <div className="mx-card p-4 sm:p-5 min-w-0">
         <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start mb-3 inline-flex items-center gap-2">
-          <Shield className="w-5 h-5 text-[#1A3A7A]" /> {t('Qui est entré et ce qui a changé', 'من سجّل الدخول وماذا تغيّر', 'Who signed in and what changed')}
+          <Shield className="w-5 h-5 text-[#1A3A7A] shrink-0" /> {t('Qui est entré et ce qui a changé', 'من سجّل الدخول وماذا تغيّر', 'Who signed in and what changed')}
         </h2>
-        <table className="w-full text-start border-collapse text-xs">
-          <thead>
-            <tr className="border-b border-[#E2EAF4] text-[#777777]">
-              <th className="py-2 pe-2 text-start">{t('Date / Heure', 'التاريخ / الوقت', 'Date / Time')}</th>
-              <th className="py-2 px-2 text-start">{t('Utilisateur', 'المستخدم', 'User')}</th>
-              <th className="py-2 px-2 text-start">{t('Action', 'الإجراء', 'Action')}</th>
-              <th className="py-2 ps-2 text-start">{t('Détails', 'التفاصيل', 'Details')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {state.securityLogs.map((l) => (
-              <tr key={l.id} className="border-b border-[#F2F6FC] last:border-0">
-                <td className="py-2.5 pe-2 tabular-nums text-[#64748B] whitespace-nowrap">{l.timestamp}</td>
-                <td className="py-2.5 px-2 font-semibold text-[#000000] dark:text-white">{l.user}</td>
-                <td className="py-2.5 px-2 font-medium text-[#1A3A7A]">{l.action}</td>
-                <td className="py-2.5 ps-2 text-[#777777]">{l.details}</td>
+        {/* Mobile Cards */}
+        <div className="md:hidden space-y-2.5">
+          {state.securityLogs.map((l) => (
+            <div key={l.id} className="rounded-2xl border border-[#E2EAF4] dark:border-white/10 bg-[#F8FAFD] dark:bg-white/5 p-3 space-y-1 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold text-[#0F2A4A] dark:text-white">{l.user}</span>
+                <span className="text-[11px] text-[#64748B] tabular-nums">{l.timestamp}</span>
+              </div>
+              <div className="font-semibold text-[#1A3A7A]">{l.action}</div>
+              <div className="text-[#777777] break-words">{l.details}</div>
+            </div>
+          ))}
+        </div>
+        {/* Desktop Table */}
+        <div className="hidden md:block overflow-x-auto">
+          <table className="w-full text-start border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-[#E2EAF4] text-[#777777]">
+                <th className="py-2 pe-2 text-start">{t('Date / Heure', 'التاريخ / الوقت', 'Date / Time')}</th>
+                <th className="py-2 px-2 text-start">{t('Utilisateur', 'المستخدم', 'User')}</th>
+                <th className="py-2 px-2 text-start">{t('Action', 'الإجراء', 'Action')}</th>
+                <th className="py-2 ps-2 text-start">{t('Détails', 'التفاصيل', 'Details')}</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {state.securityLogs.map((l) => (
+                <tr key={l.id} className="border-b border-[#F2F6FC] last:border-0">
+                  <td className="py-2.5 pe-2 tabular-nums text-[#64748B] whitespace-nowrap">{l.timestamp}</td>
+                  <td className="py-2.5 px-2 font-semibold text-[#000000] dark:text-white">{l.user}</td>
+                  <td className="py-2.5 px-2 font-medium text-[#1A3A7A]">{l.action}</td>
+                  <td className="py-2.5 ps-2 text-[#777777]">{l.details}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );
@@ -876,8 +892,8 @@ export const SettingsPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Users & Permissions Matrix */}
-      <div className="mx-card p-5 overflow-x-auto space-y-3">
+      {/* Users & Permissions Matrix — Cards on mobile, Table on desktop */}
+      <div className="mx-card p-4 sm:p-5 space-y-3 min-w-0">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
             {t('Utilisateurs & Permissions (cliquez ✅ / ❌ pour modifier)', 'المستخدمون والصلاحيات (اضغط ✅ / ❌ للتعديل)', 'Users & Permissions (click ✅ / ❌ to edit)')}
@@ -886,88 +902,158 @@ export const SettingsPage: React.FC = () => {
             {t('Sauvegarder', 'حفظ', 'Save')}
           </button>
         </div>
-        <table className="w-full text-start border-collapse text-xs">
-          <thead>
-            <tr className="border-b border-[#E2EAF4] text-[#777777]">
-              <th className="py-2 pe-3 text-start">{t('Utilisateur / Rôle', 'المستخدم / الدور', 'User / Role')}</th>
-              {permKeys.map((k) => <th key={k} className="py-2 px-1.5 text-center">{translateTerm(k, language)}</th>)}
-              <th className="py-2 px-2 text-start">{t('Nouveau PIN', 'رمز PIN جديد', 'New PIN')}</th>
-              <th className="py-2 ps-2 text-end">{t('Statut', 'الحالة', 'Status')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {state.users.map((u) => (
-              <tr key={u.id} className="border-b border-[#F2F6FC] last:border-0">
-                <td className="py-3 pe-3">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-8 h-8 rounded-full bg-[#0F2A4A] text-white text-[10px] font-bold flex items-center justify-center shrink-0 overflow-hidden">
-                      {u.photo ? (
-                        <img src={u.photo} alt={u.name} className="w-full h-full object-cover" />
-                      ) : (
-                        u.name.split(' ').filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase() ?? '').join('')
-                      )}
-                    </div>
-                    <div className="min-w-0">
-                      <div className="font-semibold text-[#000000] dark:text-white flex items-center gap-1.5">
-                        <span className="truncate">{u.name}</span>
-                        <button
-                          type="button"
-                          onClick={() => openProfileEditor(u)}
-                          title={t('Modifier le profil', 'تعديل الملف', 'Edit profile')}
-                          className="w-6 h-6 rounded-full bg-[#F2F6FC] hover:bg-[#E2EAF4] text-[#1A3A7A] inline-flex items-center justify-center shrink-0"
-                        >
-                          <Pencil className="w-3 h-3" />
-                        </button>
-                      </div>
-                      <div className="text-[11px] text-[#64748B]">{getRoleLabel(u.role, u.roleLabel, language)} · PIN {u.pin}</div>
-                    </div>
+        {/* Mobile Cards */}
+        <div className="md:hidden space-y-3">
+          {state.users.map((u) => (
+            <div key={u.id} className="rounded-2xl border border-[#E2EAF4] dark:border-white/10 bg-[#F8FAFD] dark:bg-white/5 p-3.5 space-y-3 text-xs">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-full bg-[#0F2A4A] text-white text-[10px] font-bold flex items-center justify-center shrink-0 overflow-hidden">
+                    {u.photo ? (
+                      <img src={u.photo} alt={u.name} className="w-full h-full object-cover" />
+                    ) : (
+                      u.name.split(' ').filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase() ?? '').join('')
+                    )}
                   </div>
-                </td>
+                  <div className="min-w-0">
+                    <div className="font-semibold text-[#000000] dark:text-white flex items-center gap-1.5">
+                      <span className="truncate">{u.name}</span>
+                      <button
+                        type="button"
+                        onClick={() => openProfileEditor(u)}
+                        title={t('Modifier le profil', 'تعديل الملف', 'Edit profile')}
+                        className="w-6 h-6 rounded-full bg-[#F2F6FC] hover:bg-[#E2EAF4] text-[#1A3A7A] inline-flex items-center justify-center shrink-0"
+                      >
+                        <Pencil className="w-3 h-3" />
+                      </button>
+                    </div>
+                    <div className="text-[11px] text-[#64748B]">{getRoleLabel(u.role, u.roleLabel, language)} · PIN {u.pin}</div>
+                  </div>
+                </div>
+                {u.role !== 'owner' ? (
+                  <button
+                    onClick={() => toggleBlock(u)}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 ${u.blocked ? 'bg-[#D6E2F0] text-[#1A3A7A]' : 'bg-[#FFFFFF] border border-[#E2EAF4] text-[#000000]'}`}
+                  >
+                    {u.blocked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
+                    {u.blocked ? t('Bloqué', 'محظور', 'Blocked') : t('Actif', 'نشط', 'Active')}
+                  </button>
+                ) : (
+                  <span className="text-[11px] font-semibold text-[#1A3A7A] shrink-0">{t('Maître', 'الرئيسي', 'Master')}</span>
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
                 {permKeys.map((k) => (
-                  <td key={k} className="py-3 px-1.5 text-center">
-                    <button
-                      disabled={u.role === 'owner' || k === 'settings'}
-                      onClick={() => togglePerm(u, k)}
-                      className="text-sm disabled:opacity-70 hover:scale-110 transition-transform"
-                      title={
-                        u.role !== 'owner' && k === 'settings'
-                          ? t('Accès refusé - Propriétaire seul', 'تم رفض الوصول - المالك فقط', 'Access denied - Owner only')
-                          : t(`Basculer ${k}`, `تبديل ${translateTerm(k, language)}`, `Toggle ${translateTerm(k, language)}`)
-                      }
-                    >
-                      {u.role === 'owner' ? '✅' : k === 'settings' ? '❌' : u.permissions[k] ? '✅' : '❌'}
-                    </button>
-                  </td>
+                  <button
+                    key={k}
+                    disabled={u.role === 'owner' || k === 'settings'}
+                    onClick={() => togglePerm(u, k)}
+                    className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-white dark:bg-white/10 border border-[#E2EAF4] dark:border-white/10 text-[11px] disabled:opacity-70"
+                  >
+                    <span className="truncate">{translateTerm(k, language)}</span>
+                    <span>{u.role === 'owner' ? '✅' : k === 'settings' ? '❌' : u.permissions[k] ? '✅' : '❌'}</span>
+                  </button>
                 ))}
-                <td className="py-3 px-2">
-                  <div className="flex items-center gap-1">
-                    <input
-                      maxLength={4}
-                      placeholder="0000"
-                      value={newPins[u.id] || ''}
-                      onChange={(e) => setNewPins({ ...newPins, [u.id]: e.target.value.replace(/\D/g, '') })}
-                      className="mx-input w-16 px-2 py-1 text-center tabular-nums"
-                    />
-                    <button onClick={() => resetPin(u)} title={t('Changer PIN', 'تغيير PIN', 'Change PIN')} className="w-7 h-7 rounded-full bg-[#F2F6FC] text-[#000000] flex items-center justify-center"><KeyRound className="w-3.5 h-3.5" /></button>
-                  </div>
-                </td>
-                <td className="py-3 ps-2 text-end">
-                  {u.role !== 'owner' ? (
-                    <button
-                      onClick={() => toggleBlock(u)}
-                      className={`px-3 py-1 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 ${u.blocked ? 'bg-[#D6E2F0] text-[#1A3A7A]' : 'bg-[#F2F6FC] text-[#000000]'}`}
-                    >
-                      {u.blocked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
-                      {u.blocked ? t('Bloqué', 'محظور', 'Blocked') : t('Actif', 'نشط', 'Active')}
-                    </button>
-                  ) : (
-                    <span className="text-[11px] font-semibold text-[#1A3A7A]">{t('Maître', 'الرئيسي', 'Master')}</span>
-                  )}
-                </td>
+              </div>
+              <div className="flex items-center gap-2 pt-2 border-t border-[#E2EAF4] dark:border-white/10">
+                <span className="text-[#64748B] shrink-0">{t('Nouveau PIN', 'رمز PIN جديد', 'New PIN')}:</span>
+                <input
+                  maxLength={4}
+                  placeholder="0000"
+                  value={newPins[u.id] || ''}
+                  onChange={(e) => setNewPins({ ...newPins, [u.id]: e.target.value.replace(/\D/g, '') })}
+                  className="mx-input w-20 px-2 py-1 text-center tabular-nums"
+                />
+                <button onClick={() => resetPin(u)} title={t('Changer PIN', 'تغيير PIN', 'Change PIN')} className="w-8 h-8 rounded-full bg-white border border-[#E2EAF4] text-[#000000] flex items-center justify-center shrink-0"><KeyRound className="w-3.5 h-3.5" /></button>
+              </div>
+            </div>
+          ))}
+        </div>
+        {/* Desktop Table */}
+        <div className="hidden md:block overflow-x-auto">
+          <table className="w-full text-start border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-[#E2EAF4] text-[#777777]">
+                <th className="py-2 pe-3 text-start">{t('Utilisateur / Rôle', 'المستخدم / الدور', 'User / Role')}</th>
+                {permKeys.map((k) => <th key={k} className="py-2 px-1.5 text-center">{translateTerm(k, language)}</th>)}
+                <th className="py-2 px-2 text-start">{t('Nouveau PIN', 'رمز PIN جديد', 'New PIN')}</th>
+                <th className="py-2 ps-2 text-end">{t('Statut', 'الحالة', 'Status')}</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {state.users.map((u) => (
+                <tr key={u.id} className="border-b border-[#F2F6FC] last:border-0">
+                  <td className="py-3 pe-3">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-8 h-8 rounded-full bg-[#0F2A4A] text-white text-[10px] font-bold flex items-center justify-center shrink-0 overflow-hidden">
+                        {u.photo ? (
+                          <img src={u.photo} alt={u.name} className="w-full h-full object-cover" />
+                        ) : (
+                          u.name.split(' ').filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase() ?? '').join('')
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="font-semibold text-[#000000] dark:text-white flex items-center gap-1.5">
+                          <span className="truncate">{u.name}</span>
+                          <button
+                            type="button"
+                            onClick={() => openProfileEditor(u)}
+                            title={t('Modifier le profil', 'تعديل الملف', 'Edit profile')}
+                            className="w-6 h-6 rounded-full bg-[#F2F6FC] hover:bg-[#E2EAF4] text-[#1A3A7A] inline-flex items-center justify-center shrink-0"
+                          >
+                            <Pencil className="w-3 h-3" />
+                          </button>
+                        </div>
+                        <div className="text-[11px] text-[#64748B]">{getRoleLabel(u.role, u.roleLabel, language)} · PIN {u.pin}</div>
+                      </div>
+                    </div>
+                  </td>
+                  {permKeys.map((k) => (
+                    <td key={k} className="py-3 px-1.5 text-center">
+                      <button
+                        disabled={u.role === 'owner' || k === 'settings'}
+                        onClick={() => togglePerm(u, k)}
+                        className="text-sm disabled:opacity-70 hover:scale-110 transition-transform"
+                        title={
+                          u.role !== 'owner' && k === 'settings'
+                            ? t('Accès refusé - Propriétaire seul', 'تم رفض الوصول - المالك فقط', 'Access denied - Owner only')
+                            : t(`Basculer ${k}`, `تبديل ${translateTerm(k, language)}`, `Toggle ${translateTerm(k, language)}`)
+                        }
+                      >
+                        {u.role === 'owner' ? '✅' : k === 'settings' ? '❌' : u.permissions[k] ? '✅' : '❌'}
+                      </button>
+                    </td>
+                  ))}
+                  <td className="py-3 px-2">
+                    <div className="flex items-center gap-1">
+                      <input
+                        maxLength={4}
+                        placeholder="0000"
+                        value={newPins[u.id] || ''}
+                        onChange={(e) => setNewPins({ ...newPins, [u.id]: e.target.value.replace(/\D/g, '') })}
+                        className="mx-input w-16 px-2 py-1 text-center tabular-nums"
+                      />
+                      <button onClick={() => resetPin(u)} title={t('Changer PIN', 'تغيير PIN', 'Change PIN')} className="w-7 h-7 rounded-full bg-[#F2F6FC] text-[#000000] flex items-center justify-center"><KeyRound className="w-3.5 h-3.5" /></button>
+                    </div>
+                  </td>
+                  <td className="py-3 ps-2 text-end">
+                    {u.role !== 'owner' ? (
+                      <button
+                        onClick={() => toggleBlock(u)}
+                        className={`px-3 py-1 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 ${u.blocked ? 'bg-[#D6E2F0] text-[#1A3A7A]' : 'bg-[#F2F6FC] text-[#000000]'}`}
+                      >
+                        {u.blocked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
+                        {u.blocked ? t('Bloqué', 'محظور', 'Blocked') : t('Actif', 'نشط', 'Active')}
+                      </button>
+                    ) : (
+                      <span className="text-[11px] font-semibold text-[#1A3A7A]">{t('Maître', 'الرئيسي', 'Master')}</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       <div className="flex justify-end">

@@ -293,63 +293,94 @@ export const CaissePage: React.FC = () => {
         </p>
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <div className="mx-card p-4"><div className="text-xs text-[#64748B]">{t('Cash entré', 'النقد الداخل', 'Cash In')}</div><div className="text-xl font-bold tabular-nums text-[#000000] mt-1">{formatMAD(cashIn)}</div></div>
-        <div className="mx-card p-4"><div className="text-xs text-[#64748B]">{t('Virement', 'تحويل بنكي', 'Bank Transfer')}</div><div className="text-xl font-bold tabular-nums text-[#1A3A7A] mt-1">{formatMAD(virementIn)}</div></div>
-        <div className="mx-card p-4"><div className="text-xs text-[#64748B]">{t('Crédit', 'آجل', 'Credit')}</div><div className="text-xl font-bold tabular-nums text-[#1A3A7A] mt-1">{formatMAD(creditIn)}</div></div>
-        <div className="mx-card p-4"><div className="text-xs text-[#64748B]">{t('Dépenses Cash', 'مصاريف نقدية', 'Cash Expenses')}</div><div className="text-xl font-bold tabular-nums text-[#FF7A00] mt-1">−{formatMAD(expensesOut)}</div></div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div className="mx-card p-4 min-w-0"><div className="text-xs text-[#64748B]">{t('Cash entré', 'النقد الداخل', 'Cash In')}</div><div className="text-xl font-bold tabular-nums text-[#000000] mt-1 break-words">{formatMAD(cashIn)}</div></div>
+        <div className="mx-card p-4 min-w-0"><div className="text-xs text-[#64748B]">{t('Virement', 'تحويل بنكي', 'Bank Transfer')}</div><div className="text-xl font-bold tabular-nums text-[#1A3A7A] mt-1 break-words">{formatMAD(virementIn)}</div></div>
+        <div className="mx-card p-4 min-w-0"><div className="text-xs text-[#64748B]">{t('Crédit', 'آجل', 'Credit')}</div><div className="text-xl font-bold tabular-nums text-[#1A3A7A] mt-1 break-words">{formatMAD(creditIn)}</div></div>
+        <div className="mx-card p-4 min-w-0"><div className="text-xs text-[#64748B]">{t('Dépenses Cash', 'مصاريف نقدية', 'Cash Expenses')}</div><div className="text-xl font-bold tabular-nums text-[#FF7A00] mt-1 break-words">−{formatMAD(expensesOut)}</div></div>
       </div>
 
-      <form onSubmit={closeCaisse} className="mx-card p-5 space-y-4">
+      <form onSubmit={closeCaisse} className="mx-card p-4 sm:p-5 space-y-4">
         <div className="flex items-center gap-2 text-[16px] font-semibold text-[#0F2A4A] dark:text-white">
-          <Calculator className="w-5 h-5 text-[#1A3A7A]" /> {t('Fermer la caisse du jour', 'إغلاق صندوق اليوم', 'Close Today’s Register')}
+          <Calculator className="w-5 h-5 text-[#1A3A7A] shrink-0" /> {t('Fermer la caisse du jour', 'إغلاق صندوق اليوم', 'Close Today’s Register')}
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
-          <div className="p-3.5 rounded-2xl bg-[#F8FAFD] border border-[#E2EAF4]">
+          <div className="p-3.5 rounded-2xl bg-[#F8FAFD] border border-[#E2EAF4] min-w-0">
             <div className="text-xs text-[#64748B]">{t('Attendu dans la caisse', 'المبلغ المتوقع في الصندوق', 'Expected in Register')}</div>
-            <div className="text-[24px] font-bold tabular-nums text-[#000000]">{formatMAD(expectedCash)}</div>
+            <div className="text-[20px] sm:text-[24px] font-bold tabular-nums text-[#000000] break-words">{formatMAD(expectedCash)}</div>
           </div>
-          <label className="space-y-1 text-xs">
+          <label className="space-y-1 text-xs min-w-0">
             <span className="font-semibold text-[#000000]">{t('Montant réel compté (DH)', 'المبلغ الفعلي المعدود (درهم)', 'Actual Counted Amount (MAD)')}</span>
             <input type="number" value={actualCash} onChange={(e) => setActualCash(e.target.value)} className="mx-input w-full px-3 py-2.5 text-lg font-bold tabular-nums" />
           </label>
-          <div className={`p-3.5 rounded-2xl border ${diff === 0 ? 'bg-[#F2F6FC] border-[#D6E2F0] text-[#000000]' : diff < 0 ? 'bg-[#F2F6FC] border-[#C7D6EA] text-[#1A3A7A]' : 'bg-[#FFF4E8] border-[#D6E2F0] text-[#1A3A7A]'}`}>
+          <div className={`p-3.5 rounded-2xl border min-w-0 ${diff === 0 ? 'bg-[#F2F6FC] border-[#D6E2F0] text-[#000000]' : diff < 0 ? 'bg-[#F2F6FC] border-[#C7D6EA] text-[#1A3A7A]' : 'bg-[#FFF4E8] border-[#D6E2F0] text-[#1A3A7A]'}`}>
             <div className="text-xs font-medium">{translateTerm(status, language)}</div>
-            <div className="text-[24px] font-bold tabular-nums">{diff > 0 ? '+' : ''}{formatMAD(diff)}</div>
+            <div className="text-[20px] sm:text-[24px] font-bold tabular-nums break-words">{diff > 0 ? '+' : ''}{formatMAD(diff)}</div>
           </div>
         </div>
         <div className="flex flex-col sm:flex-row gap-3">
           <input value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('Remarque de clôture...', 'ملاحظة الإغلاق...', 'Closing note...')} className="mx-input flex-1 px-3 py-2 text-xs" />
-          <button type="submit" className="mx-btn-primary px-6 py-2.5 text-xs font-semibold">{t('Clôturer la caisse', 'إغلاق الصندوق', 'Close Register')}</button>
+          <button type="submit" className="mx-btn-primary px-6 py-2.5 text-xs font-semibold w-full sm:w-auto">{t('Clôturer la caisse', 'إغلاق الصندوق', 'Close Register')}</button>
         </div>
       </form>
 
-      <div className="mx-card p-5 overflow-x-auto">
+      <div className="mx-card p-4 sm:p-5 min-w-0">
         <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start mb-3">{t('Historique des clôtures', 'سجل الإغلاقات', 'Closing History')}</h2>
-        <table className="w-full text-start border-collapse text-xs">
-          <thead>
-            <tr className="border-b border-[#E2EAF4] text-[#777777]">
-              <th className="py-2 pe-2 text-start">{t('Date', 'التاريخ', 'Date')}</th>
-              <th className="py-2 px-2 text-end">{t('Attendu', 'المتوقع', 'Expected')}</th>
-              <th className="py-2 px-2 text-end">{t('Trouvé', 'الموجود', 'Counted')}</th>
-              <th className="py-2 px-2 text-end">{t('Écart', 'الفارق', 'Variance')}</th>
-              <th className="py-2 px-2 text-start">{t('État', 'الحالة', 'Status')}</th>
-              <th className="py-2 ps-2 text-start">{t('Par', 'بواسطة', 'By')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {state.caisseHistory.map((c) => (
-              <tr key={c.id} className="border-b border-[#F2F6FC] last:border-0">
-                <td className="py-2.5 pe-2 tabular-nums">{c.date}</td>
-                <td className="py-2.5 px-2 text-end tabular-nums">{formatMAD(c.expectedCash)}</td>
-                <td className="py-2.5 px-2 text-end tabular-nums font-bold">{formatMAD(c.actualCash)}</td>
-                <td className={`py-2.5 px-2 text-end tabular-nums font-bold ${c.difference < 0 ? 'text-[#FF7A00]' : 'text-[#000000]'}`}>{c.difference > 0 ? '+' : ''}{formatMAD(c.difference)}</td>
-                <td className="py-2.5 px-2 font-semibold">{translateTerm(c.status, language)}</td>
-                <td className="py-2.5 ps-2 text-[#64748B]">{c.closedBy}</td>
+        {/* Mobile Cards */}
+        <div className="md:hidden space-y-3">
+          {state.caisseHistory.map((c) => (
+            <div key={c.id} className="rounded-2xl border border-[#E2EAF4] dark:border-white/10 bg-[#F8FAFD] dark:bg-white/5 p-3.5 space-y-2 text-xs">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="font-bold text-[#0F2A4A] dark:text-white tabular-nums">{c.date}</div>
+                  <div className="text-[#64748B]">{c.closedBy}</div>
+                </div>
+                <span className="font-semibold text-[#1A3A7A] dark:text-white shrink-0">{translateTerm(c.status, language)}</span>
+              </div>
+              <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[#E2EAF4] dark:border-white/10 tabular-nums">
+                <div className="min-w-0">
+                  <div className="text-[#64748B] text-[11px]">{t('Attendu', 'المتوقع', 'Expected')}</div>
+                  <div className="font-medium break-words">{formatMAD(c.expectedCash)}</div>
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[#64748B] text-[11px]">{t('Trouvé', 'الموجود', 'Counted')}</div>
+                  <div className="font-bold break-words">{formatMAD(c.actualCash)}</div>
+                </div>
+                <div className="min-w-0 text-end">
+                  <div className="text-[#64748B] text-[11px]">{t('Écart', 'الفارق', 'Variance')}</div>
+                  <div className={`font-bold break-words ${c.difference < 0 ? 'text-[#FF7A00]' : 'text-[#000000] dark:text-white'}`}>{c.difference > 0 ? '+' : ''}{formatMAD(c.difference)}</div>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+        {/* Desktop Table */}
+        <div className="hidden md:block overflow-x-auto">
+          <table className="w-full text-start border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-[#E2EAF4] text-[#777777]">
+                <th className="py-2 pe-2 text-start">{t('Date', 'التاريخ', 'Date')}</th>
+                <th className="py-2 px-2 text-end">{t('Attendu', 'المتوقع', 'Expected')}</th>
+                <th className="py-2 px-2 text-end">{t('Trouvé', 'الموجود', 'Counted')}</th>
+                <th className="py-2 px-2 text-end">{t('Écart', 'الفارق', 'Variance')}</th>
+                <th className="py-2 px-2 text-start">{t('État', 'الحالة', 'Status')}</th>
+                <th className="py-2 ps-2 text-start">{t('Par', 'بواسطة', 'By')}</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {state.caisseHistory.map((c) => (
+                <tr key={c.id} className="border-b border-[#F2F6FC] last:border-0">
+                  <td className="py-2.5 pe-2 tabular-nums">{c.date}</td>
+                  <td className="py-2.5 px-2 text-end tabular-nums">{formatMAD(c.expectedCash)}</td>
+                  <td className="py-2.5 px-2 text-end tabular-nums font-bold">{formatMAD(c.actualCash)}</td>
+                  <td className={`py-2.5 px-2 text-end tabular-nums font-bold ${c.difference < 0 ? 'text-[#FF7A00]' : 'text-[#000000]'}`}>{c.difference > 0 ? '+' : ''}{formatMAD(c.difference)}</td>
+                  <td className="py-2.5 px-2 font-semibold">{translateTerm(c.status, language)}</td>
+                  <td className="py-2.5 ps-2 text-[#64748B]">{c.closedBy}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );
@@ -463,31 +494,51 @@ export const ReturnsPage: React.FC = () => {
           </button>
         </form>
 
-        <div className="mx-card p-5 lg:col-span-2 overflow-x-auto">
-          <table className="w-full text-start border-collapse text-xs">
-            <thead>
-              <tr className="border-b border-[#E2EAF4] text-[#777777]">
-                <th className="py-2 pe-2 text-start">{t('N°', 'الرقم', 'No.')}</th>
-                <th className="py-2 px-2 text-start">{t('Client', 'العميل', 'Client')}</th>
-                <th className="py-2 px-2 text-start">{t('Produit', 'المنتج', 'Product')}</th>
-                <th className="py-2 px-2 text-start">{t('État', 'الحالة', 'Condition')}</th>
-                <th className="py-2 px-2 text-start">{t('Règlement', 'التسوية', 'Settlement')}</th>
-                <th className="py-2 ps-2 text-end">{t('Montant', 'المبلغ', 'Amount')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {state.returns.map((r) => (
-                <tr key={r.id} className="border-b border-[#F2F6FC] last:border-0">
-                  <td className="py-2.5 pe-2 font-semibold text-[#000000] tabular-nums">{r.number}</td>
-                  <td className="py-2.5 px-2">{r.clientName}</td>
-                  <td className="py-2.5 px-2">{r.qty}× {r.productName}</td>
-                  <td className={`py-2.5 px-2 font-semibold ${r.condition === 'Endommagé' ? 'text-[#FF7A00]' : 'text-[#1A3A7A]'}`}>{translateTerm(r.condition, language)}</td>
-                  <td className="py-2.5 px-2">{translateTerm(r.refundMethod, language)}</td>
-                  <td className="py-2.5 ps-2 text-end tabular-nums font-bold">{formatMAD(r.totalAmount)}</td>
+        <div className="mx-card p-4 sm:p-5 lg:col-span-2 min-w-0">
+          {/* Mobile Cards */}
+          <div className="md:hidden space-y-3">
+            {state.returns.map((r) => (
+              <div key={r.id} className="rounded-2xl border border-[#E2EAF4] dark:border-white/10 bg-[#F8FAFD] dark:bg-white/5 p-3.5 space-y-1.5 text-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="font-bold text-[#0F2A4A] dark:text-white tabular-nums">{r.number}</span>
+                  <span className="font-bold tabular-nums shrink-0">{formatMAD(r.totalAmount)}</span>
+                </div>
+                <div className="font-medium text-[#0F2A4A] dark:text-white break-words">{r.clientName}</div>
+                <div className="text-[#64748B] break-words">{r.qty}× {r.productName}</div>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-[#E2EAF4] dark:border-white/10">
+                  <span className={`font-semibold ${r.condition === 'Endommagé' ? 'text-[#FF7A00]' : 'text-[#1A3A7A]'}`}>{translateTerm(r.condition, language)}</span>
+                  <span className="text-[#64748B]">{translateTerm(r.refundMethod, language)}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+          {/* Desktop Table */}
+          <div className="hidden md:block overflow-x-auto">
+            <table className="w-full text-start border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-[#E2EAF4] text-[#777777]">
+                  <th className="py-2 pe-2 text-start">{t('N°', 'الرقم', 'No.')}</th>
+                  <th className="py-2 px-2 text-start">{t('Client', 'العميل', 'Client')}</th>
+                  <th className="py-2 px-2 text-start">{t('Produit', 'المنتج', 'Product')}</th>
+                  <th className="py-2 px-2 text-start">{t('État', 'الحالة', 'Condition')}</th>
+                  <th className="py-2 px-2 text-start">{t('Règlement', 'التسوية', 'Settlement')}</th>
+                  <th className="py-2 ps-2 text-end">{t('Montant', 'المبلغ', 'Amount')}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {state.returns.map((r) => (
+                  <tr key={r.id} className="border-b border-[#F2F6FC] last:border-0">
+                    <td className="py-2.5 pe-2 font-semibold text-[#000000] tabular-nums">{r.number}</td>
+                    <td className="py-2.5 px-2">{r.clientName}</td>
+                    <td className="py-2.5 px-2">{r.qty}× {r.productName}</td>
+                    <td className={`py-2.5 px-2 font-semibold ${r.condition === 'Endommagé' ? 'text-[#FF7A00]' : 'text-[#1A3A7A]'}`}>{translateTerm(r.condition, language)}</td>
+                    <td className="py-2.5 px-2">{translateTerm(r.refundMethod, language)}</td>
+                    <td className="py-2.5 ps-2 text-end tabular-nums font-bold">{formatMAD(r.totalAmount)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
     </div>
@@ -537,46 +588,68 @@ export const ExpensesPage: React.FC = () => {
         <div className="mx-card p-4 bg-[#FF7A00] text-white border-[#FF7A00]"><div className="text-xs text-[#F2F6FC]">{t('Net (Ventes − Dépenses)', 'الصافي (المبيعات − المصاريف)', 'Net (Sales − Expenses)')}</div><div className="text-xl font-bold tabular-nums">{formatMAD(net)}</div></div>
       </div>
 
-      <form onSubmit={addExpense} className="mx-card p-4 flex flex-wrap items-center gap-2.5 text-xs">
-        <select value={cat} onChange={(e) => setCat(e.target.value as ExpenseCategory)} className="mx-input px-3 py-2">
+      <form onSubmit={addExpense} className="mx-card p-4 flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2.5 text-xs">
+        <select value={cat} onChange={(e) => setCat(e.target.value as ExpenseCategory)} className="mx-input w-full sm:w-auto px-3 py-2">
           {(['Marchandise', 'Loyer', 'Livraison', 'Publicité', 'Carburant', 'Vidange', 'Réparation'] as ExpenseCategory[]).map((c) => (
             <option key={c} value={c}>{translateTerm(c, language)}</option>
           ))}
         </select>
-        <input required value={desc} onChange={(e) => setDesc(e.target.value)} placeholder={t('Description de la dépense...', 'وصف المصروف...', 'Expense description...')} className="mx-input flex-1 min-w-[180px] px-3 py-2" />
-        <input type="number" min={1} value={amount} onChange={(e) => setAmount(Number(e.target.value))} className="mx-input w-28 px-3 py-2 tabular-nums" />
-        <select value={payment} onChange={(e) => setPayment(e.target.value as 'Cash' | 'Virement')} className="mx-input px-3 py-2">
-          <option value="Cash">{translateTerm('Cash', language)}</option>
-          <option value="Virement">{translateTerm('Virement', language)}</option>
-        </select>
-        <button type="submit" className="mx-btn-primary px-5 py-2 font-semibold inline-flex items-center gap-1">
+        <input required value={desc} onChange={(e) => setDesc(e.target.value)} placeholder={t('Description de la dépense...', 'وصف المصروف...', 'Expense description...')} className="mx-input w-full sm:flex-1 sm:min-w-[180px] px-3 py-2" />
+        <div className="flex items-center gap-2 w-full sm:w-auto">
+          <input type="number" min={1} value={amount} onChange={(e) => setAmount(Number(e.target.value))} className="mx-input flex-1 sm:flex-none sm:w-28 px-3 py-2 tabular-nums" />
+          <select value={payment} onChange={(e) => setPayment(e.target.value as 'Cash' | 'Virement')} className="mx-input flex-1 sm:flex-none px-3 py-2">
+            <option value="Cash">{translateTerm('Cash', language)}</option>
+            <option value="Virement">{translateTerm('Virement', language)}</option>
+          </select>
+        </div>
+        <button type="submit" className="mx-btn-primary w-full sm:w-auto px-5 py-2 font-semibold inline-flex items-center justify-center gap-1">
           <Plus className="w-3.5 h-3.5" /> {t('Ajouter', 'إضافة', 'Add')}
         </button>
       </form>
 
-      <div className="mx-card p-5 overflow-x-auto">
-        <table className="w-full text-start border-collapse text-xs">
-          <thead>
-            <tr className="border-b border-[#E2EAF4] text-[#777777]">
-              <th className="py-2 pe-2 text-start">{t('Date', 'التاريخ', 'Date')}</th>
-              <th className="py-2 px-2 text-start">{t('Catégorie', 'الفئة', 'Category')}</th>
-              <th className="py-2 px-2 text-start">{t('Description', 'الوصف', 'Description')}</th>
-              <th className="py-2 px-2 text-start">{t('Mode', 'طريقة الدفع', 'Method')}</th>
-              <th className="py-2 ps-2 text-end">{t('Montant', 'المبلغ', 'Amount')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {state.expenses.map((ex) => (
-              <tr key={ex.id} className="border-b border-[#F2F6FC] last:border-0">
-                <td className="py-2.5 pe-2 tabular-nums text-[#64748B]">{ex.date}</td>
-                <td className="py-2.5 px-2 font-semibold text-[#000000]">{translateTerm(ex.category, language)}</td>
-                <td className="py-2.5 px-2">{translateTerm(ex.description, language)}</td>
-                <td className="py-2.5 px-2">{translateTerm(ex.payment, language)}</td>
-                <td className="py-2.5 ps-2 text-end tabular-nums font-bold text-[#FF7A00]">−{formatMAD(ex.amount)}</td>
+      <div className="mx-card p-4 sm:p-5 min-w-0">
+        {/* Mobile Cards */}
+        <div className="md:hidden space-y-3">
+          {state.expenses.map((ex) => (
+            <div key={ex.id} className="rounded-2xl border border-[#E2EAF4] dark:border-white/10 bg-[#F8FAFD] dark:bg-white/5 p-3.5 space-y-1.5 text-xs">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="font-bold text-[#0F2A4A] dark:text-white break-words">{translateTerm(ex.category, language)}</div>
+                  <div className="text-[#64748B] tabular-nums">{ex.date} · {translateTerm(ex.payment, language)}</div>
+                </div>
+                <span className="font-bold text-[#FF7A00] tabular-nums shrink-0">−{formatMAD(ex.amount)}</span>
+              </div>
+              <div className="text-[#334155] dark:text-slate-200 break-words pt-1 border-t border-[#E2EAF4] dark:border-white/10">
+                {translateTerm(ex.description, language)}
+              </div>
+            </div>
+          ))}
+        </div>
+        {/* Desktop Table */}
+        <div className="hidden md:block overflow-x-auto">
+          <table className="w-full text-start border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-[#E2EAF4] text-[#777777]">
+                <th className="py-2 pe-2 text-start">{t('Date', 'التاريخ', 'Date')}</th>
+                <th className="py-2 px-2 text-start">{t('Catégorie', 'الفئة', 'Category')}</th>
+                <th className="py-2 px-2 text-start">{t('Description', 'الوصف', 'Description')}</th>
+                <th className="py-2 px-2 text-start">{t('Mode', 'طريقة الدفع', 'Method')}</th>
+                <th className="py-2 ps-2 text-end">{t('Montant', 'المبلغ', 'Amount')}</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {state.expenses.map((ex) => (
+                <tr key={ex.id} className="border-b border-[#F2F6FC] last:border-0">
+                  <td className="py-2.5 pe-2 tabular-nums text-[#64748B]">{ex.date}</td>
+                  <td className="py-2.5 px-2 font-semibold text-[#000000]">{translateTerm(ex.category, language)}</td>
+                  <td className="py-2.5 px-2">{translateTerm(ex.description, language)}</td>
+                  <td className="py-2.5 px-2">{translateTerm(ex.payment, language)}</td>
+                  <td className="py-2.5 ps-2 text-end tabular-nums font-bold text-[#FF7A00]">−{formatMAD(ex.amount)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );
@@ -653,21 +726,21 @@ export const DebtsPage: React.FC = () => {
         <div className="text-[16px] font-semibold text-[#0F2A4A] dark:text-white">
           {t('Testeur de blocage plafond', 'مختبر حظر سقف الائتمان', 'Credit Limit Block Simulator')}
         </div>
-        <div className="flex flex-wrap gap-3 text-xs items-center">
-          <select value={simClientId} onChange={(e) => setSimClientId(e.target.value)} className="mx-input px-3 py-2">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap gap-3 text-xs sm:items-center">
+          <select value={simClientId} onChange={(e) => setSimClientId(e.target.value)} className="mx-input w-full sm:w-auto sm:max-w-full px-3 py-2">
             {state.clients.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name} ({t('dette', 'الدين', 'debt')} {c.debt} / {t('plafond', 'السقف', 'limit')} {c.creditLimit})
               </option>
             ))}
           </select>
-          <input type="number" value={simOrderAmount} onChange={(e) => setSimOrderAmount(Number(e.target.value))} className="mx-input w-32 px-3 py-2 tabular-nums" />
-          <span className="text-[#777777] tabular-nums">{t('Total projeté', 'المجموع المتوقع', 'Projected Total')} : <strong>{formatMAD(projected)}</strong></span>
+          <input type="number" value={simOrderAmount} onChange={(e) => setSimOrderAmount(Number(e.target.value))} className="mx-input w-full sm:w-32 px-3 py-2 tabular-nums" />
+          <span className="text-[#777777] tabular-nums break-words">{t('Total projeté', 'المجموع المتوقع', 'Projected Total')} : <strong>{formatMAD(projected)}</strong></span>
         </div>
         {blocked ? (
           <div className="p-3.5 rounded-2xl bg-[#F2F6FC] border border-[#C7D6EA] text-xs text-[#1A3A7A] flex flex-wrap items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 font-semibold">
-              <AlertTriangle className="w-4 h-4" />
+            <span className="inline-flex items-center gap-1.5 font-semibold break-words">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
               {t(
                 `BLOQUÉ : Client dépasse le plafond (${formatMAD(projected)} > ${formatMAD(simClient?.creditLimit || 0)}). Il doit payer l’ancien d’abord.`,
                 `محظور: العميل تجاوز السقف (${formatMAD(projected)} > ${formatMAD(simClient?.creditLimit || 0)}). يجب تسديد الرصيد السابق أولًا.`,
@@ -675,13 +748,13 @@ export const DebtsPage: React.FC = () => {
               )}
             </span>
             {isOwner && simClient && (
-              <button onClick={() => updateLimit(simClient.id, projected + 1000)} className="px-3 py-1.5 rounded-full bg-[#FF7A00] text-white font-semibold">
+              <button onClick={() => updateLimit(simClient.id, projected + 1000)} className="px-3 py-1.5 rounded-full bg-[#FF7A00] text-white font-semibold shrink-0">
                 {t('Augmenter plafond', 'رفع السقف', 'Increase Limit')}
               </button>
             )}
           </div>
         ) : nearLimit ? (
-          <div className="p-3.5 rounded-2xl bg-[#F2F6FC] border border-[#C7D6EA] text-xs text-[#1A3A7A] font-semibold">
+          <div className="p-3.5 rounded-2xl bg-[#F2F6FC] border border-[#C7D6EA] text-xs text-[#1A3A7A] font-semibold break-words">
             {t(
               `Alerte 80% : Client presque au plafond (${formatMAD((simClient?.creditLimit || 0) - projected)} restants).`,
               `تنبيه 80%: العميل قريب من السقف (المتبقي ${formatMAD((simClient?.creditLimit || 0) - projected)}).`,
@@ -690,40 +763,42 @@ export const DebtsPage: React.FC = () => {
           </div>
         ) : (
           <div className="p-3.5 rounded-2xl bg-[#F2F6FC] border border-[#D6E2F0] text-xs text-[#000000] font-semibold inline-flex items-center gap-1.5">
-            <CheckCircle2 className="w-4 h-4" /> {t('Autorisé dans le plafond crédit.', 'مسموح ضمن سقف الائتمان.', 'Allowed within credit limit.')}
+            <CheckCircle2 className="w-4 h-4 shrink-0" /> {t('Autorisé dans le plafond crédit.', 'مسموح ضمن سقف الائتمان.', 'Allowed within credit limit.')}
           </div>
         )}
       </div>
 
-      {/* Clients Debt Table */}
-      <div className="mx-card p-5 space-y-3 overflow-x-auto">
-        <div className="flex items-center justify-between gap-2">
+      {/* Clients Debt — Cards on mobile, Table on desktop */}
+      <div className="mx-card p-4 sm:p-5 space-y-3 min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">{t('Détail par client', 'التفاصيل حسب العميل', 'Breakdown by Client')}</h2>
           <div className="flex items-center gap-2 text-xs">
             <span>{t('Montant encaissé', 'المبلغ المحصّل', 'Payment Amount')} :</span>
             <input type="number" value={payAmount} onChange={(e) => setPayAmount(Number(e.target.value))} className="mx-input w-24 px-2.5 py-1 tabular-nums" />
           </div>
         </div>
-        <table className="w-full text-start border-collapse text-xs">
-          <thead>
-            <tr className="border-b border-[#E2EAF4] text-[#777777]">
-              <th className="py-2 pe-2 text-start">{t('Client', 'العميل', 'Client')}</th>
-              <th className="py-2 px-2 text-start">{t('Depuis', 'منذ', 'Since')}</th>
-              <th className="py-2 px-2 text-end">{t('Dette', 'الدين', 'Debt')}</th>
-              <th className="py-2 px-2 text-end">{t('Plafond', 'السقف', 'Limit')}</th>
-              <th className="py-2 px-2 text-start">{t('Utilisation', 'الاستخدام', 'Usage')}</th>
-              <th className="py-2 ps-2 text-end">{t('Actions', 'إجراءات', 'Actions')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {state.clients.map((c) => {
-              const pct = c.creditLimit > 0 ? Math.min(100, Math.round((c.debt / c.creditLimit) * 100)) : c.debt > 0 ? 100 : 0;
-              return (
-                <tr key={c.id} className="border-b border-[#F2F6FC] last:border-0">
-                  <td className="py-3 pe-2 font-semibold text-[#000000] dark:text-white">{c.name}</td>
-                  <td className="py-3 px-2 tabular-nums text-[#64748B]">{c.debtSince || '—'}</td>
-                  <td className="py-3 px-2 text-end tabular-nums font-bold text-[#1A3A7A]">{formatMAD(c.debt)}</td>
-                  <td className="py-3 px-2 text-end tabular-nums">
+        {/* Mobile Cards */}
+        <div className="md:hidden space-y-3">
+          {state.clients.map((c) => {
+            const pct = c.creditLimit > 0 ? Math.min(100, Math.round((c.debt / c.creditLimit) * 100)) : c.debt > 0 ? 100 : 0;
+            return (
+              <div key={c.id} className="rounded-2xl border border-[#E2EAF4] dark:border-white/10 bg-[#F8FAFD] dark:bg-white/5 p-3.5 space-y-2.5 text-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-bold text-[#0F2A4A] dark:text-white break-words">{c.name}</div>
+                    <div className="text-[#64748B] tabular-nums">{t('Depuis', 'منذ', 'Since')}: {c.debtSince || '—'}</div>
+                  </div>
+                  <div className="text-end shrink-0">
+                    <div className="font-bold text-[#1A3A7A] dark:text-white tabular-nums">{formatMAD(c.debt)}</div>
+                    <div className="text-[10px] text-[#64748B] tabular-nums">{pct}%</div>
+                  </div>
+                </div>
+                <div className="h-2 bg-[#E8EEF8] rounded-full overflow-hidden">
+                  <div className="h-full rounded-full bg-[#FF7A00]" style={{ width: `${pct}%` }} />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#E2EAF4] dark:border-white/10">
+                  <div className="flex items-center gap-1.5 text-[#64748B]">
+                    <span>{t('Plafond', 'السقف', 'Limit')}:</span>
                     {isOwner ? (
                       <input
                         type="number"
@@ -732,25 +807,67 @@ export const DebtsPage: React.FC = () => {
                         className="mx-input w-24 px-2 py-1 text-end tabular-nums"
                       />
                     ) : (
-                      formatMAD(c.creditLimit)
+                      <span className="font-semibold text-[#0F2A4A] dark:text-white tabular-nums">{formatMAD(c.creditLimit)}</span>
                     )}
-                  </td>
-                  <td className="py-3 px-2 w-32">
-                    <div className="h-2 bg-[#E8EEF8] rounded-full overflow-hidden">
-                      <div className="h-full rounded-full bg-[#FF7A00]" style={{ width: `${pct}%` }} />
-                    </div>
-                    <div className="text-[10px] tabular-nums text-[#64748B] mt-0.5">{pct}%</div>
-                  </td>
-                  <td className="py-3 ps-2 text-end">
-                    <button disabled={c.debt === 0} onClick={() => payClientDebt(c.id, payAmount)} className="mx-btn-outline px-3 py-1 text-[11px] font-semibold disabled:opacity-40">
-                      {t('Encaisser', 'تحصيل', 'Collect')}
-                    </button>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+                  </div>
+                  <button disabled={c.debt === 0} onClick={() => payClientDebt(c.id, payAmount)} className="mx-btn-outline px-3 py-1.5 text-[11px] font-semibold disabled:opacity-40 shrink-0">
+                    {t('Encaisser', 'تحصيل', 'Collect')}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        {/* Desktop Table */}
+        <div className="hidden md:block overflow-x-auto">
+          <table className="w-full text-start border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-[#E2EAF4] text-[#777777]">
+                <th className="py-2 pe-2 text-start">{t('Client', 'العميل', 'Client')}</th>
+                <th className="py-2 px-2 text-start">{t('Depuis', 'منذ', 'Since')}</th>
+                <th className="py-2 px-2 text-end">{t('Dette', 'الدين', 'Debt')}</th>
+                <th className="py-2 px-2 text-end">{t('Plafond', 'السقف', 'Limit')}</th>
+                <th className="py-2 px-2 text-start">{t('Utilisation', 'الاستخدام', 'Usage')}</th>
+                <th className="py-2 ps-2 text-end">{t('Actions', 'إجراءات', 'Actions')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {state.clients.map((c) => {
+                const pct = c.creditLimit > 0 ? Math.min(100, Math.round((c.debt / c.creditLimit) * 100)) : c.debt > 0 ? 100 : 0;
+                return (
+                  <tr key={c.id} className="border-b border-[#F2F6FC] last:border-0">
+                    <td className="py-3 pe-2 font-semibold text-[#000000] dark:text-white">{c.name}</td>
+                    <td className="py-3 px-2 tabular-nums text-[#64748B]">{c.debtSince || '—'}</td>
+                    <td className="py-3 px-2 text-end tabular-nums font-bold text-[#1A3A7A]">{formatMAD(c.debt)}</td>
+                    <td className="py-3 px-2 text-end tabular-nums">
+                      {isOwner ? (
+                        <input
+                          type="number"
+                          value={c.creditLimit}
+                          onChange={(e) => updateLimit(c.id, Number(e.target.value))}
+                          className="mx-input w-24 px-2 py-1 text-end tabular-nums"
+                        />
+                      ) : (
+                        formatMAD(c.creditLimit)
+                      )}
+                    </td>
+                    <td className="py-3 px-2 w-32">
+                      <div className="h-2 bg-[#E8EEF8] rounded-full overflow-hidden">
+                        <div className="h-full rounded-full bg-[#FF7A00]" style={{ width: `${pct}%` }} />
+                      </div>
+                      <div className="text-[10px] tabular-nums text-[#64748B] mt-0.5">{pct}%</div>
+                    </td>
+                    <td className="py-3 ps-2 text-end">
+                      <button disabled={c.debt === 0} onClick={() => payClientDebt(c.id, payAmount)} className="mx-btn-outline px-3 py-1 text-[11px] font-semibold disabled:opacity-40">
+                        {t('Encaisser', 'تحصيل', 'Collect')}
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );

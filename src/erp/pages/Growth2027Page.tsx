@@ -430,42 +430,64 @@ export const Growth2027Page: React.FC = () => {
             )}
           </div>
 
-          <div className="mx-card p-5 overflow-x-auto">
+          <div className="mx-card p-4 sm:p-5 min-w-0">
             <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start mb-3">
               {t('Date estimée de rupture par produit', 'تاريخ النفاد المتوقع لكل منتج', 'Estimated Stockout Date by Product')}
             </h2>
-            <table className="w-full text-start border-collapse text-xs">
-              <thead>
-                <tr className="border-b border-[#C7D6EA] text-[#1A3A7A]">
-                  <th className="py-2 pe-2 text-start">{t('Produit', 'المنتج', 'Product')}</th>
-                  <th className="py-2 px-2 text-end">{t('Stock', 'المخزون', 'Stock')}</th>
-                  <th className="py-2 px-2 text-end">{t('Vitesse / jour', 'البيع / يوم', 'Velocity / day')}</th>
-                  <th className="py-2 px-2 text-end">{t('Rupture prévue', 'تاريخ النفاد', 'Est. Stockout')}</th>
-                  <th className="py-2 ps-2 text-end">{t('À commander', 'للطلب', 'Reorder')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {stockForecast.map((row) => (
-                  <tr key={row.product.id} className="border-b border-[#E8EEF8] last:border-0">
-                    <td className="py-2.5 pe-2 font-semibold text-[#1A3A7A] dark:text-white">
-                      {row.product.name} ({row.product.size})
-                    </td>
-                    <td className="py-2.5 px-2 text-end tabular-nums">{row.total} {t('u.', 'وحدة', 'u.')}</td>
-                    <td className="py-2.5 px-2 text-end tabular-nums text-[#777777]">{row.dailyVelocity}/{t('j', 'ي', 'd')}</td>
-                    <td className="py-2.5 px-2 text-end whitespace-nowrap">
-                      <span
-                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${ row.urgency === 'critical' || row.urgency === 'high' ? 'bg-[#FFF4E8] text-[#1A3A7A]' : 'bg-[#E8EEF8] text-[#1A3A7A]' }`}
-                      >
-                        {row.total === 0 ? row.outDateLabel : `${row.daysLeft}${t('j', 'ي', 'd')} · ${row.outDateLabel}`}
-                      </span>
-                    </td>
-                    <td className="py-2.5 ps-2 text-end tabular-nums font-bold text-[#1A3A7A]">
-                      {row.reorderQty > 0 ? `+${row.reorderQty} ${t('u.', 'وحدة', 'u.')}` : 'OK'}
-                    </td>
+            {/* Mobile Cards */}
+            <div className="md:hidden space-y-2.5">
+              {stockForecast.map((row) => (
+                <div key={row.product.id} className="rounded-2xl border border-[#E2EAF4] dark:border-white/10 bg-[#F8FAFD] dark:bg-white/5 p-3 space-y-2 text-xs">
+                  <div className="font-bold text-[#1A3A7A] dark:text-white break-words">
+                    {row.product.name} ({row.product.size})
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 tabular-nums">
+                    <span className="text-[#64748B]">{row.total} {t('u.', 'وحدة', 'u.')} · {row.dailyVelocity}/{t('j', 'ي', 'd')}</span>
+                    <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${ row.urgency === 'critical' || row.urgency === 'high' ? 'bg-[#FFF4E8] text-[#1A3A7A]' : 'bg-[#E8EEF8] text-[#1A3A7A]' }`}>
+                      {row.total === 0 ? row.outDateLabel : `${row.daysLeft}${t('j', 'ي', 'd')} · ${row.outDateLabel}`}
+                    </span>
+                  </div>
+                  <div className="text-end font-bold text-[#1A3A7A] tabular-nums pt-1 border-t border-[#E2EAF4] dark:border-white/10">
+                    {t('À commander', 'للطلب', 'Reorder')}: {row.reorderQty > 0 ? `+${row.reorderQty} ${t('u.', 'وحدة', 'u.')}` : 'OK'}
+                  </div>
+                </div>
+              ))}
+            </div>
+            {/* Desktop Table */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-start border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-[#C7D6EA] text-[#1A3A7A]">
+                    <th className="py-2 pe-2 text-start">{t('Produit', 'المنتج', 'Product')}</th>
+                    <th className="py-2 px-2 text-end">{t('Stock', 'المخزون', 'Stock')}</th>
+                    <th className="py-2 px-2 text-end">{t('Vitesse / jour', 'البيع / يوم', 'Velocity / day')}</th>
+                    <th className="py-2 px-2 text-end">{t('Rupture prévue', 'تاريخ النفاد', 'Est. Stockout')}</th>
+                    <th className="py-2 ps-2 text-end">{t('À commander', 'للطلب', 'Reorder')}</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {stockForecast.map((row) => (
+                    <tr key={row.product.id} className="border-b border-[#E8EEF8] last:border-0">
+                      <td className="py-2.5 pe-2 font-semibold text-[#1A3A7A] dark:text-white">
+                        {row.product.name} ({row.product.size})
+                      </td>
+                      <td className="py-2.5 px-2 text-end tabular-nums">{row.total} {t('u.', 'وحدة', 'u.')}</td>
+                      <td className="py-2.5 px-2 text-end tabular-nums text-[#777777]">{row.dailyVelocity}/{t('j', 'ي', 'd')}</td>
+                      <td className="py-2.5 px-2 text-end whitespace-nowrap">
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${ row.urgency === 'critical' || row.urgency === 'high' ? 'bg-[#FFF4E8] text-[#1A3A7A]' : 'bg-[#E8EEF8] text-[#1A3A7A]' }`}
+                        >
+                          {row.total === 0 ? row.outDateLabel : `${row.daysLeft}${t('j', 'ي', 'd')} · ${row.outDateLabel}`}
+                        </span>
+                      </td>
+                      <td className="py-2.5 ps-2 text-end tabular-nums font-bold text-[#1A3A7A]">
+                        {row.reorderQty > 0 ? `+${row.reorderQty} ${t('u.', 'وحدة', 'u.')}` : 'OK'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}

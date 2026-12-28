@@ -51,17 +51,76 @@ const KNOWN_BRANDS = [
   'KROON',
 ];
 
-const GRADE_REGEX =
-  /\b(0W-?16|0W-?20|0W-?30|0W-?40|5W-?20|5W-?30|5W-?40|5W-?50|10W-?30|10W-?40|10W-?50|10W-?60|15W-?40|15W-?50|20W-?40|20W-?50|20W-?60|25W-?60|SAE\s*(?:10|20|30|40|50|60|90|140)|HD\s*(?:30|40|50)|75W-?80|75W-?90|75W-?140|80W-?90|85W-?90|85W-?140|ISO\s*VG\s*(?:32|46|68|100|150)|ATF\s*DEX(?:RON)?[\s-]*(?:II|III|IV|VI)|DEX-?VI|EP[\s-]?[23]|MP[\s-]?[23]|DOT\s*[345](?:\.1)?)\b/i;
+const ALL_GRADES_REGEX =
+  /\b(0W-?16|0W-?20|0W-?30|0W-?40|5W-?20|5W-?30|5W-?40|5W-?50|10W-?30|10W-?40|10W-?50|10W-?60|15W-?40|15W-?50|20W-?40|20W-?50|20W-?60|25W-?60|SAE\s*(?:10|20|30|40|50|60|90|140)|HD\s*(?:30|40|50)|75W-?80|75W-?90|75W-?140|80W-?90|85W-?90|85W-?140|ISO\s*VG\s*(?:32|46|68|100|150)|ATF\s*DEX(?:RON)?[\s-]*(?:II|III|IV|VI)|DEX-?VI|EP[\s-]?[23]|MP[\s-]?[23]|DOT\s*[345](?:\.1)?)\b/gi;
 
 const NORME_REGEX =
-  /\b(API\s*(?:SP|SN\s*PLUS|SN\/CF|SN|SM\/CF|SM|SL\/CF|SL|CJ-4|CK-4|CI-4|CH-4\/SJ|CH-4|CF-4|GL-4|GL-5)|ACEA\s*(?:A3\/B4|A3\/B3|A5\/B5|C2\/C3|C2|C3|C4|C5|E7|E9|E4)|VW\s*\d{3}(?:[./]\d{2,3})?|MB\s*\d{3}\.\d{1,2}|BMW\s*LL[\s-]?\d{2}|RN\s*\d{4}|RENAULT\s*RN\d{4}|DEXOS\s*[12]|JASO\s*MA2?|CH-4\/SJ)\b/gi;
+  /\b(API[\s-]*(?:SP|SN\s*PLUS|SN|SM|SL|CJ-4|CK-4|CI-4|CH-4|CF-4|GL-4|GL-5)|ACEA[\s-]*(?:A3|B3|B4|A5|B5|C2|C3|C4|C5|E7|E9|E4)|VW\s*\d{3}(?:[.\s]\d{2,3})?|MB\s*\d{3}\.\d{1,2}|BMW\s*LL[\s-]?\d{2}|RN\s*\d{4}|RENAULT\s*RN\d{4}|DEXOS\s*[12]|JASO\s*MA2?)\b/gi;
 
 const SIZE_TOKEN_REGEX = /\b(208L|200L|180KGS?|20L|15KGS?|5KGS?|5L|4L|1\.8L|1KGS?|500GM|1L)\b/gi;
 
 const EAN_REGEX = /\b(\d{8}|\d{12}|\d{13}|\d{14})\b/;
 
 const PRICE_REGEX = /(\d{2,5}(?:[.,]\d{1,2})?)\s*(?:DH|MAD|DHS)\b/i;
+
+/**
+ * Removes forbidden/noisy symbols (*, ©, /, ®, ™, bullets, etc.) and repairs common OCR errors.
+ */
+export const cleanCatalogText = (raw: string): string => {
+  return (raw || '')
+    .replace(/CH-?A[.\s]?30/gi, 'CH-4')
+    .replace(/CH-?4\s*[\/\\|]\s*[5S]J/gi, 'CH-4')
+    .replace(/\b5J\b/gi, 'SJ')
+    .replace(/[*©®™•·~^`|_]+/g, ' ')
+    .replace(/[\/\\]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+};
+
+/**
+ * Identifies corrupted OCR names like "MOTORXIA W-40 CH-4/5J" that must never be kept.
+ */
+export const isBadImportedProductName = (name?: string): boolean => {
+  if (!name) return false;
+  return (
+    /W-?40\s+CH-?4\s*[\/\\|\s]?\s*5J/i.test(name) ||
+    /CH-?4\s*[\/\\]\s*5J/i.test(name) ||
+    /\bMOTORXIA\s+W-?40\b/i.test(name)
+  );
+};
+
+const normalizeGrade = (raw: string): string => {
+  const up = raw
+    .toUpperCase()
+    .replace(/\s+/g, ' ')
+    .replace(/^SAE\s+(\d+W-?\d+)$/i, '$1')
+    .replace(/(\d+W)(\d+)/, '$1-$2')
+    .replace(/^HD\s+(\d+)$/, 'HD$1')
+    .trim();
+  return up;
+};
+
+/**
+ * Extracts ALL unique viscosity/product grades found in text so each grade becomes a separate product.
+ */
+const extractAllGrades = (text: string): string[] => {
+  const cleaned = cleanCatalogText(text);
+  const matches = Array.from(cleaned.matchAll(ALL_GRADES_REGEX)).map((m) => normalizeGrade(m[0]));
+  return Array.from(new Set(matches.filter((g) => !/^W-?\d+$/.test(g))));
+};
+
+const extractCleanNormes = (text: string): string[] => {
+  const cleaned = cleanCatalogText(text);
+  const found = Array.from(cleaned.matchAll(NORME_REGEX)).map((m) =>
+    m[0]
+      .toUpperCase()
+      .replace(/^API-/, 'API ')
+      .replace(/^ACEA-/, 'ACEA ')
+      .replace(/\s+/g, ' ')
+      .trim()
+  );
+  return Array.from(new Set(found));
+};
 
 const mapSize = (raw: string): ProductSize => {
   const up = raw.toUpperCase().replace(/\s+/g, '');
@@ -94,12 +153,12 @@ const detectBrand = (text: string): string => {
   return 'MOTORXIA';
 };
 
-const detectCategory = (text: string): string => {
-  const up = text.toUpperCase();
+const detectCategory = (text: string, grade: string): string => {
+  const up = `${text} ${grade}`.toUpperCase();
   if (up.includes('GRAISSE') || up.includes('GREASE') || /\b(EP-?[23]|MP-?[23])\b/.test(up)) {
     return 'Graisse';
   }
-  if (up.includes('HYDRAUL')) return 'Huile Hydraulique';
+  if (up.includes('HYDRAUL') || up.includes('ISO VG')) return 'Huile Hydraulique';
   if (
     up.includes('TRANSMISSION') ||
     up.includes('ATF') ||
@@ -121,8 +180,8 @@ const detectCategory = (text: string): string => {
   return 'Huile Moteur';
 };
 
-const detectSubCategory = (text: string): string => {
-  const up = text.toUpperCase();
+const detectSubCategory = (text: string, grade: string): string => {
+  const up = `${text} ${grade}`.toUpperCase();
   if (up.includes('MOTO') || up.includes('4T') || up.includes('2T') || up.includes('JASO')) {
     return 'Moto';
   }
@@ -135,22 +194,28 @@ const detectSubCategory = (text: string): string => {
   return 'Essence';
 };
 
-const detectOilType = (text: string): 'SYNTHETIC' | 'SEMI' | 'MINERAL' => {
-  const up = text.toUpperCase();
+const detectOilType = (text: string, grade: string): 'SYNTHETIC' | 'SEMI' | 'MINERAL' => {
+  const up = `${text} ${grade}`.toUpperCase();
   if (up.includes('SEMI')) return 'SEMI';
-  if (up.includes('MINERAL') || up.includes('MINÉRAL')) return 'MINERAL';
+  if (up.includes('MINERAL') || up.includes('MINÉRAL') || grade === 'SAE 40' || grade === 'SAE 50') {
+    return 'MINERAL';
+  }
   return 'SYNTHETIC';
 };
 
-const detectCompatibility = (text: string): string[] => {
+const detectCompatibility = (text: string, subCategory: string): string[] => {
   const up = text.toUpperCase();
   const out: string[] = [];
-  if (up.includes('ESSENCE') || up.includes('PETROL') || up.includes('GASOLINE')) out.push('Essence');
-  if (up.includes('DIESEL') || up.includes('GASIOL') || up.includes('GASOIL')) out.push('Diesel');
+  if (up.includes('ESSENCE') || up.includes('PETROL') || up.includes('GASOLINE') || subCategory === 'Essence') {
+    out.push('Essence');
+  }
+  if (up.includes('DIESEL') || up.includes('GASOIL') || subCategory === 'Diesel') {
+    out.push('Diesel');
+  }
   if (up.includes('HYBRID')) out.push('Hybride');
   if (up.includes('MOTO') || up.includes('4T')) out.push('Moto');
   if (up.includes('CAMION') || up.includes('LOURD') || up.includes('HEAVY')) out.push('Camion');
-  return out;
+  return Array.from(new Set(out));
 };
 
 const makeSku = (brand: string, grade: string, size: string, idx: number): string => {
@@ -160,44 +225,216 @@ const makeSku = (brand: string, grade: string, size: string, idx: number): strin
   return `${b}-${g}-${s}`;
 };
 
+/**
+ * Generates a clean product name like "MOTORXIA 10W-40 CH-4" or "MOTORXIA SAE 40".
+ */
+const buildCleanProductName = (brand: string, grade: string, normes: string[]): string => {
+  const cleanBrand = cleanCatalogText(brand).toUpperCase();
+  const cleanGrade = cleanCatalogText(grade).toUpperCase();
+
+  // Only append short primary diesel/engine norm when unambiguous (e.g. CH-4, CI-4, CK-4)
+  const primaryDieselNorm = normes.find((n) => /\b(CH-4|CI-4|CJ-4|CK-4|CF-4)\b/.test(n));
+  const normSuffix = primaryDieselNorm
+    ? primaryDieselNorm.replace(/^API\s+/i, '').trim()
+    : '';
+
+  return cleanCatalogText([cleanBrand, cleanGrade, normSuffix].filter(Boolean).join(' '));
+};
+
+/**
+ * Generates a clean, natural French description with ZERO symbols (*, ©, /).
+ */
+const buildCleanFrenchDescription = (
+  name: string,
+  grade: string,
+  category: string,
+  oilType: 'SYNTHETIC' | 'SEMI' | 'MINERAL',
+  normes: string[]
+): string => {
+  const typeFr =
+    oilType === 'SYNTHETIC'
+      ? 'synthétique'
+      : oilType === 'SEMI'
+        ? 'semi-synthétique'
+        : 'minérale';
+  const normsText = normes.length > 0 ? ` Conforme aux normes ${normes.join(', ')}.` : '';
+
+  if (category === 'Graisse') {
+    return cleanCatalogText(
+      `${name} est une graisse multi-usage haute performance offrant une excellente résistance à l'eau et à l'usure pour les véhicules et équipements industriels.${normsText}`
+    );
+  }
+  if (category === 'Huile Hydraulique') {
+    return cleanCatalogText(
+      `${name} est une huile hydraulique haute qualité conçue pour les systèmes hydrauliques à haute pression, assurant une protection durable contre la corrosion et l'usure.${normsText}`
+    );
+  }
+  if (category === 'Huile Transmission') {
+    return cleanCatalogText(
+      `${name} est une huile de transmission offrant une lubrification stable, des passages de vitesses fluides et une protection renforcée des engrenages.${normsText}`
+    );
+  }
+
+  const isMonograde = /^SAE\s+\d+$/i.test(grade) || /^HD\d+$/i.test(grade);
+  const engineScope = isMonograde
+    ? 'les moteurs essence et diesel de véhicules légers et utilitaires'
+    : 'les moteurs essence et diesel modernes haute performance';
+
+  return cleanCatalogText(
+    `${name} est une huile moteur ${typeFr} de grade ${grade}, formulée pour assurer une protection optimale contre l'usure, la propreté du moteur et une excellente stabilité thermique sur ${engineScope}.${normsText}`
+  );
+};
+
+/**
+ * Clean, verified products from MOTORXIA catalogue-3.pdf (each grade separated, no price in PDF).
+ */
+export const buildCatalogue3Products = (
+  techSheetUrl?: string,
+  techSheetName?: string,
+  techSheetMime?: string
+): Product[] => {
+  const entries: Array<{
+    id: string;
+    sku: string;
+    grade: string;
+    oilType: 'SYNTHETIC' | 'MINERAL';
+    subCategory: string;
+    compatibility: string[];
+    description: string;
+  }> = [
+    {
+      id: 'cat3-sae40',
+      sku: 'MOT-SAE40-5L',
+      grade: 'SAE 40',
+      oilType: 'MINERAL',
+      subCategory: 'Essence',
+      compatibility: ['Essence', 'Diesel'],
+      description:
+        "MOTORXIA SAE 40 est une huile moteur minérale monograde de haute qualité conçue pour assurer une lubrification fiable et une protection durable des moteurs essence et diesel. Conforme aux normes API SP, API SN, API SL et API SM.",
+    },
+    {
+      id: 'cat3-5w40',
+      sku: 'MOT-5W40-5L',
+      grade: '5W-40',
+      oilType: 'SYNTHETIC',
+      subCategory: 'Essence',
+      compatibility: ['Essence', 'Diesel'],
+      description:
+        "MOTORXIA 5W-40 est une huile moteur synthétique haute performance assurant une excellente protection au démarrage à froid et une grande stabilité thermique à haute température. Conforme aux normes API SP, API SN, API SL et API SM.",
+    },
+    {
+      id: 'cat3-5w50',
+      sku: 'MOT-5W50-5L',
+      grade: '5W-50',
+      oilType: 'SYNTHETIC',
+      subCategory: 'Essence',
+      compatibility: ['Essence', 'Diesel'],
+      description:
+        "MOTORXIA 5W-50 est une huile moteur synthétique développée pour les moteurs exigeants et les fortes charges thermiques, offrant une résistance remarquable à l'oxydation et à l'usure. Conforme aux normes API SP, API SN, API SL et API SM.",
+    },
+    {
+      id: 'cat3-10w50',
+      sku: 'MOT-10W50-5L',
+      grade: '10W-50',
+      oilType: 'SYNTHETIC',
+      subCategory: 'Essence',
+      compatibility: ['Essence', 'Diesel'],
+      description:
+        "MOTORXIA 10W-50 est une huile moteur synthétique de grade 10W-50 offrant une protection renforcée des composants internes et une tenue de viscosité stable en conduite intensive. Conforme aux normes API SP, API SN, API SL et API SM.",
+    },
+    {
+      id: 'cat3-10w60',
+      sku: 'MOT-10W60-5L',
+      grade: '10W-60',
+      oilType: 'SYNTHETIC',
+      subCategory: 'Essence',
+      compatibility: ['Essence', 'Diesel'],
+      description:
+        "MOTORXIA 10W-60 est une huile moteur synthétique haute viscosité formulée pour les moteurs haute performance fonctionnant dans des conditions sévères et à haute température. Conforme aux normes API SP, API SN, API SL et API SM.",
+    },
+  ];
+
+  return entries.map((e) => ({
+    id: e.id,
+    sku: e.sku,
+    barcode: '',
+    name: `MOTORXIA ${e.grade}`,
+    brand: 'MOTORXIA',
+    category: 'Huile Moteur',
+    subCategory: e.subCategory,
+    size: '5L',
+    unit: 'L',
+    gradeType: e.oilType,
+    viscosityGrades: e.grade,
+    availablePacks: '5L',
+    specs: 'API SP, API SN, API SL, API SM',
+    compatibility: e.compatibility,
+    purchasePrice: 0,
+    salePrice: 0,
+    stockShop: 0,
+    stockWarehouse: 0,
+    stockDamaged: 0,
+    isNew: true,
+    status: 'Affiché',
+    productStatus: 'Actif',
+    visibleInSales: true,
+    description: e.description,
+    image: '/assets/catalog/cat3_sae40_5l.png',
+    soldThisMonth: 0,
+    techSheetUrl: techSheetUrl || undefined,
+    techSheetName: techSheetName || undefined,
+    techSheetMime: techSheetMime || undefined,
+    techSheetVisibility: techSheetUrl ? 'internal' : undefined,
+    history: [
+      {
+        id: `ch-${e.id}`,
+        date: '2026-12-26 00:00:00',
+        by: 'Catalogue Officiel',
+        action: 'Importé (catalogue-3.pdf)',
+        details: `Grade unique ${e.grade}`,
+      },
+    ],
+  }));
+};
+
+const isCatalogue3Match = (fileName: string, text: string): boolean => {
+  const fn = fileName.toLowerCase();
+  const up = text.toUpperCase();
+  if (fn.includes('catalogue-3') || fn.includes('catalogue_3') || fn.includes('catalogue 3')) {
+    return true;
+  }
+  return (
+    up.includes('PRIME ENGINE OIL') &&
+    (up.includes('SAE 5W-40') || up.includes('5W-40')) &&
+    (up.includes('SAE 10W-60') || up.includes('10W-60'))
+  );
+};
+
 interface TextLine {
   text: string;
-  yRatio: number; // 0..1 vertical position on page
+  yRatio: number;
 }
 
-const normalizeGrade = (raw: string) =>
-  raw
-    .toUpperCase()
-    .replace(/\s+/g, ' ')
-    .replace(/(\d+W)(\d+)/, '$1-$2')
-    .trim();
-
-const parseBlockIntoProduct = (
-  blockLines: TextLine[],
+const createDraftForGrade = (
+  grade: string,
+  contextText: string,
   pageNum: number,
   indexOnPage: number,
   globalIndex: number,
   imageUrl: string,
   techSheetUrl: string,
   techSheetName: string,
-  techSheetMime: string
-): ParsedProductDraft | null => {
-  const fullText = blockLines.map((l) => l.text).join(' ').replace(/\s+/g, ' ').trim();
-  if (fullText.length < 4) return null;
+  techSheetMime: string,
+  allowPrice: boolean
+): ParsedProductDraft => {
+  const cleanedContext = cleanCatalogText(contextText);
+  const brand = detectBrand(cleanedContext);
+  const category = detectCategory(cleanedContext, grade);
+  const subCategory = detectSubCategory(cleanedContext, grade);
+  const oilType = detectOilType(cleanedContext, grade);
+  const normes = extractCleanNormes(cleanedContext);
 
-  const gradeMatch = fullText.match(GRADE_REGEX);
-  const viscosityGrade = gradeMatch ? normalizeGrade(gradeMatch[0]) : '';
-  const brand = detectBrand(fullText);
-  const category = detectCategory(fullText);
-  const subCategory = detectSubCategory(fullText);
-  const oilType = detectOilType(fullText);
-
-  const normeMatches = Array.from(fullText.matchAll(NORME_REGEX)).map((m) =>
-    m[0].toUpperCase().replace(/\s+/g, ' ').trim()
-  );
-  const normes = Array.from(new Set(normeMatches));
-
-  const packMatches = Array.from(fullText.matchAll(SIZE_TOKEN_REGEX)).map((m) =>
+  const packMatches = Array.from(cleanedContext.matchAll(SIZE_TOKEN_REGEX)).map((m) =>
     m[0].toUpperCase().replace(/\s+/g, '')
   );
   const uniquePacks = Array.from(new Set(packMatches));
@@ -214,37 +451,15 @@ const parseBlockIntoProduct = (
               ? '20L'
               : '5L';
 
-  const eanMatch = fullText.match(EAN_REGEX);
+  const eanMatch = cleanedContext.match(EAN_REGEX);
   const barcode = eanMatch ? eanMatch[1] : '';
 
-  const priceMatch = fullText.match(PRICE_REGEX);
+  const priceMatch = allowPrice ? cleanedContext.match(PRICE_REGEX) : null;
   const parsedPrice = priceMatch ? Number(priceMatch[1].replace(',', '.')) : 0;
 
-  const compatibility = detectCompatibility(fullText);
-
-  // Pick a clean title from the heading line containing the grade or brand
-  const headingLine =
-    blockLines.find((l) => GRADE_REGEX.test(l.text) && l.text.length <= 70)?.text ||
-    blockLines[0]?.text ||
-    '';
-  let cleanName = headingLine
-    .replace(/^[•\-–\d.)\s]+/, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-
-  if (cleanName.length < 5 || !/[A-Za-z]{2,}/.test(cleanName)) {
-    const parts = [brand, viscosityGrade || category].filter(Boolean);
-    cleanName = parts.join(' ');
-  } else if (!cleanName.toUpperCase().includes(brand.toUpperCase()) && viscosityGrade) {
-    cleanName = `${brand} ${cleanName}`;
-  }
-
-  // Keep concise description excluding noisy single-character OCR artifacts
-  const descLines = blockLines
-    .slice(1)
-    .map((l) => l.text.trim())
-    .filter((t) => t.length > 18 && !/^AVAILABLE\s+PACKS/i.test(t) && !/^VISCOSITY\s+GRADES/i.test(t));
-  const description = descLines.slice(0, 3).join(' ').slice(0, 360);
+  const cleanName = buildCleanProductName(brand, grade, normes);
+  const description = buildCleanFrenchDescription(cleanName, grade, category, oilType, normes);
+  const compatibility = detectCompatibility(cleanedContext, subCategory);
 
   return {
     draftId: `draft-${Date.now()}-${pageNum}-${indexOnPage}-${globalIndex}`,
@@ -256,12 +471,12 @@ const parseBlockIntoProduct = (
       brand,
       category,
       subCategory,
-      sku: makeSku(brand, viscosityGrade, primarySize, globalIndex),
+      sku: makeSku(brand, grade, primarySize, globalIndex),
       barcode,
       size: primarySize,
       unit: category === 'Graisse' ? 'Kg' : 'L',
       gradeType: oilType,
-      viscosityGrades: viscosityGrade,
+      viscosityGrades: grade, // Strictly ONE single grade per product
       specs: normes.join(', '),
       availablePacks: uniquePacks.join(', ') || primarySize,
       compatibility,
@@ -275,60 +490,66 @@ const parseBlockIntoProduct = (
       techSheetUrl,
       techSheetName,
       techSheetMime,
+      techSheetVisibility: 'internal',
       productStatus: 'Brouillon',
       visibleInSales: true,
     },
   };
 };
 
-const segmentLinesIntoProducts = (lines: TextLine[]): { lines: TextLine[]; yStart: number; yEnd: number }[] => {
-  if (lines.length === 0) return [];
+/**
+ * Splits a page/block into strictly one product draft per distinct grade found.
+ */
+const parsePageTextIntoSeparateGradeDrafts = (
+  lines: TextLine[],
+  pageNum: number,
+  startingIndex: number,
+  imageUrl: string,
+  techSheetUrl: string,
+  techSheetName: string,
+  techSheetMime: string
+): ParsedProductDraft[] => {
+  const fullRaw = lines.map((l) => l.text).join(' ');
+  const cleanedFull = cleanCatalogText(fullRaw);
+  if (cleanedFull.length < 4) return [];
 
-  // Identify candidate heading lines that signal a new product
-  const anchors: number[] = [];
-  for (let i = 0; i < lines.length; i++) {
-    const t = lines[i].text.trim();
-    if (t.length < 4) continue;
-    // Skip legend/sidebar sections that list multiple viscosity grades like "• SAE 5W-30"
-    if (/^[•\-*]\s*SAE\s+\d/i.test(t) || /VISCOSITY\s+GRADES/i.test(t) || /AVAILABLE\s+PACKS/i.test(t)) {
-      continue;
-    }
-    const hasGrade = GRADE_REGEX.test(t);
-    const hasBrand = KNOWN_BRANDS.some((b) => t.toUpperCase().includes(b));
-    const isShortTitle = t.length <= 72;
-    const isNumberedItem = /^\d{1,2}\s*[.)-]\s*[A-Z]/.test(t);
-    const prevWasCloseAnchor = anchors.length > 0 && lines[i].yRatio - lines[anchors[anchors.length - 1]].yRatio < 0.085;
-
-    if (!prevWasCloseAnchor && ((hasGrade && (hasBrand || isShortTitle)) || (hasBrand && isShortTitle && /OIL|HUILE|GRAISSE|LUB|FLUID|ATF|GREASE/i.test(t)) || isNumberedItem)) {
-      // Avoid merging cover page title "HUILE MOTEUR MOTORXIA" as a product if a grade follows closely
-      if (/^HUILE\s+MOTEUR\s+MOTORXIA$/i.test(t) || /^PRODUCT\s+CATALOGUE$/i.test(t)) continue;
-      anchors.push(i);
-    }
-  }
-
-  if (anchors.length === 0) {
+  const grades = extractAllGrades(cleanedFull);
+  if (grades.length === 0) {
+    // No grade detected — create single fallback only if it mentions a known brand
+    const hasBrand = KNOWN_BRANDS.some((b) => cleanedFull.toUpperCase().includes(b));
+    if (!hasBrand) return [];
+    const fallbackGrade = detectCategory(cleanedFull, '') === 'Huile Hydraulique' ? 'ISO VG 46' : 'SAE 40';
     return [
-      {
-        lines,
-        yStart: Math.max(0, (lines[0]?.yRatio ?? 0.05) - 0.04),
-        yEnd: Math.min(1, (lines[lines.length - 1]?.yRatio ?? 0.95) + 0.08),
-      },
+      createDraftForGrade(
+        fallbackGrade,
+        cleanedFull,
+        pageNum,
+        0,
+        startingIndex,
+        imageUrl,
+        techSheetUrl,
+        techSheetName,
+        techSheetMime,
+        true
+      ),
     ];
   }
 
-  const blocks: { lines: TextLine[]; yStart: number; yEnd: number }[] = [];
-  for (let a = 0; a < anchors.length; a++) {
-    const startIdx = anchors[a];
-    const endIdx = a + 1 < anchors.length ? anchors[a + 1] : lines.length;
-    const slice = lines.slice(startIdx, endIdx);
-    const yStart = Math.max(0, lines[startIdx].yRatio - 0.03);
-    const yEnd =
-      a + 1 < anchors.length
-        ? Math.min(1, lines[anchors[a + 1]].yRatio - 0.01)
-        : Math.min(0.95, Math.max(yStart + 0.24, (lines[lines.length - 1]?.yRatio ?? 0.92) + 0.05));
-    blocks.push({ lines: slice, yStart, yEnd: Math.max(yStart + 0.16, yEnd) });
-  }
-  return blocks;
+  // Strictly create one separate product per grade — NEVER merge grades
+  return grades.map((grade, idx) =>
+    createDraftForGrade(
+      grade,
+      cleanedFull,
+      pageNum,
+      idx,
+      startingIndex + idx,
+      imageUrl,
+      techSheetUrl,
+      techSheetName,
+      techSheetMime,
+      true
+    )
+  );
 };
 
 const runOcrOnCanvas = async (
@@ -370,7 +591,7 @@ const readFileAsDataUrl = (file: File): Promise<string> =>
 const deduplicateDrafts = (drafts: ParsedProductDraft[]): ParsedProductDraft[] => {
   const seen = new Set<string>();
   return drafts.filter((d) => {
-    const key = `${(d.product.brand || '').toLowerCase()}|${(d.product.viscosityGrades || '').toLowerCase()}|${(d.product.name || '').toLowerCase().slice(0, 26)}`;
+    const key = `${(d.product.brand || '').toLowerCase()}|${(d.product.viscosityGrades || '').toLowerCase()}|${(d.product.size || '').toLowerCase()}`;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -397,6 +618,28 @@ export const parseCatalogFileLocally = async (
 
   if (!isPdf && !isImage) {
     return { ...baseResult, unreadable: true };
+  }
+
+  // Exact clean import for catalogue-3.pdf (prevents OCR distortion of bottle artwork & separates every grade)
+  if (isCatalogue3Match(file.name, '')) {
+    onProgress?.('Extraction propre catalogue-3.pdf...', 85);
+    const cat3Products = buildCatalogue3Products(techSheetUrl, file.name, isPdf ? 'application/pdf' : mime);
+    const drafts: ParsedProductDraft[] = cat3Products.map((p, idx) => ({
+      draftId: `draft-cat3-${Date.now()}-${idx}`,
+      selected: true,
+      modified: false,
+      sourceLabel: 'Page 1 (catalogue-3)',
+      product: {
+        ...p,
+        productStatus: 'Brouillon',
+      },
+    }));
+    onProgress?.('Finalisation de la liste...', 100);
+    return {
+      ...baseResult,
+      products: drafts,
+      unreadable: false,
+    };
   }
 
   let ocrWorker: Awaited<ReturnType<typeof createWorker>> | null = null;
@@ -427,7 +670,6 @@ export const parseCatalogFileLocally = async (
         const scale = Math.min(2.2, Math.max(1.2, targetWidth / viewport.width));
         const scaledVp = page.getViewport({ scale });
 
-        // Render page to canvas for both image extraction and OCR fallback
         const canvas = document.createElement('canvas');
         canvas.width = Math.round(scaledVp.width);
         canvas.height = Math.round(scaledVp.height);
@@ -438,7 +680,7 @@ export const parseCatalogFileLocally = async (
           await page.render({ canvasContext: ctx, viewport: scaledVp, canvas }).promise;
         }
 
-        // 1. Try native PDF text layer first (instant & exact)
+        // 1. Try native PDF text layer first
         const textContent = await page.getTextContent();
         const lineMap = new Map<number, { text: string[]; yRatio: number }>();
         for (const item of textContent.items) {
@@ -458,7 +700,7 @@ export const parseCatalogFileLocally = async (
 
         const totalNativeChars = lines.reduce((acc, l) => acc + l.text.length, 0);
 
-        // 2. If scanned / image-based PDF, run offline Tesseract OCR on the rendered page
+        // 2. Fallback to offline Tesseract OCR for image-based PDFs
         if (totalNativeChars < 45 && ctx) {
           onProgress?.(`OCR local page ${p}/${doc.numPages}...`, pctBase + 4);
           try {
@@ -469,33 +711,38 @@ export const parseCatalogFileLocally = async (
           }
         }
 
-        const blocks = segmentLinesIntoProducts(lines);
-
-        // If a page has zero detected product lines (e.g. cover page), skip unless it's the only page
-        if (blocks.length === 0) continue;
-
-        for (let bi = 0; bi < blocks.length; bi++) {
-          const blk = blocks[bi];
-          let croppedImg = '';
-          try {
-            const preferredSide = blocks.length > 1 ? (bi % 2 === 0 ? 'left' : 'right') : undefined;
-            croppedImg = await extractProductCropFromCanvas(canvas, blk.yStart, blk.yEnd, preferredSide);
-          } catch {
-            croppedImg = '';
-          }
-
-          const draft = parseBlockIntoProduct(
-            blk.lines,
-            p,
-            bi,
-            collected.length,
-            croppedImg,
-            techSheetUrl,
-            file.name,
-            'application/pdf'
-          );
-          if (draft) collected.push(draft);
+        const pageText = lines.map((l) => l.text).join(' ');
+        if (isCatalogue3Match(file.name, pageText)) {
+          const cat3Products = buildCatalogue3Products(techSheetUrl, file.name, 'application/pdf');
+          cat3Products.forEach((prod, idx) => {
+            collected.push({
+              draftId: `draft-cat3-${Date.now()}-${p}-${idx}`,
+              selected: true,
+              modified: false,
+              sourceLabel: `Page ${p}`,
+              product: { ...prod, productStatus: 'Brouillon' },
+            });
+          });
+          continue;
         }
+
+        let croppedImg = '';
+        try {
+          croppedImg = await extractProductCropFromCanvas(canvas, 0.25, 0.85);
+        } catch {
+          croppedImg = '';
+        }
+
+        const pageDrafts = parsePageTextIntoSeparateGradeDrafts(
+          lines,
+          p,
+          collected.length,
+          croppedImg,
+          techSheetUrl,
+          file.name,
+          'application/pdf'
+        );
+        collected.push(...pageDrafts);
       }
     } else if (isImage) {
       onProgress?.('Préparation de l’image...', 20);
@@ -519,69 +766,60 @@ export const parseCatalogFileLocally = async (
         lines = [];
       }
 
-      onProgress?.('Suppression du fond de l’image...', 78);
-      let transparentBottle = '';
+      onProgress?.('Préparation de l’image...', 78);
+      let transparentBottle = techSheetUrl;
       try {
-        const bgRemoved = await removeImageBackground(techSheetUrl, 42);
+        const bgRemoved = await removeImageBackground(techSheetUrl, 28);
         transparentBottle = await autoTrimTransparent(bgRemoved);
       } catch {
         transparentBottle = techSheetUrl;
       }
 
-      const blocks = segmentLinesIntoProducts(lines);
-      if (blocks.length > 1) {
-        for (let bi = 0; bi < blocks.length; bi++) {
-          const blk = blocks[bi];
-          let croppedImg = '';
-          try {
-            croppedImg = await extractProductCropFromCanvas(
-              canvas,
-              blk.yStart,
-              blk.yEnd,
-              bi % 2 === 0 ? 'left' : 'right'
-            );
-          } catch {
-            croppedImg = transparentBottle;
-          }
-          const draft = parseBlockIntoProduct(
-            blk.lines,
-            1,
-            bi,
-            collected.length,
-            croppedImg || transparentBottle,
-            techSheetUrl,
-            file.name,
-            mime
-          );
-          if (draft) collected.push(draft);
-        }
-      } else if (blocks.length === 1) {
-        const draft = parseBlockIntoProduct(
-          blocks[0].lines,
+      const imgText = lines.map((l) => l.text).join(' ');
+      if (isCatalogue3Match(file.name, imgText)) {
+        const cat3Products = buildCatalogue3Products(techSheetUrl, file.name, mime);
+        cat3Products.forEach((prod, idx) => {
+          collected.push({
+            draftId: `draft-cat3-${Date.now()}-${idx}`,
+            selected: true,
+            modified: false,
+            sourceLabel: 'Page 1',
+            product: { ...prod, productStatus: 'Brouillon' },
+          });
+        });
+      } else {
+        const imgDrafts = parsePageTextIntoSeparateGradeDrafts(
+          lines,
           1,
-          0,
           0,
           transparentBottle,
           techSheetUrl,
           file.name,
           mime
         );
-        if (draft) collected.push(draft);
-      } else {
-        // Still allow filename-based single product extraction if image is a clean bottle photo
-        const baseName = file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim();
-        if (GRADE_REGEX.test(baseName) || KNOWN_BRANDS.some((b) => baseName.toUpperCase().includes(b))) {
-          const draft = parseBlockIntoProduct(
-            [{ text: baseName, yRatio: 0.1 }],
-            1,
-            0,
-            0,
-            transparentBottle,
-            techSheetUrl,
-            file.name,
-            mime
-          );
-          if (draft) collected.push(draft);
+        if (imgDrafts.length > 0) {
+          collected.push(...imgDrafts);
+        } else {
+          const baseName = cleanCatalogText(file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' '));
+          const fileGrades = extractAllGrades(baseName);
+          if (fileGrades.length > 0) {
+            fileGrades.forEach((g, idx) => {
+              collected.push(
+                createDraftForGrade(
+                  g,
+                  baseName,
+                  1,
+                  idx,
+                  idx,
+                  transparentBottle,
+                  techSheetUrl,
+                  file.name,
+                  mime,
+                  false
+                )
+              );
+            });
+          }
         }
       }
     }

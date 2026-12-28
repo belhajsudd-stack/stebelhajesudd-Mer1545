@@ -28,6 +28,8 @@
     background-color: #F2F6FC;
     min-height: 100vh;
     min-height: 100dvh;
+    max-width: 100%;
+    overflow-x: hidden;
     color: #5A6B7A;
   }
 
@@ -46,12 +48,19 @@
 
   h1, .mx-page-title {
     font-family: inherit;
-    font-size: 28px;
+    font-size: 22px;
     font-weight: 700;
     color: #0F2A4A;
-    line-height: 1.5;
+    line-height: 1.4;
     letter-spacing: normal;
     text-align: start;
+  }
+
+  @media (min-width: 640px) {
+    h1, .mx-page-title {
+      font-size: 28px;
+      line-height: 1.5;
+    }
   }
 
   h2, .mx-section-title {
@@ -75,12 +84,19 @@
   }
 
   .mx-kpi-number {
-    font-size: 24px;
+    font-size: 20px;
     font-weight: 700;
     color: #0F2A4A;
     font-variant-numeric: tabular-nums;
-    line-height: 1.5;
+    line-height: 1.4;
     letter-spacing: normal;
+  }
+
+  @media (min-width: 640px) {
+    .mx-kpi-number {
+      font-size: 24px;
+      line-height: 1.5;
+    }
   }
 
   .mx-label {

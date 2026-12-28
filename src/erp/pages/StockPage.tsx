@@ -523,10 +523,10 @@ export const StockPage: React.FC = () => {
           </p>
         </div>
 
-        <div className={`grid grid-cols-2 ${isOwner ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} gap-4`}>
-          <div className="bg-white dark:bg-[#163063] rounded-[16px] border border-[#E8ECF1] dark:border-white/10 shadow-[0_6px_22px_-10px_rgba(15,42,74,0.12)] p-4 flex items-center justify-between gap-3">
+        <div className={`grid grid-cols-1 sm:grid-cols-2 ${isOwner ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} gap-3 sm:gap-4`}>
+          <div className="bg-white dark:bg-[#163063] rounded-[16px] border border-[#E8ECF1] dark:border-white/10 shadow-[0_6px_22px_-10px_rgba(15,42,74,0.12)] p-4 flex items-center justify-between gap-3 min-w-0">
             <div className="min-w-0">
-              <div className="text-xs font-medium text-[#64748B] dark:text-slate-300 truncate">
+              <div className="text-xs font-medium text-[#64748B] dark:text-slate-300">
                 Produits Total
               </div>
               <div className="text-2xl font-bold text-[#0F2A4A] dark:text-white tabular-nums mt-1">
@@ -538,9 +538,9 @@ export const StockPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="bg-white dark:bg-[#163063] rounded-[16px] border border-[#E8ECF1] dark:border-white/10 shadow-[0_6px_22px_-10px_rgba(15,42,74,0.12)] p-4 flex items-center justify-between gap-3">
+          <div className="bg-white dark:bg-[#163063] rounded-[16px] border border-[#E8ECF1] dark:border-white/10 shadow-[0_6px_22px_-10px_rgba(15,42,74,0.12)] p-4 flex items-center justify-between gap-3 min-w-0">
             <div className="min-w-0">
-              <div className="text-xs font-medium text-[#64748B] dark:text-slate-300 truncate">
+              <div className="text-xs font-medium text-[#64748B] dark:text-slate-300">
                 Stock Total (unités)
               </div>
               <div className="text-2xl font-bold text-[#0F2A4A] dark:text-white tabular-nums mt-1">
@@ -553,12 +553,12 @@ export const StockPage: React.FC = () => {
           </div>
 
           {isOwner && (
-            <div className="bg-white dark:bg-[#163063] rounded-[16px] border border-[#E8ECF1] dark:border-white/10 shadow-[0_6px_22px_-10px_rgba(15,42,74,0.12)] p-4 flex items-center justify-between gap-3">
+            <div className="bg-white dark:bg-[#163063] rounded-[16px] border border-[#E8ECF1] dark:border-white/10 shadow-[0_6px_22px_-10px_rgba(15,42,74,0.12)] p-4 flex items-center justify-between gap-3 min-w-0">
               <div className="min-w-0">
-                <div className="text-xs font-medium text-[#64748B] dark:text-slate-300 truncate">
+                <div className="text-xs font-medium text-[#64748B] dark:text-slate-300">
                   Valeur Stock (MAD)
                 </div>
-                <div className="text-xl sm:text-2xl font-bold text-[#0F2A4A] dark:text-white tabular-nums mt-1 truncate">
+                <div className="text-xl sm:text-2xl font-bold text-[#0F2A4A] dark:text-white tabular-nums mt-1 break-words">
                   {formatMAD(stats.totalValue)}
                 </div>
               </div>
@@ -568,9 +568,9 @@ export const StockPage: React.FC = () => {
             </div>
           )}
 
-          <div className="bg-white dark:bg-[#163063] rounded-[16px] border border-red-100 dark:border-red-400/20 shadow-[0_6px_22px_-10px_rgba(220,38,38,0.14)] p-4 flex items-center justify-between gap-3">
+          <div className="bg-white dark:bg-[#163063] rounded-[16px] border border-red-100 dark:border-red-400/20 shadow-[0_6px_22px_-10px_rgba(220,38,38,0.14)] p-4 flex items-center justify-between gap-3 min-w-0">
             <div className="min-w-0">
-              <div className="text-xs font-medium text-red-600 dark:text-red-300 truncate">
+              <div className="text-xs font-medium text-red-600 dark:text-red-300">
                 Alertes Stock Faible
               </div>
               <div className="text-2xl font-bold text-red-600 dark:text-red-400 tabular-nums mt-1">
@@ -585,11 +585,11 @@ export const StockPage: React.FC = () => {
       </div>
 
       {/* ---------------- MAIN 2-COLUMN LAYOUT (40% / 60%) ---------------- */}
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(340px,2fr)_minmax(0,3fr)] gap-6 items-start no-print">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(340px,2fr)_minmax(0,3fr)] gap-4 sm:gap-6 items-start no-print min-w-0">
         {/* ========== LEFT: FORM ENTRÉE / SORTIE (40%) ========== */}
         <div
           ref={formRef}
-          className="bg-white dark:bg-[#163063] rounded-[20px] border border-[#E8ECF1] dark:border-white/10 shadow-[0_10px_30px_-12px_rgba(15,42,74,0.12)] p-6"
+          className="bg-white dark:bg-[#163063] rounded-[20px] border border-[#E8ECF1] dark:border-white/10 shadow-[0_10px_30px_-12px_rgba(15,42,74,0.12)] p-4 sm:p-6 min-w-0"
         >
           {/* Toggle Entrée / Sortie */}
           <div className="grid grid-cols-2 gap-2 p-1.5 bg-[#F2F4F7] dark:bg-[#0F2349] rounded-[12px] mb-5">
@@ -1135,7 +1135,7 @@ export const StockPage: React.FC = () => {
                     <div
                       key={p.id}
                       onClick={() => selectProduct(p, undefined, true)}
-                      className={`py-3 px-2.5 -mx-2.5 rounded-[12px] flex items-center gap-3 cursor-pointer transition-colors ${
+                      className={`py-3 px-2 sm:px-2.5 sm:-mx-2.5 rounded-[12px] flex flex-wrap sm:flex-nowrap items-center gap-2.5 sm:gap-3 cursor-pointer transition-colors ${
                         isSelected
                           ? 'bg-[#FF7A00]/[0.07]'
                           : 'hover:bg-[#F2F4F7]/80 dark:hover:bg-white/5'
@@ -1153,7 +1153,7 @@ export const StockPage: React.FC = () => {
                         <div className="flex items-center gap-2 flex-wrap mt-0.5">
                           <span className="text-[11px] font-medium text-[#64748B]">{p.size}</span>
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#0F2A4A]/[0.06] dark:bg-white/10 text-[#0F2A4A] dark:text-slate-200 text-[10px] font-semibold">
-                            <MapPin className="w-2.5 h-2.5" />
+                            <MapPin className="w-2.5 h-2.5 shrink-0" />
                             {invFilter === 'LOCATION'
                               ? `${invLocation}: ${invLocation === 'Magasin' ? p.stockShop : p.stockWarehouse}`
                               : `Dépôt ${p.stockWarehouse} · Magasin ${p.stockShop}`}
@@ -1170,9 +1170,9 @@ export const StockPage: React.FC = () => {
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <div className={`sm:hidden text-sm font-bold tabular-nums me-1 ${getStockColorClass(total)}`}>
-                          {total}
+                      <div className="flex items-center gap-1.5 shrink-0 w-full sm:w-auto justify-end pt-1 sm:pt-0">
+                        <div className={`sm:hidden text-sm font-bold tabular-nums me-auto ${getStockColorClass(total)}`}>
+                          {total} · <span className="text-xs font-medium text-[#64748B]">{formatMAD(p.salePrice)}</span>
                         </div>
                         <button
                           type="button"
@@ -1284,8 +1284,84 @@ export const StockPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Table */}
-              <div className="overflow-x-auto -mx-2 px-2">
+              {/* Mobile Cards */}
+              <div className="md:hidden space-y-2.5">
+                {paginatedMovements.length === 0 ? (
+                  <div className="py-10 text-center text-xs text-[#64748B]">
+                    Aucun mouvement trouvé
+                  </div>
+                ) : (
+                  paginatedMovements.map((m) => (
+                    <div
+                      key={m.id}
+                      className={`rounded-2xl border border-[#E2EAF4] dark:border-white/10 bg-[#F8FAFD] dark:bg-white/5 p-3.5 space-y-2 text-xs ${
+                        m.cancelled ? 'opacity-60' : ''
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className={`font-bold text-[#0F2A4A] dark:text-white break-words ${m.cancelled ? 'line-through' : ''}`}>
+                            {stripSizeFromName(m.productName)}
+                          </div>
+                          <div className="text-[11px] text-[#64748B] tabular-nums">
+                            {m.timestamp.slice(0, 10)} {m.timestamp.slice(11, 16)} · {extractSizeFromMovement(m)}
+                          </div>
+                        </div>
+                        <div className="text-end shrink-0 flex flex-col items-end gap-1">
+                          <span
+                            className={`inline-block px-2 py-0.5 rounded-full border text-[10px] font-bold ${getTypeBadgeClass(
+                              m.type,
+                              m.cancelled
+                            )}`}
+                          >
+                            {m.cancelled ? 'Annulé' : m.type}
+                          </span>
+                          <span
+                            className={`font-bold tabular-nums ${
+                              m.cancelled
+                                ? 'text-slate-400 line-through'
+                                : m.type === 'IN' || m.type === 'RETURN'
+                                  ? 'text-emerald-600'
+                                  : 'text-red-600'
+                            }`}
+                          >
+                            {m.type === 'IN' || m.type === 'RETURN' ? `+${m.qty}` : `-${m.qty}`}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E2EAF4] dark:border-white/10 text-[11px] text-[#475569] dark:text-slate-300">
+                        <div className="min-w-0 break-words">
+                          {m.location} · {m.party} · {m.who}
+                          {m.motif ? ` · ${m.motif}` : ''}
+                        </div>
+                        <div className="inline-flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setViewMovement(m)}
+                            className="p-1.5 rounded-lg text-[#0F2A4A] dark:text-white hover:bg-[#0F2A4A]/10 cursor-pointer"
+                            title="Voir détails"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                          </button>
+                          {!m.cancelled && (
+                            <button
+                              type="button"
+                              onClick={() => setCancelTarget(m)}
+                              className="p-1.5 rounded-lg text-red-600 hover:bg-red-50 cursor-pointer"
+                              title="Annuler mouvement"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              {/* Desktop Table */}
+              <div className="hidden md:block overflow-x-auto -mx-2 px-2">
                 <table className="w-full min-w-[920px] border-collapse text-xs">
                   <thead>
                     <tr className="border-b border-[#E2E8F0] dark:border-white/10 text-[#64748B] bg-[#F2F4F7]/70 dark:bg-white/5">

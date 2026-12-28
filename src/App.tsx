@@ -38,7 +38,7 @@ import {
 } from 'lucide-react';
 import { AppProvider, useApp } from './erp/store';
 import { PageId } from './erp/types';
-import { getRoleLabel, getRoleShortLabel } from './erp/i18n';
+import { getRoleLabel, getRoleShortLabel, isRtlLanguage } from './erp/i18n';
 import { LoginScreen } from './erp/components/LoginScreen';
 import { LanguageSwitcher } from './erp/components/LanguageSwitcher';
 import { MoroccanSidePattern } from './erp/components/Brand';
@@ -223,7 +223,7 @@ const ErpShell: React.FC = () => {
       <>
         <LoginScreen />
         {toast && (
-          <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-5 py-2.5 rounded-full bg-[#1A3A7A] text-white text-xs font-semibold shadow-lg whitespace-nowrap">
+          <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-5 py-2.5 rounded-full bg-[#1A3A7A] text-white text-xs font-semibold shadow-lg max-w-[calc(100vw-24px)] text-center whitespace-normal">
             {toast.message}
           </div>
         )}
@@ -231,6 +231,7 @@ const ErpShell: React.FC = () => {
     );
   }
 
+  const isRtl = isRtlLanguage(language);
   const allowedItems = ALL_NAV_ITEMS.filter((item) => canAccessPage(item.id));
   const navLabel = (item: NavEntry) => t(item.fr, item.ar, item.en);
   const groupLabel = (grp: string) => {
@@ -425,24 +426,24 @@ const ErpShell: React.FC = () => {
   );
 
   return (
-    <div className="relative min-h-screen mx-canvas flex">
+    <div className="relative min-h-screen w-full max-w-full overflow-x-hidden mx-canvas flex">
       <MoroccanSidePattern />
 
-      {/* Corporate White Top Header Bar — fixed 72px height, white #FFFFFF, soft shadow, always on top */}
+      {/* Corporate White Top Header Bar — fixed 64px mobile / 72px desktop, white #FFFFFF, soft shadow, always on top */}
       <header
         dir="ltr"
-        className="no-print fixed top-0 left-0 right-0 z-50 h-[72px] px-4 sm:px-6 bg-[#FFFFFF] border-b border-[#E5EBF2] shadow-[0_2px_18px_rgba(15,42,74,0.07)] grid grid-cols-[1fr_auto_1fr] items-center gap-2 sm:gap-4"
+        className="no-print fixed top-0 left-0 right-0 z-50 h-[64px] lg:h-[72px] px-2.5 sm:px-6 bg-[#FFFFFF] border-b border-[#E5EBF2] shadow-[0_2px_18px_rgba(15,42,74,0.07)] flex items-center justify-between lg:grid lg:grid-cols-[1fr_auto_1fr] gap-1.5 sm:gap-4"
       >
-        {/* Left side: User avatar + Language FR | AR | EN + Messages + Notifications bell */}
-        <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 justify-self-start">
+        {/* Left side on desktop / Right side on mobile: Avatar + Language + Messages (desktop) + Bell */}
+        <div className="order-2 lg:order-1 flex items-center gap-1.5 sm:gap-2.5 min-w-0 shrink-0 lg:justify-self-start">
           {/* User avatar */}
           <button
             type="button"
             onClick={() => setProfileOpen(true)}
             title={t('Mon Profil', 'ملفي الشخصي', 'My Profile')}
-            className="flex items-center gap-2.5 pe-1 sm:pe-2.5 sm:border-e sm:border-[#E5EBF2] min-w-0 text-start cursor-pointer"
+            className="order-3 lg:order-1 flex items-center gap-2.5 lg:pe-2.5 lg:border-e lg:border-[#E5EBF2] min-w-0 text-start cursor-pointer shrink-0"
           >
-            <div className="w-10 h-10 rounded-full bg-[#0F2A4A] text-white text-xs font-bold flex items-center justify-center shrink-0 ring-2 ring-[#FF7A00]/25 overflow-hidden">
+            <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-[#0F2A4A] text-white text-[11px] sm:text-xs font-bold flex items-center justify-center shrink-0 ring-2 ring-[#FF7A00]/25 overflow-hidden">
               {currentUser.photo ? (
                 <img src={currentUser.photo} alt={currentUser.name} className="w-full h-full object-cover" />
               ) : (
@@ -460,14 +461,16 @@ const ErpShell: React.FC = () => {
           </button>
 
           {/* Language switcher dropdown FR | AR | EN */}
-          <LanguageSwitcher align="left" />
+          <div className="order-1 lg:order-2 shrink-0">
+            <LanguageSwitcher align="left" />
+          </div>
 
           {/* Messages icon */}
           <button
             onClick={() => navigate(canAccessPage('notes') ? 'notes' : 'notifications')}
             aria-label={t('Messages', 'الرسائل', 'Messages')}
             title={t('Messages', 'الرسائل', 'Messages')}
-            className="hidden sm:inline-flex w-10 h-10 rounded-[10px] border border-[#E2E8F0] bg-[#FFFFFF] hover:bg-[#F8FAFC] hover:border-[#0F2A4A]/25 text-[#0F2A4A] items-center justify-center transition-colors shrink-0 cursor-pointer"
+            className="hidden sm:inline-flex lg:order-3 w-9 h-9 sm:w-10 sm:h-10 rounded-[10px] border border-[#E2E8F0] bg-[#FFFFFF] hover:bg-[#F8FAFC] hover:border-[#0F2A4A]/25 text-[#0F2A4A] items-center justify-center transition-colors shrink-0 cursor-pointer"
           >
             <MessageSquare className="w-[18px] h-[18px]" />
           </button>
@@ -477,11 +480,11 @@ const ErpShell: React.FC = () => {
             onClick={() => navigate('notifications')}
             aria-label={t('Notifications', 'الإشعارات', 'Notifications')}
             title={t('Notifications', 'الإشعارات', 'Notifications')}
-            className="relative w-10 h-10 rounded-[10px] border border-[#E2E8F0] bg-[#FFFFFF] hover:bg-[#F8FAFC] hover:border-[#0F2A4A]/25 text-[#0F2A4A] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+            className="order-2 lg:order-4 relative w-9 h-9 sm:w-10 sm:h-10 rounded-[10px] border border-[#E2E8F0] bg-[#FFFFFF] hover:bg-[#F8FAFC] hover:border-[#0F2A4A]/25 text-[#0F2A4A] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
           >
-            <Bell className="w-[18px] h-[18px]" />
+            <Bell className="w-[17px] h-[17px] sm:w-[18px] sm:h-[18px]" />
             {unreadCount > 0 ? (
-              <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#FF7A00] text-white text-[10px] font-bold flex items-center justify-center tabular-nums ring-2 ring-white">
+              <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] sm:min-w-[18px] sm:h-[18px] px-1 rounded-full bg-[#FF7A00] text-white text-[9px] sm:text-[10px] font-bold flex items-center justify-center tabular-nums ring-2 ring-white">
                 {unreadCount}
               </span>
             ) : (
@@ -490,20 +493,20 @@ const ErpShell: React.FC = () => {
           </button>
         </div>
 
-        {/* Center: Official transparent logo (44px height) + STE BELHAJ SUD */}
-        <div className="flex items-center justify-center gap-3 min-w-0 justify-self-center">
+        {/* Center on desktop / Left on mobile: Official transparent logo + STE BELHAJ SUD */}
+        <div className="order-1 lg:order-2 flex items-center justify-start lg:justify-center gap-1.5 sm:gap-3 min-w-0 lg:justify-self-center">
           <img
             src="/assets/ste-belhaj-sud-logo.png"
             alt="STE BELHAJ SUD"
-            className="mx-logo-img h-[44px] w-auto object-contain block shrink-0"
+            className="mx-logo-img h-8 sm:h-[44px] w-auto object-contain block shrink-0"
           />
-          <span className="text-[18px] font-bold text-[#0F2A4A] whitespace-nowrap">
+          <span className="text-[12px] sm:text-[18px] font-bold text-[#0F2A4A] truncate max-w-[118px] sm:max-w-none">
             STE BELHAJ SUD
           </span>
         </div>
 
-        {/* Right side: Large dark navy Hamburger ☰ in clean 44x44px rounded button */}
-        <div className="flex items-center justify-self-end">
+        {/* Right side (desktop only; mobile uses bottom nav Menu button): Hamburger ☰ */}
+        <div className="hidden lg:flex lg:order-3 items-center justify-self-end">
           <button
             onClick={handleToggleMenu}
             aria-label={drawerOpen || pinned ? t('Fermer le menu', 'إغلاق القائمة', 'Close menu') : t('Ouvrir le menu', 'فتح القائمة', 'Open menu')}
@@ -519,24 +522,24 @@ const ErpShell: React.FC = () => {
       <div
         onClick={() => setDrawerOpen(false)}
         aria-hidden="true"
-        className={`no-print fixed top-[72px] left-0 right-0 bottom-0 z-30 bg-[#0F172A]/35 backdrop-blur-[2px] transition-opacity duration-200 ease-out ${
+        className={`no-print fixed top-[64px] lg:top-[72px] left-0 right-0 bottom-0 z-30 bg-[#0F172A]/35 backdrop-blur-[2px] transition-opacity duration-200 ease-out ${
           drawerOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
         }`}
       />
 
-      {/* Collapsible Glass Sliding Sidebar — opens from left BELOW the 72px header */}
+      {/* Collapsible Glass Sliding Sidebar — opens from start side BELOW header (RTL-aware) */}
       <aside
         aria-hidden={!drawerOpen && !pinned}
-        className={`no-print fixed top-[72px] left-0 bottom-0 z-40 w-[280px] max-w-[85vw] h-[calc(100vh-72px)] bg-[#0F2A4A]/55 backdrop-blur-[25px] border-r border-white/15 overflow-hidden transition-transform duration-200 ease-out ${
+        className={`no-print fixed top-[64px] lg:top-[72px] start-0 bottom-0 z-40 w-[280px] max-w-[85vw] h-[calc(100vh-64px)] lg:h-[calc(100vh-72px)] bg-[#0F2A4A]/55 backdrop-blur-[25px] border-e border-white/15 overflow-hidden transition-transform duration-200 ease-out ${
           pinned
-            ? 'rounded-br-2xl lg:rounded-br-none shadow-[8px_4px_32px_rgba(15,42,74,0.22)] lg:shadow-[4px_0_24px_rgba(15,42,74,0.14)]'
-            : 'rounded-br-2xl shadow-[8px_4px_32px_rgba(15,42,74,0.22)]'
+            ? 'rounded-ee-2xl lg:rounded-ee-none shadow-[8px_4px_32px_rgba(15,42,74,0.22)] lg:shadow-[4px_0_24px_rgba(15,42,74,0.14)]'
+            : 'rounded-ee-2xl shadow-[8px_4px_32px_rgba(15,42,74,0.22)]'
         } ${
           drawerOpen
             ? 'translate-x-0 pointer-events-auto'
             : pinned
-            ? '-translate-x-full lg:translate-x-0 pointer-events-none lg:pointer-events-auto'
-            : '-translate-x-full pointer-events-none'
+            ? `${isRtl ? 'translate-x-full' : '-translate-x-full'} lg:translate-x-0 pointer-events-none lg:pointer-events-auto`
+            : `${isRtl ? 'translate-x-full' : '-translate-x-full'} pointer-events-none`
         }`}
       >
         {renderSidebarContent()}
@@ -544,18 +547,18 @@ const ErpShell: React.FC = () => {
 
       {/* Main Content Area */}
       <div
-        className={`flex-1 flex flex-col min-w-0 relative z-10 pt-[72px] transition-[padding] duration-200 ease-out ${
-          pinned ? 'lg:pl-[280px]' : ''
+        className={`flex-1 flex flex-col min-w-0 w-full max-w-full overflow-x-hidden relative z-10 pt-[64px] lg:pt-[72px] transition-[padding] duration-200 ease-out ${
+          pinned ? 'lg:ps-[280px]' : ''
         }`}
       >
         {/* Active Page Viewport */}
-        <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-24 lg:pb-10">
+        <main className="flex-1 w-full max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 pb-24 lg:pb-10 min-w-0">
           <PageRenderer page={activePage} />
         </main>
       </div>
 
       {/* Compact Mobile Bottom Nav */}
-      <nav className="no-print lg:hidden fixed bottom-0 inset-x-0 z-30 h-16 safe-pb bg-white/95 dark:bg-[#0D1E40]/95 backdrop-blur-md border-t border-[#D6E2F0] dark:border-white/10 grid grid-cols-5 items-center px-1">
+      <nav className="no-print lg:hidden fixed bottom-0 inset-x-0 z-30 h-16 safe-pb bg-white/95 dark:bg-[#0D1E40]/95 backdrop-blur-md border-t border-[#D6E2F0] dark:border-white/10 grid grid-cols-5 items-center px-0.5">
         {mobileTabs.map((item) => {
           const Icon = item.icon;
           const active = activePage === item.id;
@@ -563,12 +566,12 @@ const ErpShell: React.FC = () => {
             <button
               key={item.id}
               onClick={() => navigate(item.id)}
-              className={`flex flex-col items-center justify-center gap-0.5 py-1 text-[10px] font-medium ${
+              className={`min-w-0 overflow-hidden flex flex-col items-center justify-center gap-0.5 px-0.5 py-1 text-[10px] leading-tight font-medium ${
                 active ? 'text-[#FF7A00] font-bold' : 'text-[#64748B] dark:text-white/70'
               }`}
             >
-              <Icon className={`w-4 h-4 ${active ? 'text-[#FF7A00]' : 'text-[#1A3A7A] dark:text-white/70'}`} />
-              <span className="truncate max-w-[64px]">
+              <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[#FF7A00]' : 'text-[#1A3A7A] dark:text-white/70'}`} />
+              <span className="truncate max-w-full">
                 {navLabel(item).split(' ')[0]}
               </span>
             </button>
@@ -576,10 +579,10 @@ const ErpShell: React.FC = () => {
         })}
         <button
           onClick={handleToggleMenu}
-          className="flex flex-col items-center justify-center gap-0.5 py-1 text-[10px] font-medium text-[#64748B] dark:text-white/70"
+          className="min-w-0 overflow-hidden flex flex-col items-center justify-center gap-0.5 px-0.5 py-1 text-[10px] leading-tight font-medium text-[#64748B] dark:text-white/70"
         >
-          <Menu className="w-4 h-4 text-[#1A3A7A] dark:text-white/70" />
-          <span>{t('Menu', 'القائمة', 'Menu')}</span>
+          <Menu className="w-4 h-4 shrink-0 text-[#1A3A7A] dark:text-white/70" />
+          <span className="truncate max-w-full">{t('Menu', 'القائمة', 'Menu')}</span>
         </button>
       </nav>
 
@@ -588,7 +591,7 @@ const ErpShell: React.FC = () => {
 
       {toast && (
         <div
-          className={`no-print fixed bottom-18 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 px-5 py-2.5 rounded-full text-xs font-semibold shadow-xl whitespace-nowrap ${
+          className={`no-print fixed bottom-20 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 px-5 py-2.5 rounded-full text-xs font-semibold shadow-xl max-w-[calc(100vw-24px)] text-center whitespace-normal ${
             toast.type === 'error'
               ? 'bg-[#FF7A00] text-white'
               : 'bg-[#1A3A7A] text-white'

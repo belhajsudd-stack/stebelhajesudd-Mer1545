@@ -130,7 +130,11 @@ export const DashboardPage: React.FC = () => {
     },
   ];
 
-  const heroProduct = state.products[0];
+  const heroProduct =
+    state.products.find((p) => p.featured && p.salePrice > 0) ||
+    state.products.find((p) => p.salePrice > 0 && p.status === 'Affiché') ||
+    state.products.find((p) => p.status === 'Affiché') ||
+    state.products[0];
 
   return (
     <div className="space-y-6">
@@ -143,7 +147,7 @@ export const DashboardPage: React.FC = () => {
             {t('Bienvenue, Gérant', 'مرحبًا أيها المدير', 'Welcome back, Manager')} · {t('Vue en temps réel de STE BELHAJ SUD — Agadir', 'نظرة مباشرة على STE BELHAJ SUD — أكادير', 'Real-time overview of STE BELHAJ SUD — Agadir')}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <button
             onClick={() => setActivePage('sales')}
             className="mx-btn-primary ps-5 pe-2 py-1.5 text-[14px] font-semibold inline-flex items-center gap-2.5"
@@ -164,13 +168,13 @@ export const DashboardPage: React.FC = () => {
 
       {/* Reference HTML BEST SELLER showcase card */}
       {heroProduct && (
-        <div className="mx-card p-5 sm:p-6 flex items-center justify-between gap-4 overflow-hidden">
-          <div className="space-y-2.5 min-w-0">
+        <div className="mx-card p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 overflow-hidden min-w-0">
+          <div className="space-y-2.5 min-w-0 flex-1">
             <span className="inline-block px-3 py-1 rounded-full bg-[#FF7A00] text-white text-[12px] font-medium uppercase shadow-sm">
               {t('BEST SELLER', 'الأكثر مبيعًا', 'BEST SELLER')}
             </span>
             <div>
-              <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
+              <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start break-words">
                 {heroProduct.name}
               </h2>
               <p className="text-[14px] font-normal text-[#5A6B7A] dark:text-neutral-300 mt-0.5 line-clamp-2 max-w-md">
@@ -178,10 +182,16 @@ export const DashboardPage: React.FC = () => {
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-3 pt-1">
-              <span className="text-[24px] font-bold tabular-nums text-[#FF7A00]">
-                {heroProduct.salePrice > 0 ? formatMAD(heroProduct.salePrice) : t('à compléter', 'قيد الاستكمال', 'to complete')}{' '}
-                <span className="text-[12px] font-medium text-[#5A6B7A]">/ {heroProduct.size}</span>
-              </span>
+              {heroProduct.salePrice > 0 ? (
+                <span className="text-[20px] sm:text-[24px] font-bold tabular-nums text-[#FF7A00] break-words">
+                  {formatMAD(heroProduct.salePrice)}{' '}
+                  <span className="text-[12px] font-medium text-[#5A6B7A]">/ {heroProduct.size}</span>
+                </span>
+              ) : (
+                <span className="px-3 py-1 rounded-full bg-[#F2F6FC] text-[12px] font-semibold text-[#0F2A4A]">
+                  {heroProduct.size}
+                </span>
+              )}
               <button
                 onClick={() => setActivePage('products')}
                 className="px-4 py-1.5 rounded-full bg-[#F2F6FC] dark:bg-white/10 text-[14px] font-semibold text-[#0F2A4A] dark:text-white hover:bg-[#E8EEF8] transition"
@@ -190,26 +200,26 @@ export const DashboardPage: React.FC = () => {
               </button>
             </div>
           </div>
-          <div className="w-24 h-28 sm:w-32 sm:h-32 shrink-0 rounded-2xl bg-[#FFFFFF] dark:bg-white/5 border border-[#C7D6EA] dark:border-white/10 overflow-hidden flex items-center justify-center p-2">
+          <div className="w-24 h-24 sm:w-32 sm:h-32 shrink-0 self-center sm:self-auto rounded-2xl bg-[#FFFFFF] dark:bg-white/5 border border-[#C7D6EA] dark:border-white/10 overflow-hidden flex items-center justify-center p-2">
             <ProductImage src={heroProduct.image} alt={heroProduct.name} className="w-full h-full object-contain rounded-xl" />
           </div>
         </div>
       )}
 
       {/* KPI Grid */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
         {kpis.map((k, i) => (
           <div
             key={i}
-            className={`mx-card p-4 sm:p-5 flex flex-col justify-between ${ k.accent ? 'bg-[#1A3A7A] text-white border-[#1A3A7A]' : '' }`}
+            className={`mx-card p-4 sm:p-5 flex flex-col justify-between min-w-0 ${ k.accent ? 'bg-[#1A3A7A] text-white border-[#1A3A7A]' : '' }`}
           >
-            <div className={`text-[12px] font-medium uppercase ${k.accent ? 'text-white/80' : 'text-[#5A6B7A] dark:text-white/75'}`}>
+            <div className={`text-[12px] font-medium uppercase break-words ${k.accent ? 'text-white/80' : 'text-[#5A6B7A] dark:text-white/75'}`}>
               {k.label}
             </div>
-            <div className={`text-[24px] font-bold tabular-nums mt-2 ${k.accent ? 'text-[#FF7A00]' : k.orange ? 'text-[#FF7A00]' : 'text-[#0F2A4A] dark:text-white'}`}>
+            <div className={`text-[20px] sm:text-[24px] font-bold tabular-nums mt-2 break-words ${k.accent ? 'text-[#FF7A00]' : k.orange ? 'text-[#FF7A00]' : 'text-[#0F2A4A] dark:text-white'}`}>
               {k.value}
             </div>
-            <div className={`text-[12px] font-normal mt-1 ${k.accent ? 'text-white/80' : 'text-[#5A6B7A] dark:text-white/70'}`}>
+            <div className={`text-[12px] font-normal mt-1 break-words ${k.accent ? 'text-white/80' : 'text-[#5A6B7A] dark:text-white/70'}`}>
               {k.sub}
             </div>
           </div>
@@ -218,29 +228,37 @@ export const DashboardPage: React.FC = () => {
 
       {/* Chart + Target & Alerts */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        <div className="mx-card p-5 lg:col-span-2">
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
+        <div className="mx-card p-4 sm:p-5 lg:col-span-2 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <div className="min-w-0">
+              <h2 className="text-[16px] sm:text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
                 {t('Comparaison mensuelle (DH)', 'المقارنة الشهرية (د.م)', 'Monthly Comparison (MAD)')}
               </h2>
-              <p className="text-[14px] font-normal text-[#5A6B7A] dark:text-neutral-400">
+              <p className="text-[13px] sm:text-[14px] font-normal text-[#5A6B7A] dark:text-neutral-400">
                 {t('Ventes & profit sur 6 mois', 'المبيعات والأرباح خلال 6 أشهر', 'Sales & profit over 6 months')}
               </p>
             </div>
-            <button onClick={() => setActivePage('reports')} className="text-xs font-semibold text-[#1A3A7A] hover:underline">
+            <button onClick={() => setActivePage('reports')} className="text-xs font-semibold text-[#1A3A7A] hover:underline shrink-0">
               {t('Voir rapports', 'عرض التقارير', 'View reports')}
             </button>
           </div>
-          <div className="h-64 w-full">
+          <div className="h-[260px] lg:h-[340px] w-full min-w-0">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chartData} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
+              <BarChart data={chartData} margin={{ top: 8, right: 8, left: -14, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#E2EAF4" vertical={false} />
-                <XAxis dataKey="month" tick={{ fill: '#777777', fontSize: 12 }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fill: '#777777', fontSize: 11 }} axisLine={false} tickLine={false} />
+                <XAxis dataKey="month" tick={{ fill: '#777777', fontSize: 11 }} axisLine={false} tickLine={false} />
+                <YAxis width={48} tick={{ fill: '#777777', fontSize: 10 }} axisLine={false} tickLine={false} />
                 <Tooltip
                   formatter={(v) => formatMAD(Number(v))}
-                  contentStyle={{ borderRadius: 14, border: '1px solid #D6E2F0', boxShadow: '0 8px 24px -10px rgba(0,0,0,0.08)' }}
+                  wrapperStyle={{ zIndex: 20, maxWidth: '185px', pointerEvents: 'none' }}
+                  contentStyle={{
+                    borderRadius: 12,
+                    padding: '8px 10px',
+                    fontSize: 12,
+                    border: '1px solid #D6E2F0',
+                    boxShadow: '0 8px 20px -8px rgba(0,0,0,0.12)',
+                    whiteSpace: 'normal',
+                  }}
                 />
                 <Bar dataKey="ventes" name={t('Ventes', 'المبيعات', 'Sales')} fill="#1A3A7A" radius={[8, 8, 0, 0]} />
                 {canSeeFinance && <Bar dataKey="profit" name={t('Profit', 'الربح', 'Profit')} fill="#FF7A00" radius={[8, 8, 0, 0]} />}
@@ -522,7 +540,7 @@ export const ProductsPage: React.FC = () => {
           </div>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
           {filtered.map((p) => {
             const lvl = getStockLevel(p);
             const totalStock = lvl.total;
@@ -557,7 +575,7 @@ export const ProductsPage: React.FC = () => {
             return (
               <div
                 key={p.id}
-                className="group bg-white rounded-[18px] border border-[#E8ECF1] overflow-hidden flex flex-col shadow-[0_4px_20px_-8px_rgba(15,42,74,0.08),0_1px_4px_rgba(15,42,74,0.04)] hover:-translate-y-1 hover:shadow-[0_14px_30px_-10px_rgba(15,42,74,0.16),0_4px_10px_rgba(15,42,74,0.06)] transition-all duration-200 ease-out"
+                className="group min-w-0 bg-white rounded-[18px] border border-[#E8ECF1] overflow-hidden flex flex-col shadow-[0_4px_20px_-8px_rgba(15,42,74,0.08),0_1px_4px_rgba(15,42,74,0.04)] hover:-translate-y-1 hover:shadow-[0_14px_30px_-10px_rgba(15,42,74,0.16),0_4px_10px_rgba(15,42,74,0.06)] transition-all duration-200 ease-out"
               >
                 {/* Top image area */}
                 <div className="relative h-[170px] w-full bg-[#F7F8FA] p-4 flex items-center justify-center">
@@ -624,14 +642,20 @@ export const ProductsPage: React.FC = () => {
                   <div className="border-t border-[#E8ECF1] my-4" />
 
                   {/* Price & Stock Row */}
-                  <div className="flex items-start justify-between gap-3">
+                  <div className="flex flex-wrap items-start justify-between gap-2 sm:gap-3">
                     <div className="min-w-0">
-                      <div className="text-[18px] font-bold text-[#FF7A00] tabular-nums leading-tight">
-                        {p.salePrice > 0 ? formatMAD(p.salePrice) : toComplete}
-                      </div>
-                      {canSeeFinance && (
-                        <div className="text-[11px] text-[#64748B] tabular-nums mt-0.5">
-                          {t('Prix Achat', 'سعر الشراء', 'Cost')}: {p.purchasePrice > 0 ? formatMAD(p.purchasePrice) : toComplete}
+                      {p.salePrice > 0 ? (
+                        <div className="text-[17px] sm:text-[18px] font-bold text-[#FF7A00] tabular-nums leading-tight break-words">
+                          {formatMAD(p.salePrice)}
+                        </div>
+                      ) : (
+                        <div className="text-[18px] font-bold text-[#94A3B8] tabular-nums leading-tight">
+                          —
+                        </div>
+                      )}
+                      {canSeeFinance && p.purchasePrice > 0 && (
+                        <div className="text-[11px] text-[#64748B] tabular-nums mt-0.5 break-words">
+                          {t('Prix Achat', 'سعر الشراء', 'Cost')}: {formatMAD(p.purchasePrice)}
                         </div>
                       )}
                     </div>
@@ -1262,7 +1286,7 @@ export const SalesPage: React.FC = () => {
                     <div className="font-semibold text-xs text-[#000000] dark:text-white line-clamp-1">{p.name}</div>
                     <div className="flex justify-between items-baseline mt-1">
                       <span className="text-sm font-bold tabular-nums text-[#1A3A7A]">
-                        {p.salePrice > 0 ? formatMAD(p.salePrice) : toComplete}
+                        {p.salePrice > 0 ? formatMAD(p.salePrice) : '—'}
                       </span>
                       <span className="text-[10px] text-[#64748B] tabular-nums">{p.size} · {totalStock} {unitShort}</span>
                     </div>
@@ -1374,62 +1398,113 @@ export const SalesPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Recent Sales Table */}
-      <div className="mx-card p-5 overflow-x-auto">
+      {/* Recent Sales — Cards on mobile, Table on desktop */}
+      <div className="mx-card p-4 sm:p-5 min-w-0">
         <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start mb-3">{t('Dernières ventes', 'آخر المبيعات', 'Recent Sales')}</h2>
-        <table className="w-full text-start border-collapse text-xs">
-          <thead>
-            <tr className="border-b border-[#E2EAF4] text-[#777777]">
-              <th className="py-2 pe-2 text-start">{t('Facture', 'الفاتورة', 'Invoice')}</th>
-              <th className="py-2 px-2 text-start">{t('Date', 'التاريخ', 'Date')}</th>
-              <th className="py-2 px-2 text-start">{t('Client', 'العميل', 'Client')}</th>
-              <th className="py-2 px-2 text-start">{t('Paiement', 'الدفع', 'Payment')}</th>
-              <th className="py-2 px-2 text-end">{t('Total', 'الإجمالي', 'Total')}</th>
-              {canSeeFinance && <th className="py-2 px-2 text-end">{t('Profit', 'الربح', 'Profit')}</th>}
-              <th className="py-2 ps-2 text-end">{t('Action', 'إجراء', 'Action')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {state.sales.map((s) => (
-              <tr key={s.id} className="border-b border-[#F2F6FC] last:border-0">
-                <td className="py-2.5 pe-2 font-semibold text-[#000000] tabular-nums">{s.invoiceNumber}</td>
-                <td className="py-2.5 px-2 tabular-nums text-[#64748B]">{s.date}</td>
-                <td className="py-2.5 px-2">{s.clientName}</td>
-                <td className="py-2.5 px-2">{translateTerm(s.payment, language)}</td>
-                <td className="py-2.5 px-2 text-end tabular-nums font-bold">{formatMAD(s.total)}</td>
-                {canSeeFinance && <td className="py-2.5 px-2 text-end tabular-nums text-[#1A3A7A] font-semibold">+{formatMAD(s.profit)}</td>}
-                <td className="py-2.5 ps-2 text-end">
-                  <button
-                    onClick={() =>
-                      setPrintDoc({
-                        id: s.id,
-                        number: s.invoiceNumber,
-                        type: 'Facture',
-                        date: s.date,
-                        partyName: s.clientName,
-                        partyType: 'Client',
-                        city: s.city,
-                        address: s.city,
-                        phone: state.settings.phone,
-                        items: s.items.map((i) => ({ productId: i.productId, name: `${i.name} (${i.size})`, qty: i.qty, unitPrice: i.unitSalePrice })),
-                        subtotal: s.subtotal,
-                        deliveryFee: s.deliveryFee,
-                        tvaRate: 0,
-                        tvaAmount: s.tva,
-                        total: s.total,
-                        payment: s.payment,
-                        createdBy: s.commercialName,
-                      })
-                    }
-                    className="inline-flex items-center gap-1 text-[#1A3A7A] font-semibold hover:underline"
-                  >
-                    <Printer className="w-3.5 h-3.5" /> {t('Imprimer', 'طباعة', 'Print')}
-                  </button>
-                </td>
+        {/* Mobile Cards */}
+        <div className="md:hidden space-y-3">
+          {state.sales.map((s) => (
+            <div key={s.id} className="rounded-2xl border border-[#E2EAF4] dark:border-white/10 bg-[#F8FAFD] dark:bg-white/5 p-3.5 space-y-2 text-xs">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="font-bold text-[#0F2A4A] dark:text-white tabular-nums">{s.invoiceNumber}</div>
+                  <div className="text-[#64748B] tabular-nums">{s.date}</div>
+                </div>
+                <div className="text-end shrink-0">
+                  <div className="font-bold text-[#0F2A4A] dark:text-white tabular-nums">{formatMAD(s.total)}</div>
+                  {canSeeFinance && <div className="text-[11px] font-semibold text-[#1A3A7A] dark:text-[#FF7A00] tabular-nums">+{formatMAD(s.profit)}</div>}
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E2EAF4] dark:border-white/10">
+                <div className="min-w-0 text-[#334155] dark:text-slate-200">
+                  <span className="font-medium break-words">{s.clientName}</span> · {translateTerm(s.payment, language)}
+                </div>
+                <button
+                  onClick={() =>
+                    setPrintDoc({
+                      id: s.id,
+                      number: s.invoiceNumber,
+                      type: 'Facture',
+                      date: s.date,
+                      partyName: s.clientName,
+                      partyType: 'Client',
+                      city: s.city,
+                      address: s.city,
+                      phone: state.settings.phone,
+                      items: s.items.map((i) => ({ productId: i.productId, name: `${i.name} (${i.size})`, qty: i.qty, unitPrice: i.unitSalePrice })),
+                      subtotal: s.subtotal,
+                      deliveryFee: s.deliveryFee,
+                      tvaRate: 0,
+                      tvaAmount: s.tva,
+                      total: s.total,
+                      payment: s.payment,
+                      createdBy: s.commercialName,
+                    })
+                  }
+                  className="inline-flex items-center gap-1 text-[#1A3A7A] dark:text-white font-semibold hover:underline shrink-0"
+                >
+                  <Printer className="w-3.5 h-3.5" /> {t('Imprimer', 'طباعة', 'Print')}
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+        {/* Desktop Table */}
+        <div className="hidden md:block overflow-x-auto">
+          <table className="w-full text-start border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-[#E2EAF4] text-[#777777]">
+                <th className="py-2 pe-2 text-start">{t('Facture', 'الفاتورة', 'Invoice')}</th>
+                <th className="py-2 px-2 text-start">{t('Date', 'التاريخ', 'Date')}</th>
+                <th className="py-2 px-2 text-start">{t('Client', 'العميل', 'Client')}</th>
+                <th className="py-2 px-2 text-start">{t('Paiement', 'الدفع', 'Payment')}</th>
+                <th className="py-2 px-2 text-end">{t('Total', 'الإجمالي', 'Total')}</th>
+                {canSeeFinance && <th className="py-2 px-2 text-end">{t('Profit', 'الربح', 'Profit')}</th>}
+                <th className="py-2 ps-2 text-end">{t('Action', 'إجراء', 'Action')}</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {state.sales.map((s) => (
+                <tr key={s.id} className="border-b border-[#F2F6FC] last:border-0">
+                  <td className="py-2.5 pe-2 font-semibold text-[#000000] tabular-nums">{s.invoiceNumber}</td>
+                  <td className="py-2.5 px-2 tabular-nums text-[#64748B]">{s.date}</td>
+                  <td className="py-2.5 px-2">{s.clientName}</td>
+                  <td className="py-2.5 px-2">{translateTerm(s.payment, language)}</td>
+                  <td className="py-2.5 px-2 text-end tabular-nums font-bold">{formatMAD(s.total)}</td>
+                  {canSeeFinance && <td className="py-2.5 px-2 text-end tabular-nums text-[#1A3A7A] font-semibold">+{formatMAD(s.profit)}</td>}
+                  <td className="py-2.5 ps-2 text-end">
+                    <button
+                      onClick={() =>
+                        setPrintDoc({
+                          id: s.id,
+                          number: s.invoiceNumber,
+                          type: 'Facture',
+                          date: s.date,
+                          partyName: s.clientName,
+                          partyType: 'Client',
+                          city: s.city,
+                          address: s.city,
+                          phone: state.settings.phone,
+                          items: s.items.map((i) => ({ productId: i.productId, name: `${i.name} (${i.size})`, qty: i.qty, unitPrice: i.unitSalePrice })),
+                          subtotal: s.subtotal,
+                          deliveryFee: s.deliveryFee,
+                          tvaRate: 0,
+                          tvaAmount: s.tva,
+                          total: s.total,
+                          payment: s.payment,
+                          createdBy: s.commercialName,
+                        })
+                      }
+                      className="inline-flex items-center gap-1 text-[#1A3A7A] font-semibold hover:underline"
+                    >
+                      <Printer className="w-3.5 h-3.5" /> {t('Imprimer', 'طباعة', 'Print')}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );

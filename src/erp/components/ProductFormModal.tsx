@@ -1125,6 +1125,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                     type="number"
                     min={0}
                     step="0.01"
+                    placeholder="Prix à compléter"
                     value={salePrice || ''}
                     onChange={(e) => {
                       setSalePrice(Number(e.target.value) || 0);
@@ -1132,6 +1133,9 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                     }}
                     className="mx-input w-full px-3 py-2.5 text-sm rounded-[12px] tabular-nums"
                   />
+                  {!errors.salePrice && (!salePrice || salePrice <= 0) && (
+                    <p className="text-[11px] text-[#FF7A00] font-semibold">Prix à compléter</p>
+                  )}
                   {errors.salePrice && (
                     <p className="text-xs text-red-600 font-medium">{errors.salePrice}</p>
                   )}
@@ -1914,6 +1918,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                       type="number"
                       min={0}
                       step="0.01"
+                      placeholder="Prix à compléter"
                       value={salePrice || ''}
                       onChange={(e) => {
                         setSalePrice(Number(e.target.value) || 0);
@@ -1923,6 +1928,9 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                         errors.salePrice ? 'border-red-400 ring-2 ring-red-100' : ''
                       }`}
                     />
+                    {!errors.salePrice && (!salePrice || salePrice <= 0) && (
+                      <p className="text-[11px] text-[#FF7A00] font-semibold">Prix à compléter</p>
+                    )}
                     {errors.salePrice && (
                       <p className="text-red-600 font-medium">{errors.salePrice}</p>
                     )}

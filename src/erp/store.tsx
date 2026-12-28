@@ -23,8 +23,14 @@ import {
   translateTerm,
   getRoleLabel,
 } from './i18n';
+import {
+  buildCatalogue3Products,
+  cleanCatalogText,
+  isBadImportedProductName,
+} from './utils/localCatalogParser';
 
 const STORAGE_KEY = 'motorxia_erp_site2_v2_catalog';
+const CAT3_MIGRATION_KEY = 'motorxia_cat3_cleanup_v1';
 
 interface AppContextValue {
   state: AppState;
@@ -164,7 +170,82 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             },
           };
         });
-        return { ...INITIAL_STATE, ...parsed, users: normalizedUsers, settings: mergedSettings };
+        const rawProducts = Array.isArray(parsed.products) ? parsed.products : INITIAL_STATE.products;
+        // Always purge corrupted OCR products like "MOTORXIA W-40 CH-4/5J"
+        const removedBadIds = new Set<string>();
+        let cleanedProducts: Product[] = rawProducts.filter((p) => {
+          if (isBadImportedProductName(p.name) || p.id === 'cat-prime-sae40') {
+            removedBadIds.add(p.id);
+            return false;
+          }
+          return true;
+        });
+
+        const migrationDone = (() => {
+          try {
+            return localStorage.getItem(CAT3_MIGRATION_KEY) === 'done';
+          } catch {
+            return false;
+          }
+        })();
+
+        if (!migrationDone) {
+          const seedMap = new Map(INITIAL_STATE.products.map((sp) => [sp.id, sp]));
+          cleanedProducts = cleanedProducts.map((p) => {
+            const seed = seedMap.get(p.id);
+            if (seed) {
+              // Preserve user-entered price/stock/barcode/images while updating clean name, single grade & clean French description
+              return {
+                ...p,
+                name: seed.name,
+                category: seed.category,
+                gradeType: seed.gradeType,
+                viscosityGrades: seed.viscosityGrades,
+                specs: seed.specs,
+                description: seed.description,
+              };
+            }
+            const cleanName = cleanCatalogText(p.name || '');
+            const cleanDesc = cleanCatalogText(p.description || '');
+            const singleGrade = p.viscosityGrades && p.viscosityGrades.includes(',')
+              ? p.viscosityGrades.split(',')[0].trim()
+              : p.viscosityGrades;
+            return {
+              ...p,
+              name: cleanName || p.name,
+              description: cleanDesc,
+              viscosityGrades: singleGrade,
+            };
+          });
+
+          // Insert clean catalogue-3.pdf separate products if missing
+          const existingIds = new Set(cleanedProducts.map((p) => p.id));
+          const cat3ToAdd = buildCatalogue3Products().filter((p) => !existingIds.has(p.id));
+          if (cat3ToAdd.length > 0) {
+            cleanedProducts = [...cleanedProducts, ...cat3ToAdd];
+          }
+
+          try {
+            localStorage.setItem(CAT3_MIGRATION_KEY, 'done');
+          } catch {
+            // ignore storage errors
+          }
+        }
+
+        const cleanedMovements = Array.isArray(parsed.stockMovements)
+          ? parsed.stockMovements.filter(
+              (m) => !removedBadIds.has(m.productId) && !isBadImportedProductName(m.productName)
+            )
+          : INITIAL_STATE.stockMovements;
+
+        return {
+          ...INITIAL_STATE,
+          ...parsed,
+          products: cleanedProducts,
+          stockMovements: cleanedMovements,
+          users: normalizedUsers,
+          settings: mergedSettings,
+        };
       }
     } catch {
       // Fallback to initial demo state

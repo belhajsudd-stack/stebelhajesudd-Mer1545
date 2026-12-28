@@ -114,36 +114,57 @@ export const DeliveryPage: React.FC = () => {
 
       {/* Zones pricing (hidden from driver) */}
       {!isDriver && (
-        <div className="mx-card p-5 overflow-x-auto">
+        <div className="mx-card p-4 sm:p-5 min-w-0">
           <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start mb-3">
             {t('Tarifs livraison par ville', 'أسعار التوصيل حسب المدينة', 'Delivery Rates by City')}
           </h2>
-          <table className="w-full text-start border-collapse text-xs">
-            <thead>
-              <tr className="border-b border-[#E2EAF4] text-[#777777]">
-                <th className="py-2 pe-2 text-start">{t('Ville / Zone', 'المدينة / المنطقة', 'City / Zone')}</th>
-                <th className="py-2 px-2 text-start">{t('Délai', 'المدة', 'ETA')}</th>
-                <th className="py-2 px-2 text-start">{t('Option', 'خيار', 'Option')}</th>
-                <th className="py-2 ps-2 text-end">{t('Tarif (DH)', 'السعر (درهم)', 'Rate (MAD)')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {state.settings.deliveryZones.map((z) => (
-                <tr key={z.id} className="border-b border-[#F2F6FC] last:border-0">
-                  <td className="py-2.5 pe-2 font-semibold text-[#000000]">{z.city}</td>
-                  <td className="py-2.5 px-2 text-[#64748B]">{z.eta}</td>
-                  <td className="py-2.5 px-2 text-[#1A3A7A]">{z.freeOptionLabel || '—'}</td>
-                  <td className="py-2.5 ps-2 text-end">
-                    {isOwner ? (
-                      <input type="number" value={z.price} onChange={(e) => updateZonePrice(z.id, Number(e.target.value))} className="mx-input w-20 px-2 py-1 text-end tabular-nums" />
-                    ) : (
-                      <span className="font-bold tabular-nums">{formatMAD(z.price)}</span>
-                    )}
-                  </td>
+          {/* Mobile Cards */}
+          <div className="md:hidden space-y-2.5">
+            {state.settings.deliveryZones.map((z) => (
+              <div key={z.id} className="rounded-2xl border border-[#E2EAF4] dark:border-white/10 bg-[#F8FAFD] dark:bg-white/5 p-3 flex items-center justify-between gap-2 text-xs">
+                <div className="min-w-0">
+                  <div className="font-bold text-[#0F2A4A] dark:text-white break-words">{z.city}</div>
+                  <div className="text-[#64748B]">{z.eta}{z.freeOptionLabel ? ` · ${z.freeOptionLabel}` : ''}</div>
+                </div>
+                <div className="shrink-0">
+                  {isOwner ? (
+                    <input type="number" value={z.price} onChange={(e) => updateZonePrice(z.id, Number(e.target.value))} className="mx-input w-20 px-2 py-1 text-end tabular-nums" />
+                  ) : (
+                    <span className="font-bold tabular-nums">{formatMAD(z.price)}</span>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+          {/* Desktop Table */}
+          <div className="hidden md:block overflow-x-auto">
+            <table className="w-full text-start border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-[#E2EAF4] text-[#777777]">
+                  <th className="py-2 pe-2 text-start">{t('Ville / Zone', 'المدينة / المنطقة', 'City / Zone')}</th>
+                  <th className="py-2 px-2 text-start">{t('Délai', 'المدة', 'ETA')}</th>
+                  <th className="py-2 px-2 text-start">{t('Option', 'خيار', 'Option')}</th>
+                  <th className="py-2 ps-2 text-end">{t('Tarif (DH)', 'السعر (درهم)', 'Rate (MAD)')}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {state.settings.deliveryZones.map((z) => (
+                  <tr key={z.id} className="border-b border-[#F2F6FC] last:border-0">
+                    <td className="py-2.5 pe-2 font-semibold text-[#000000]">{z.city}</td>
+                    <td className="py-2.5 px-2 text-[#64748B]">{z.eta}</td>
+                    <td className="py-2.5 px-2 text-[#1A3A7A]">{z.freeOptionLabel || '—'}</td>
+                    <td className="py-2.5 ps-2 text-end">
+                      {isOwner ? (
+                        <input type="number" value={z.price} onChange={(e) => updateZonePrice(z.id, Number(e.target.value))} className="mx-input w-20 px-2 py-1 text-end tabular-nums" />
+                      ) : (
+                        <span className="font-bold tabular-nums">{formatMAD(z.price)}</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
     </div>
@@ -438,44 +459,76 @@ export const PriceReviewPage: React.FC = () => {
         </p>
       </div>
 
-      <div className="mx-card p-5 overflow-x-auto">
-        <table className="w-full text-start border-collapse text-xs">
-          <thead>
-            <tr className="border-b border-[#E2EAF4] text-[#777777]">
-              <th className="py-2 pe-2 text-start">{t('Produit', 'المنتج', 'Product')}</th>
-              <th className="py-2 px-2 text-end">{t('Achat', 'الشراء', 'Cost')}</th>
-              <th className="py-2 px-2 text-end">{t('Prix vente actuel', 'سعر البيع الحالي', 'Current Sale Price')}</th>
-              <th className="py-2 px-2 text-end">{t('Nouveau prix', 'السعر الجديد', 'New Price')}</th>
-              <th className="py-2 ps-2 text-end">{t('Action', 'إجراء', 'Action')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {state.products.map((p) => (
-              <tr key={p.id} className="border-b border-[#F2F6FC] last:border-0">
-                <td className="py-2.5 pe-2 font-semibold text-[#000000] dark:text-white">{p.name} ({p.size})</td>
-                <td className="py-2.5 px-2 text-end tabular-nums text-[#64748B]">
-                  {p.purchasePrice > 0 ? formatMAD(p.purchasePrice) : translateTerm('à compléter', language)}
-                </td>
-                <td className="py-2.5 px-2 text-end tabular-nums font-bold text-[#1A3A7A] dark:text-white">
-                  {p.salePrice > 0 ? formatMAD(p.salePrice) : translateTerm('à compléter', language)}
-                </td>
-                <td className="py-2.5 px-2 text-end">
-                  <input
-                    type="number"
-                    defaultValue={p.salePrice}
-                    onChange={(e) => setDraftSale({ ...draftSale, [p.id]: Number(e.target.value) })}
-                    className="mx-input w-24 px-2 py-1 text-end tabular-nums"
-                  />
-                </td>
-                <td className="py-2.5 ps-2 text-end">
-                  <button onClick={() => applyPrice(p.id)} className="mx-btn-primary px-3 py-1 text-[11px] font-semibold inline-flex items-center gap-1">
-                    <RefreshCw className="w-3 h-3" /> {t('Sync Site 1', 'مزامنة الموقع 1', 'Sync Site 1')}
-                  </button>
-                </td>
+      <div className="mx-card p-4 sm:p-5 min-w-0">
+        {/* Mobile Cards */}
+        <div className="md:hidden space-y-3">
+          {state.products.map((p) => (
+            <div key={p.id} className="rounded-2xl border border-[#E2EAF4] dark:border-white/10 bg-[#F8FAFD] dark:bg-white/5 p-3.5 space-y-2.5 text-xs">
+              <div className="font-bold text-[#0F2A4A] dark:text-white break-words">{p.name} ({p.size})</div>
+              <div className="grid grid-cols-2 gap-2 tabular-nums">
+                <div>
+                  <div className="text-[#64748B] text-[11px]">{t('Achat', 'الشراء', 'Cost')}</div>
+                  <div className="font-medium break-words">{p.purchasePrice > 0 ? formatMAD(p.purchasePrice) : translateTerm('à compléter', language)}</div>
+                </div>
+                <div className="text-end">
+                  <div className="text-[#64748B] text-[11px]">{t('Prix vente actuel', 'سعر البيع الحالي', 'Current Sale Price')}</div>
+                  <div className="font-bold text-[#1A3A7A] dark:text-white break-words">{p.salePrice > 0 ? formatMAD(p.salePrice) : translateTerm('à compléter', language)}</div>
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#E2EAF4] dark:border-white/10">
+                <input
+                  type="number"
+                  defaultValue={p.salePrice}
+                  onChange={(e) => setDraftSale({ ...draftSale, [p.id]: Number(e.target.value) })}
+                  className="mx-input flex-1 min-w-0 px-2.5 py-1.5 text-end tabular-nums"
+                />
+                <button onClick={() => applyPrice(p.id)} className="mx-btn-primary px-3 py-1.5 text-[11px] font-semibold inline-flex items-center gap-1 shrink-0">
+                  <RefreshCw className="w-3 h-3" /> {t('Sync Site 1', 'مزامنة الموقع 1', 'Sync Site 1')}
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+        {/* Desktop Table */}
+        <div className="hidden md:block overflow-x-auto">
+          <table className="w-full text-start border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-[#E2EAF4] text-[#777777]">
+                <th className="py-2 pe-2 text-start">{t('Produit', 'المنتج', 'Product')}</th>
+                <th className="py-2 px-2 text-end">{t('Achat', 'الشراء', 'Cost')}</th>
+                <th className="py-2 px-2 text-end">{t('Prix vente actuel', 'سعر البيع الحالي', 'Current Sale Price')}</th>
+                <th className="py-2 px-2 text-end">{t('Nouveau prix', 'السعر الجديد', 'New Price')}</th>
+                <th className="py-2 ps-2 text-end">{t('Action', 'إجراء', 'Action')}</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {state.products.map((p) => (
+                <tr key={p.id} className="border-b border-[#F2F6FC] last:border-0">
+                  <td className="py-2.5 pe-2 font-semibold text-[#000000] dark:text-white">{p.name} ({p.size})</td>
+                  <td className="py-2.5 px-2 text-end tabular-nums text-[#64748B]">
+                    {p.purchasePrice > 0 ? formatMAD(p.purchasePrice) : translateTerm('à compléter', language)}
+                  </td>
+                  <td className="py-2.5 px-2 text-end tabular-nums font-bold text-[#1A3A7A] dark:text-white">
+                    {p.salePrice > 0 ? formatMAD(p.salePrice) : translateTerm('à compléter', language)}
+                  </td>
+                  <td className="py-2.5 px-2 text-end">
+                    <input
+                      type="number"
+                      defaultValue={p.salePrice}
+                      onChange={(e) => setDraftSale({ ...draftSale, [p.id]: Number(e.target.value) })}
+                      className="mx-input w-24 px-2 py-1 text-end tabular-nums"
+                    />
+                  </td>
+                  <td className="py-2.5 ps-2 text-end">
+                    <button onClick={() => applyPrice(p.id)} className="mx-btn-primary px-3 py-1 text-[11px] font-semibold inline-flex items-center gap-1">
+                      <RefreshCw className="w-3 h-3" /> {t('Sync Site 1', 'مزامنة الموقع 1', 'Sync Site 1')}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       <div className="mx-card p-5 space-y-2.5">

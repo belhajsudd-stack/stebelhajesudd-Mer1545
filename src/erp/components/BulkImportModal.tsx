@@ -410,7 +410,7 @@ export const BulkImportModal: React.FC<BulkImportModalProps> = ({
                       <span>
                         Prix Vente:{' '}
                         <strong className="text-[#FF7A00] tabular-nums">
-                          {p.salePrice ? formatMAD(p.salePrice) : 'À définir'}
+                          {p.salePrice && p.salePrice > 0 ? formatMAD(p.salePrice) : 'Prix à compléter'}
                         </strong>
                       </span>
                     </div>

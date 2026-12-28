@@ -69,8 +69,8 @@ export const LanguageSwitcher: React.FC<{
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={t('Langue', 'اللغة', 'Language')}
-        className={`rounded-[10px] border border-[#E2E8F0] bg-[#FFFFFF] hover:bg-[#F8FAFC] hover:border-[#0F2A4A]/25 text-[#0F2A4A] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
-          compact ? 'h-9 px-2.5 text-xs' : 'h-10 px-2.5 sm:px-3 text-[13px]'
+        className={`rounded-[10px] border border-[#E2E8F0] bg-[#FFFFFF] hover:bg-[#F8FAFC] hover:border-[#0F2A4A]/25 text-[#0F2A4A] font-semibold inline-flex items-center gap-1 sm:gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
+          compact ? 'h-9 px-2 text-xs' : 'h-9 px-2 text-xs sm:h-10 sm:px-3 sm:text-[13px]'
         }`}
       >
         <span className="text-sm leading-none" aria-hidden="true">
@@ -87,7 +87,7 @@ export const LanguageSwitcher: React.FC<{
       {open && (
         <div
           role="listbox"
-          className={`absolute top-full mt-2 w-64 rounded-xl bg-[#FFFFFF] border border-[#E2E8F0] shadow-[0_12px_32px_rgba(15,42,74,0.16)] overflow-hidden z-[70] ${
+          className={`absolute top-full mt-2 w-64 max-w-[calc(100vw-24px)] rounded-xl bg-[#FFFFFF] border border-[#E2E8F0] shadow-[0_12px_32px_rgba(15,42,74,0.16)] overflow-hidden z-[70] ${
             align === 'right' ? 'right-0' : 'left-0'
           }`}
         >
