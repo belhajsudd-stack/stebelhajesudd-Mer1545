@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   BarChart,
   Bar,
@@ -27,11 +27,28 @@ import { translateTerm } from '../i18n';
 
 /* ---------------- 15. DELIVERY & ZONES (Driver = Today Only, Zero Prices) ---------------- */
 export const DeliveryPage: React.FC = () => {
-  const { state, setState, currentUser, isOwner, showToast, t, language } = useApp();
+  const { state, setState, currentUser, isOwner, focusTarget, clearFocusTarget, showToast, t, language } = useApp();
+  const [highlightedDeliveryId, setHighlightedDeliveryId] = useState<string | null>(null);
+  const deliveryRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const isDriver = currentUser?.role === 'driver';
   const deliveries = isDriver
     ? state.deliveries.filter((d) => d.date === 'today')
     : state.deliveries;
+
+  useEffect(() => {
+    if (!focusTarget || focusTarget.page !== 'delivery') return;
+    const matched =
+      (focusTarget.id && state.deliveries.find((d) => d.id === focusTarget.id)) ||
+      (focusTarget.query &&
+        state.deliveries.find((d) => d.clientName.toLowerCase().includes(focusTarget.query!.toLowerCase()))) ||
+      undefined;
+    clearFocusTarget();
+    if (!matched) return;
+    setHighlightedDeliveryId(matched.id);
+    window.setTimeout(() => {
+      deliveryRefs.current[matched.id]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 80);
+  }, [focusTarget, state.deliveries, clearFocusTarget]);
 
   const setStatus = (id: string, status: DeliveryStatus) => {
     setState((prev) => ({
@@ -79,7 +96,16 @@ export const DeliveryPage: React.FC = () => {
       {/* Deliveries list */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {deliveries.map((d) => (
-          <div key={d.id} className="mx-card p-5 space-y-3">
+          <div
+            key={d.id}
+            ref={(el) => {
+              deliveryRefs.current[d.id] = el;
+            }}
+            onClick={() => highlightedDeliveryId === d.id && setHighlightedDeliveryId(null)}
+            className={`mx-card p-5 space-y-3 transition-all ${
+              highlightedDeliveryId === d.id ? 'ring-2 ring-[#FF7A00] border-[#FF7A00] bg-[#FFF4E8]/40 dark:bg-[#FF7A00]/10' : ''
+            }`}
+          >
             <div className="flex items-start justify-between gap-2">
               <div>
                 <div className="text-[11px] font-semibold text-[#1A3A7A] inline-flex items-center gap-1">
@@ -271,10 +297,27 @@ export const OffersPage: React.FC = () => {
 
 /* ---------------- 18. TARGETS ---------------- */
 export const TargetsPage: React.FC = () => {
-  const { state, currentUser, t, language } = useApp();
+  const { state, currentUser, focusTarget, clearFocusTarget, t, language } = useApp();
+  const [highlightedTargetId, setHighlightedTargetId] = useState<string | null>(null);
+  const targetRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const visible = currentUser?.role === 'commercial'
     ? state.targets.filter((x) => x.commercialId === currentUser.id)
     : state.targets;
+
+  useEffect(() => {
+    if (!focusTarget || focusTarget.page !== 'targets') return;
+    const matched =
+      (focusTarget.id && state.targets.find((tg) => tg.id === focusTarget.id)) ||
+      (focusTarget.query &&
+        state.targets.find((tg) => tg.commercialName.toLowerCase().includes(focusTarget.query!.toLowerCase()))) ||
+      undefined;
+    clearFocusTarget();
+    if (!matched) return;
+    setHighlightedTargetId(matched.id);
+    window.setTimeout(() => {
+      targetRefs.current[matched.id]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 80);
+  }, [focusTarget, state.targets, clearFocusTarget]);
 
   return (
     <div className="space-y-5">
@@ -292,7 +335,16 @@ export const TargetsPage: React.FC = () => {
           const left = Math.max(0, tg.goal - tg.achieved);
           const done = tg.achieved >= tg.goal;
           return (
-            <div key={tg.id} className="mx-card p-5 space-y-3">
+            <div
+              key={tg.id}
+              ref={(el) => {
+                targetRefs.current[tg.id] = el;
+              }}
+              onClick={() => highlightedTargetId === tg.id && setHighlightedTargetId(null)}
+              className={`mx-card p-5 space-y-3 transition-all ${
+                highlightedTargetId === tg.id ? 'ring-2 ring-[#FF7A00] border-[#FF7A00] bg-[#FFF4E8]/40 dark:bg-[#FF7A00]/10' : ''
+              }`}
+            >
               <div className="flex items-start justify-between">
                 <div>
                   <div className="text-[11px] font-semibold text-[#1A3A7A]">

@@ -38,6 +38,15 @@ export function ProductDetailModal({
     setQty(1);
   }, [product]);
 
+  useEffect(() => {
+    if (!product) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [product, onClose]);
+
   if (!product) return null;
 
   const selectedCity = MOROCCO_CITIES.find((c) => c.name === city) || MOROCCO_CITIES[0];
@@ -62,9 +71,10 @@ export function ProductDetailModal({
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="w-10 h-10 rounded-full flex items-center justify-center hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
+            title="Close (ESC)"
+            className="w-10 h-10 min-w-[40px] min-h-[40px] shrink-0 rounded-full bg-[#F2F4F7] hover:bg-[#E2E8F0] text-[#0F2A4A] border border-[#DCE3EC] shadow-sm flex items-center justify-center transition-colors cursor-pointer"
           >
-            <X className="w-5 h-5" />
+            <X className="w-5 h-5 stroke-[2.5]" />
           </button>
         </div>
 

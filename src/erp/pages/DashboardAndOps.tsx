@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   BarChart,
   Bar,
@@ -48,11 +48,26 @@ import { ProductImage, formatMAD, nowTimestamp, todayDate } from '../components/
 import { AiInsightsPanel } from '../components/AiInsightsPanel';
 import { ProductFormModal } from '../components/ProductFormModal';
 import { BulkImportModal } from '../components/BulkImportModal';
+import { ModalCloseButton, ModalPortal } from '../components/ModalPortal';
 import { ParsedProductDraft } from '../utils/localCatalogParser';
+import { StockDetailModal } from '../components/StockDetailModal';
+import { BreakdownRow, FinanceBreakdownModal } from '../components/FinanceBreakdownModal';
+import { buildStockTotalsBreakdown } from '../utils/variantStock';
 
 /* ---------------- 1. DASHBOARD ---------------- */
 export const DashboardPage: React.FC = () => {
-  const { state, canSeeFinance, getStockLevel, setActivePage, language, t } = useApp();
+  const { state, canSeeFinance, getStockLevel, setActivePage, setFocusTarget, language, t } = useApp();
+  const [stockDetailOpen, setStockDetailOpen] = useState(false);
+  const [financeModal, setFinanceModal] = useState<{
+    title: string;
+    subtitle: string;
+    totalAmount: number;
+    totalPrefix?: string;
+    rows: BreakdownRow[];
+    emptyMessage?: string;
+    footerActionLabel?: string;
+    onFooterAction?: () => void;
+  } | null>(null);
 
   const today = todayDate();
   const salesToday = state.sales.filter((s) => s.date === today);
@@ -81,52 +96,156 @@ export const DashboardPage: React.FC = () => {
     { month: translateTerm('Déc', language), ventes: Math.max(totalMonth, 62400), profit: Math.max(totalProfit, 18900) },
   ];
 
-  const kpis = [
+  const stockBreakdown = useMemo(
+    () => buildStockTotalsBreakdown(state.products, Math.max(1, state.settings.stockLowThreshold || 10)),
+    [state.products, state.settings.stockLowThreshold]
+  );
+
+  const saleRows = (list: typeof state.sales, field: 'total' | 'profit' = 'total'): BreakdownRow[] =>
+    list.map((s) => ({
+      id: s.id,
+      title: `${s.invoiceNumber} — ${s.clientName}`,
+      subtitle: `${s.date} · ${translateTerm(s.payment, language)}`,
+      amount: field === 'profit' ? s.profit : s.total,
+      amountClass: field === 'profit' ? 'text-emerald-700 dark:text-emerald-300' : undefined,
+      meta: s.items.map((it) => `${it.qty}× ${it.name}`).join(' · '),
+    }));
+
+  const kpis: Array<{
+    label: string;
+    value: string;
+    sub: string;
+    accent?: boolean;
+    orange?: boolean;
+    onClick: () => void;
+  }> = [
     {
       label: t("Chiffre d'affaires (jour)", 'مبيعات اليوم', "Today's Sales"),
       value: formatMAD(totalToday),
-      sub: `${salesToday.length} ${t('facture(s)', 'فاتورة', 'invoice(s)')}`,
+      sub: `${salesToday.length} ${t('facture(s)', 'فاتورة', 'invoice(s)')} · ${t('Voir détail →', 'التفاصيل ←', 'Details →')}`,
+      onClick: () =>
+        setFinanceModal({
+          title: t("Chiffre d'affaires (jour)", 'مبيعات اليوم', "Today's Sales"),
+          subtitle: `${today} · ${salesToday.length} ${t('facture(s)', 'فاتورة', 'invoice(s)')}`,
+          totalAmount: totalToday,
+          rows: saleRows(salesToday),
+          emptyMessage: t('Aucune vente enregistrée aujourd’hui.', 'لا توجد مبيعات مسجلة اليوم.', 'No sales recorded today.'),
+          footerActionLabel: t('Ouvrir Ventes', 'فتح المبيعات', 'Open Sales'),
+          onFooterAction: () => setActivePage('sales'),
+        }),
     },
     {
       label: t('Ventes semaine', 'مبيعات الأسبوع', 'Weekly Sales'),
       value: formatMAD(totalWeek),
-      sub: t('7 derniers jours', 'آخر 7 أيام', 'Last 7 days'),
+      sub: `${t('7 derniers jours', 'آخر 7 أيام', 'Last 7 days')} · ${t('Voir détail →', 'التفاصيل ←', 'Details →')}`,
+      onClick: () =>
+        setFinanceModal({
+          title: t('Ventes semaine', 'مبيعات الأسبوع', 'Weekly Sales'),
+          subtitle: t('Détail des factures de la semaine', 'تفاصيل فواتير الأسبوع', 'Weekly invoices breakdown'),
+          totalAmount: totalWeek,
+          rows: saleRows(state.sales.slice(0, 4)),
+          footerActionLabel: t('Ouvrir Ventes', 'فتح المبيعات', 'Open Sales'),
+          onFooterAction: () => setActivePage('sales'),
+        }),
     },
     {
       label: t('Ventes du mois', 'مبيعات الشهر', 'Monthly Sales'),
       value: formatMAD(totalMonth),
-      sub: t('+14% vs Novembre', '+14% مقارنة بنونبر', '+14% vs November'),
+      sub: `${state.sales.length} ${t('facture(s)', 'فاتورة', 'invoice(s)')} · ${t('Voir détail →', 'التفاصيل ←', 'Details →')}`,
+      onClick: () =>
+        setFinanceModal({
+          title: t('Ventes du mois', 'مبيعات الشهر', 'Monthly Sales'),
+          subtitle: `${state.sales.length} ${t('facture(s) enregistrée(s)', 'فاتورة مسجلة', 'invoice(s) recorded')}`,
+          totalAmount: totalMonth,
+          rows: saleRows(state.sales),
+          footerActionLabel: t('Voir Rapports', 'عرض التقارير', 'View Reports'),
+          onFooterAction: () => setActivePage('reports'),
+        }),
     },
     ...(canSeeFinance
       ? [
           {
             label: t('Profit brut', 'الربح الإجمالي', 'Gross Profit'),
             value: formatMAD(totalProfit),
-            sub: t('Marge moyenne 29%', 'متوسط الهامش 29%', 'Avg. margin 29%'),
+            sub: `${t('Marge moyenne 29%', 'متوسط الهامش 29%', 'Avg. margin 29%')} · ${t('Détail →', 'التفاصيل ←', 'Details →')}`,
+            onClick: () =>
+              setFinanceModal({
+                title: t('Profit brut', 'الربح الإجمالي', 'Gross Profit'),
+                subtitle: t('Marge détaillée par facture', 'الهامش التفصيلي لكل فاتورة', 'Margin breakdown by invoice'),
+                totalAmount: totalProfit,
+                rows: saleRows(state.sales, 'profit'),
+              }),
           },
           {
             label: t('Dépenses', 'المصاريف', 'Expenses'),
             value: formatMAD(totalExpenses),
-            sub: `${state.expenses.length} ${t('écritures', 'عملية', 'entries')}`,
+            sub: `${state.expenses.length} ${t('écritures', 'عملية', 'entries')} · ${t('Voir détail →', 'التفاصيل ←', 'Details →')}`,
+            onClick: () =>
+              setFinanceModal({
+                title: t('Dépenses', 'المصاريف', 'Expenses'),
+                subtitle: `${state.expenses.length} ${t('écritures', 'عملية', 'entries')}`,
+                totalAmount: totalExpenses,
+                totalPrefix: '−',
+                rows: state.expenses.map((ex) => ({
+                  id: ex.id,
+                  title: translateTerm(ex.category, language),
+                  subtitle: translateTerm(ex.description, language),
+                  meta: `${ex.date} · ${translateTerm(ex.payment, language)}`,
+                  amount: ex.amount,
+                  amountPrefix: '−',
+                  amountClass: 'text-[#FF7A00]',
+                })),
+                footerActionLabel: t('Ouvrir Dépenses', 'فتح المصاريف', 'Open Expenses'),
+                onFooterAction: () => setActivePage('expenses'),
+              }),
           },
           {
             label: t('Profit net', 'الربح الصافي', 'Net Profit'),
             value: formatMAD(netProfit),
-            sub: t('Ventes − Dépenses', 'المبيعات − المصاريف', 'Sales − Expenses'),
+            sub: `${t('Ventes − Dépenses', 'المبيعات − المصاريف', 'Sales − Expenses')} · ${t('Détail →', 'التفاصيل ←', 'Details →')}`,
             accent: true,
+            onClick: () =>
+              setFinanceModal({
+                title: t('Profit net', 'الربح الصافي', 'Net Profit'),
+                subtitle: t('Profit brut − Total dépenses', 'الربح الإجمالي − إجمالي المصاريف', 'Gross profit − Total expenses'),
+                totalAmount: netProfit,
+                rows: [
+                  {
+                    id: 'net-profit',
+                    title: t('Profit brut des ventes', 'الربح الإجمالي للمبيعات', 'Gross Profit from Sales'),
+                    subtitle: `${state.sales.length} ${t('facture(s)', 'فاتورة', 'invoice(s)')}`,
+                    amount: totalProfit,
+                    amountPrefix: '+',
+                    amountClass: 'text-emerald-700',
+                  },
+                  {
+                    id: 'net-expenses',
+                    title: t('Total dépenses', 'إجمالي المصاريف', 'Total Expenses'),
+                    subtitle: `${state.expenses.length} ${t('écritures', 'عملية', 'entries')}`,
+                    amount: totalExpenses,
+                    amountPrefix: '−',
+                    amountClass: 'text-[#FF7A00]',
+                    onClick: () => setActivePage('expenses'),
+                  },
+                ],
+                footerActionLabel: t('Voir Rapports', 'عرض التقارير', 'View Reports'),
+                onFooterAction: () => setActivePage('reports'),
+              }),
           },
         ]
       : []),
     {
       label: t('Stock restant', 'المخزون المتبقي', 'Remaining Stock'),
-      value: `${stockRemaining} ${unitShort}`,
-      sub: `${nearOut.length} ${t('produit(s) faibles / rupture', 'منتج منخفض أو نافد', 'low / out-of-stock item(s)')}`,
+      value: `${stockBreakdown.totalUnits} ${unitShort}`,
+      sub: `${stockBreakdown.compactSizeSummary} · ${t('Voir détail →', 'التفاصيل ←', 'Details →')}`,
+      onClick: () => setStockDetailOpen(true),
     },
     {
       label: t('Nouvelles commandes', 'الطلبات الجديدة', 'New Orders'),
       value: `${newOrders.length}`,
-      sub: t('Depuis Site 1', 'من الموقع 1', 'From Website'),
+      sub: `${t('Depuis Site 1', 'من الموقع 1', 'From Website')} · ${t('Ouvrir →', 'فتح ←', 'Open →')}`,
       orange: newOrders.length > 0,
+      onClick: () => setActivePage('orders'),
     },
   ];
 
@@ -206,12 +325,14 @@ export const DashboardPage: React.FC = () => {
         </div>
       )}
 
-      {/* KPI Grid */}
+      {/* KPI Grid — every total is clickable for exact breakdown */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
         {kpis.map((k, i) => (
-          <div
+          <button
             key={i}
-            className={`mx-card p-4 sm:p-5 flex flex-col justify-between min-w-0 ${ k.accent ? 'bg-[#1A3A7A] text-white border-[#1A3A7A]' : '' }`}
+            type="button"
+            onClick={k.onClick}
+            className={`text-start mx-card p-4 sm:p-5 flex flex-col justify-between min-w-0 transition cursor-pointer hover:border-[#FF7A00] hover:shadow-[0_10px_24px_-10px_rgba(15,42,74,0.2)] ${ k.accent ? 'bg-[#1A3A7A] text-white border-[#1A3A7A]' : '' }`}
           >
             <div className={`text-[12px] font-medium uppercase break-words ${k.accent ? 'text-white/80' : 'text-[#5A6B7A] dark:text-white/75'}`}>
               {k.label}
@@ -219,10 +340,10 @@ export const DashboardPage: React.FC = () => {
             <div className={`text-[20px] sm:text-[24px] font-bold tabular-nums mt-2 break-words ${k.accent ? 'text-[#FF7A00]' : k.orange ? 'text-[#FF7A00]' : 'text-[#0F2A4A] dark:text-white'}`}>
               {k.value}
             </div>
-            <div className={`text-[12px] font-normal mt-1 break-words ${k.accent ? 'text-white/80' : 'text-[#5A6B7A] dark:text-white/70'}`}>
+            <div className={`text-[12px] font-normal mt-1 break-words ${k.accent ? 'text-white/85' : 'text-[#5A6B7A] dark:text-white/70'}`}>
               {k.sub}
             </div>
-          </div>
+          </button>
         ))}
       </div>
 
@@ -319,13 +440,42 @@ export const DashboardPage: React.FC = () => {
 
       {/* 2027 AI-Powered Insights & Recommendations */}
       <AiInsightsPanel />
+      <StockDetailModal
+        open={stockDetailOpen}
+        initialMode="stock"
+        products={state.products}
+        lowThreshold={Math.max(1, state.settings.stockLowThreshold || 10)}
+        isOwner={canSeeFinance}
+        onClose={() => setStockDetailOpen(false)}
+        onQuickStockAction={(product, _size, _type) => {
+          setFocusTarget({ page: 'stock', id: product.id });
+          setActivePage('stock');
+        }}
+        onOpenProduct={(product) => {
+          setFocusTarget({ page: 'products', id: product.id });
+          setActivePage('products');
+        }}
+      />
+
+      <FinanceBreakdownModal
+        open={financeModal !== null}
+        title={financeModal?.title || ''}
+        subtitle={financeModal?.subtitle}
+        totalAmount={financeModal?.totalAmount || 0}
+        totalPrefix={financeModal?.totalPrefix}
+        rows={financeModal?.rows || []}
+        emptyMessage={financeModal?.emptyMessage}
+        footerActionLabel={financeModal?.footerActionLabel}
+        onFooterAction={financeModal?.onFooterAction}
+        onClose={() => setFinanceModal(null)}
+      />
     </div>
   );
 };
 
 /* ---------------- 2. PRODUCTS ---------------- */
 export const ProductsPage: React.FC = () => {
-  const { state, setState, canSeeFinance, isOwner, currentUser, showToast, triggerBackup, addSecurityLog, getStockLevel, setActivePage, language, t } = useApp();
+  const { state, setState, canSeeFinance, isOwner, currentUser, showToast, triggerBackup, addSecurityLog, getStockLevel, setActivePage, focusTarget, clearFocusTarget, language, t } = useApp();
   const [search, setSearch] = useState('');
   const [sizeFilter, setSizeFilter] = useState<'ALL' | ProductSize>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | ProductStatus>('ALL');
@@ -342,6 +492,23 @@ export const ProductsPage: React.FC = () => {
   const [activeCardSize, setActiveCardSize] = useState<Record<string, string>>({});
   const [detailSize, setDetailSize] = useState<string | null>(null);
 
+  // Open product detail when navigated from Stock Total detail modal or notification
+  useEffect(() => {
+    if (!focusTarget || focusTarget.page !== 'products') return;
+    const matched = focusTarget.id
+      ? state.products.find((p) => p.id === focusTarget.id)
+      : focusTarget.query
+        ? state.products.find((p) =>
+            p.name.toLowerCase().includes(focusTarget.query!.toLowerCase())
+          )
+        : undefined;
+    clearFocusTarget();
+    if (matched) {
+      setDetailProduct(matched);
+      setDetailSize(matched.size);
+    }
+  }, [focusTarget, state.products, clearFocusTarget]);
+
   const formatTechFileSize = (bytes?: number): string => {
     if (!bytes || bytes <= 0) return '—';
     if (bytes < 1024) return `${bytes} o`;
@@ -349,11 +516,45 @@ export const ProductsPage: React.FC = () => {
     return `${(bytes / (1024 * 1024)).toFixed(2)} Mo`;
   };
 
+  const normSize = (s?: string) => (s || '').trim().toUpperCase();
+
+  const getProductSizes = (p: Product): string[] => {
+    const raw: string[] = [];
+    if (p.size) raw.push(p.size);
+    if (Array.isArray(p.variants)) {
+      p.variants.forEach((v) => {
+        if (v.size?.trim()) raw.push(v.size.trim());
+      });
+    }
+    if (Array.isArray(p.images)) {
+      p.images.forEach((img) => {
+        if (img.size?.trim()) raw.push(img.size.trim());
+      });
+    }
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const s of raw) {
+      const key = normSize(s);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      out.push(s);
+    }
+    return out;
+  };
+
   const filtered = state.products
     .filter((p) => {
       const q = search.toLowerCase();
-      const matchQ = !q || p.name.toLowerCase().includes(q) || p.barcode.includes(q) || p.sku.toLowerCase().includes(q);
-      const matchSize = sizeFilter === 'ALL' || p.size === sizeFilter;
+      const matchQ =
+        !q ||
+        p.name.toLowerCase().includes(q) ||
+        p.barcode.includes(q) ||
+        p.sku.toLowerCase().includes(q) ||
+        (Array.isArray(p.variants) && p.variants.some((v) => v.barcode?.includes(q)));
+      const productSizes = getProductSizes(p);
+      const matchSize =
+        sizeFilter === 'ALL' ||
+        productSizes.some((sz) => normSize(sz) === normSize(sizeFilter));
       const matchStatus = statusFilter === 'ALL' || p.status === statusFilter;
       return matchQ && matchSize && matchStatus;
     })
@@ -440,15 +641,16 @@ export const ProductsPage: React.FC = () => {
     return p.gradeType || p.size;
   };
 
-  const getContainerLabel = (size: ProductSize) => {
-    if (size === '200L' || size === '180KGS') return t('Fût', 'برميل', 'Drum');
-    if (size === '500GM' || size === '1KGS') return t('Pot', 'علبة', 'Jar');
-    if (size === '5KGS' || size === '15KGS') return t('Seau', 'دلو', 'Pail');
+  const getContainerLabel = (size: string) => {
+    const s = normSize(size);
+    if (s === '200L' || s === '180KGS') return t('Fût', 'برميل', 'Drum');
+    if (s === '500GM' || s === '1KGS') return t('Pot', 'علبة', 'Jar');
+    if (s === '5KGS' || s === '15KGS') return t('Seau', 'دلو', 'Pail');
     return t('Bidon', 'عبوة', 'Can');
   };
 
-  const buildInfoLine = (p: Product) => {
-    const parts: string[] = [p.size, getContainerLabel(p.size)];
+  const buildInfoLine = (p: Product, activeSize: string = p.size) => {
+    const parts: string[] = [activeSize, getContainerLabel(activeSize)];
     if (p.specs) {
       const apiMatch = p.specs.match(/API\s+[A-Z0-9/\-]+/i);
       const aceaMatch = p.specs.match(/ACEA\s+[A-Z0-9/\-]+/i);
@@ -512,7 +714,10 @@ export const ProductsPage: React.FC = () => {
           {(['ALL', '1L', '1.8L', '4L', '5L', '20L', '200L', '500GM', '1KGS', '5KGS', '15KGS', '180KGS'] as const).map((sz) => (
             <button
               key={sz}
-              onClick={() => setSizeFilter(sz)}
+              onClick={() => {
+                setSizeFilter(sz);
+                setActiveCardSize({});
+              }}
               className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-colors ${ sizeFilter === sz ? 'bg-[#FF7A00] text-white' : 'bg-[#F2F6FC] text-[#000000] hover:bg-[#E2EAF4]' }`}
             >
               {sz === 'ALL' ? t('Toutes tailles', 'جميع الأحجام', 'All sizes') : sz}
@@ -542,15 +747,48 @@ export const ProductsPage: React.FC = () => {
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
           {filtered.map((p) => {
+            const cardVariants = Array.isArray(p.variants) ? p.variants : [];
+            const cardImages = Array.isArray(p.images) ? p.images : [];
+            const sizeChoices = getProductSizes(p);
+            const manualSz = activeCardSize[p.id];
+            const effectiveSize =
+              (manualSz && sizeChoices.find((sz) => normSize(sz) === normSize(manualSz))) ||
+              (sizeFilter !== 'ALL' && sizeChoices.find((sz) => normSize(sz) === normSize(sizeFilter))) ||
+              p.size;
+
+            const activeVariant = cardVariants.find(
+              (v) => normSize(v.size) === normSize(effectiveSize)
+            );
+            const activeImgObj =
+              cardImages.find((img) => normSize(img.size) === normSize(effectiveSize)) ||
+              cardImages.find((img) => img.isPrimary) ||
+              cardImages[0];
+            const displayImage = activeImgObj?.url || activeVariant?.image || p.image;
+
             const lvl = getStockLevel(p);
-            const totalStock = lvl.total;
+            const displayStock = activeVariant
+              ? Math.max(0, Number(activeVariant.stock) || 0)
+              : normSize(effectiveSize) === normSize(p.size)
+                ? lvl.total
+                : 0;
+            const displaySalePrice = activeVariant
+              ? Math.max(0, Number(activeVariant.price) || 0)
+              : normSize(effectiveSize) === normSize(p.size)
+                ? Math.max(0, Number(p.salePrice) || 0)
+                : 0;
+            const displayPurchasePrice = activeVariant
+              ? Math.max(0, Number(activeVariant.purchasePrice) || 0)
+              : normSize(effectiveSize) === normSize(p.size)
+                ? Math.max(0, Number(p.purchasePrice) || 0)
+                : 0;
+
             const stockBadge =
-              totalStock === 0
+              displayStock === 0
                 ? {
                     label: t('Rupture', 'نفد المخزون', 'Out of stock'),
                     cls: 'bg-red-50 text-red-700 border border-red-200',
                   }
-                : totalStock > 10
+                : displayStock > 10
                 ? {
                     label: t('En Stock', 'متوفر', 'In Stock'),
                     cls: 'bg-emerald-50 text-emerald-700 border border-emerald-200',
@@ -560,17 +798,7 @@ export const ProductsPage: React.FC = () => {
                     cls: 'bg-orange-50 text-[#FF7A00] border border-orange-200',
                   };
             const viscosity = extractViscosity(p);
-            const infoLine = buildInfoLine(p);
-            const cardImages = Array.isArray(p.images) ? p.images : [];
-            const selectedSz = activeCardSize[p.id];
-            const activeImgObj =
-              (selectedSz
-                ? cardImages.find((img) => img.size.toUpperCase() === selectedSz.toUpperCase())
-                : undefined) ||
-              cardImages.find((img) => img.isPrimary) ||
-              cardImages[0];
-            const displayImage = activeImgObj?.url || p.image;
-            const sizeChoices = Array.from(new Set(cardImages.map((img) => img.size)));
+            const infoLine = buildInfoLine(p, effectiveSize);
 
             return (
               <div
@@ -582,7 +810,7 @@ export const ProductsPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
-                      setDetailSize(activeImgObj?.size || null);
+                      setDetailSize(effectiveSize);
                       setDetailProduct(p);
                     }}
                     className="w-full h-full flex items-center justify-center cursor-pointer"
@@ -598,7 +826,7 @@ export const ProductsPage: React.FC = () => {
                   {sizeChoices.length > 1 && (
                     <div className="absolute bottom-2 start-1/2 -translate-x-1/2 flex items-center gap-1 bg-white/95 backdrop-blur-xs border border-[#E2E8F0] rounded-full px-1.5 py-0.5 shadow-sm max-w-[92%] overflow-x-auto">
                       {sizeChoices.map((sz) => {
-                        const isActiveSz = (activeImgObj?.size || p.size).toUpperCase() === sz.toUpperCase();
+                        const isActiveSz = normSize(effectiveSize) === normSize(sz);
                         return (
                           <button
                             key={sz}
@@ -625,7 +853,10 @@ export const ProductsPage: React.FC = () => {
                 <div className="p-5 flex-1 flex flex-col">
                   <button
                     type="button"
-                    onClick={() => setDetailProduct(p)}
+                    onClick={() => {
+                      setDetailSize(effectiveSize);
+                      setDetailProduct(p);
+                    }}
                     className="text-start cursor-pointer"
                   >
                     <h3 className="text-[16px] font-bold text-[#0F2A4A] truncate leading-snug" title={p.name}>
@@ -644,24 +875,24 @@ export const ProductsPage: React.FC = () => {
                   {/* Price & Stock Row */}
                   <div className="flex flex-wrap items-start justify-between gap-2 sm:gap-3">
                     <div className="min-w-0">
-                      {p.salePrice > 0 ? (
+                      {displaySalePrice > 0 ? (
                         <div className="text-[17px] sm:text-[18px] font-bold text-[#FF7A00] tabular-nums leading-tight break-words">
-                          {formatMAD(p.salePrice)}
+                          {formatMAD(displaySalePrice)}
                         </div>
                       ) : (
                         <div className="text-[18px] font-bold text-[#94A3B8] tabular-nums leading-tight">
                           —
                         </div>
                       )}
-                      {canSeeFinance && p.purchasePrice > 0 && (
+                      {canSeeFinance && displayPurchasePrice > 0 && (
                         <div className="text-[11px] text-[#64748B] tabular-nums mt-0.5 break-words">
-                          {t('Prix Achat', 'سعر الشراء', 'Cost')}: {formatMAD(p.purchasePrice)}
+                          {t('Prix Achat', 'سعر الشراء', 'Cost')}: {formatMAD(displayPurchasePrice)}
                         </div>
                       )}
                     </div>
                     <div className="text-end shrink-0">
                       <div className="text-[18px] font-bold text-[#0F2A4A] tabular-nums leading-tight">
-                        {totalStock}
+                        {displayStock}
                       </div>
                       <div className="text-[11px] text-[#64748B] mt-0.5">
                         {t('en stock', 'في المخزون', 'in stock')}
@@ -701,113 +932,148 @@ export const ProductsPage: React.FC = () => {
 
       {/* Product Detail Popup (SKU, Packs, Grades, Normes, QR, History, Delete) */}
       {detailProduct && (
-        <div className="fixed inset-0 z-50 bg-[#000000]/35 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-          <div className="mx-card w-full max-w-lg p-6 space-y-4 my-auto text-xs">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <span className="inline-block px-2.5 py-0.5 rounded-full bg-[#0F2A4A]/[0.08] text-[#0F2A4A] text-[11px] font-bold uppercase mb-1.5">
+        <ModalPortal
+          onClose={() => setDetailProduct(null)}
+          ariaLabel={detailProduct.name}
+          overlayClassName="bg-[#0F2A4A]/55 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="mx-card w-full max-w-lg max-h-[calc(100dvh-16px)] sm:max-h-[90vh] flex flex-col overflow-hidden text-xs shadow-2xl"
+          >
+            {/* Sticky Top Header with always-visible 40x40px X button */}
+            <div className="sticky top-0 z-10 shrink-0 px-5 sm:px-6 py-4 bg-white dark:bg-[#163063] border-b border-[#E8ECF1] dark:border-white/10 flex items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <span className="inline-block px-2.5 py-0.5 rounded-full bg-[#0F2A4A]/[0.08] text-[#0F2A4A] dark:bg-white/15 dark:text-white text-[11px] font-bold uppercase mb-1">
                   {detailProduct.category}
                 </span>
-                <h3 className="text-[18px] font-bold text-[#0F2A4A] dark:text-white leading-snug">
+                <h3 className="text-[17px] sm:text-[18px] font-bold text-[#0F2A4A] dark:text-white leading-snug break-words">
                   {detailProduct.name}
                 </h3>
               </div>
-              <button
-                type="button"
+              <ModalCloseButton
                 onClick={() => setDetailProduct(null)}
-                aria-label={t('Fermer', 'إغلاق', 'Close')}
-                className="w-8 h-8 rounded-full bg-[#F2F6FC] text-[#0F2A4A] flex items-center justify-center hover:bg-[#E2EAF4] shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
+                label={t('Fermer', 'إغلاق', 'Close')}
+              />
             </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto p-5 sm:p-6 space-y-4">
 
             {(() => {
               const dImgs = Array.isArray(detailProduct.images) ? detailProduct.images : [];
+              const dVariants = Array.isArray(detailProduct.variants) ? detailProduct.variants : [];
+              const dSizes = getProductSizes(detailProduct);
+              const dActiveSize =
+                (detailSize && dSizes.find((sz) => normSize(sz) === normSize(detailSize))) ||
+                detailProduct.size;
+              const dVariant = dVariants.find(
+                (v) => normSize(v.size) === normSize(dActiveSize)
+              );
               const dActive =
-                (detailSize
-                  ? dImgs.find((i) => i.size.toUpperCase() === detailSize.toUpperCase())
-                  : undefined) ||
+                dImgs.find((i) => normSize(i.size) === normSize(dActiveSize)) ||
                 dImgs.find((i) => i.isPrimary) ||
                 dImgs[0];
-              const dSrc = dActive?.url || detailProduct.image;
-              const dSizes = Array.from(new Set(dImgs.map((i) => i.size)));
+              const dSrc = dActive?.url || dVariant?.image || detailProduct.image;
+              const dSalePrice = dVariant
+                ? Math.max(0, Number(dVariant.price) || 0)
+                : normSize(dActiveSize) === normSize(detailProduct.size)
+                  ? Math.max(0, Number(detailProduct.salePrice) || 0)
+                  : 0;
+              const dBarcode = dVariant?.barcode || detailProduct.barcode;
+              const dStock = dVariant ? Math.max(0, Number(dVariant.stock) || 0) : null;
+
               return (
-                <div className="space-y-2">
-                  <div className="h-[190px] rounded-2xl bg-[#F7F8FA] p-4 flex items-center justify-center relative">
-                    <ProductImage src={dSrc} alt={detailProduct.name} className="w-auto h-auto max-h-full max-w-full object-contain" />
-                    {dActive?.size && (
-                      <span className="absolute top-2.5 end-2.5 px-2 py-0.5 rounded-full bg-[#0F2A4A]/10 text-[#0F2A4A] text-[10px] font-bold">
-                        {dActive.size}
-                      </span>
+                <>
+                  <div className="space-y-2">
+                    <div className="h-[190px] rounded-2xl bg-[#F7F8FA] p-4 flex items-center justify-center relative">
+                      <ProductImage src={dSrc} alt={detailProduct.name} className="w-auto h-auto max-h-full max-w-full object-contain" />
+                      {dActiveSize && (
+                        <span className="absolute top-2.5 end-2.5 px-2.5 py-0.5 rounded-full bg-[#0F2A4A]/10 text-[#0F2A4A] text-[10px] font-bold">
+                          {dActiveSize}
+                        </span>
+                      )}
+                    </div>
+                    {dSizes.length > 1 && (
+                      <div className="flex flex-wrap gap-1.5 justify-center">
+                        {dSizes.map((sz) => {
+                          const isSel = normSize(dActiveSize) === normSize(sz);
+                          return (
+                            <button
+                              key={sz}
+                              type="button"
+                              onClick={() => setDetailSize(sz)}
+                              className={`px-3 py-1 rounded-full text-[11px] font-bold cursor-pointer transition-colors ${
+                                isSel
+                                  ? 'bg-[#FF7A00] text-white'
+                                  : 'bg-[#F2F4F7] text-[#0F2A4A] hover:bg-[#E2E8F0]'
+                              }`}
+                            >
+                              {sz}
+                            </button>
+                          );
+                        })}
+                      </div>
                     )}
                   </div>
-                  {dSizes.length > 1 && (
-                    <div className="flex flex-wrap gap-1.5 justify-center">
-                      {dSizes.map((sz) => {
-                        const isSel = (dActive?.size || '').toUpperCase() === sz.toUpperCase();
-                        return (
-                          <button
-                            key={sz}
-                            type="button"
-                            onClick={() => setDetailSize(sz)}
-                            className={`px-3 py-1 rounded-full text-[11px] font-bold cursor-pointer transition-colors ${
-                              isSel
-                                ? 'bg-[#FF7A00] text-white'
-                                : 'bg-[#F2F4F7] text-[#0F2A4A] hover:bg-[#E2E8F0]'
-                            }`}
-                          >
-                            {sz}
-                          </button>
-                        );
-                      })}
+
+                  <div className="grid grid-cols-2 gap-2.5 bg-[#F8FAFD] border border-[#E8ECF1] rounded-xl p-3.5">
+                    <div>
+                      <div className="text-[#64748B] font-medium">SKU</div>
+                      <div className="font-semibold text-[#0F2A4A] tabular-nums">{detailProduct.sku}</div>
                     </div>
-                  )}
-                </div>
+                    <div>
+                      <div className="text-[#64748B] font-medium">EAN</div>
+                      <div className="font-semibold text-[#0F2A4A] tabular-nums">{dBarcode || toComplete}</div>
+                    </div>
+                    <div>
+                      <div className="text-[#64748B] font-medium">
+                        {t('Prix Vente', 'سعر البيع', 'Sale Price')} ({dActiveSize})
+                      </div>
+                      <div className={`font-bold tabular-nums ${dSalePrice > 0 ? 'text-[#FF7A00]' : 'text-[#94A3B8]'}`}>
+                        {dSalePrice > 0 ? formatMAD(dSalePrice) : '—'}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[#64748B] font-medium">
+                        {dStock !== null
+                          ? `${t('Stock', 'المخزون', 'Stock')} (${dActiveSize})`
+                          : t('Stock Magasin / Dépôt', 'المخزون متجر / مستودع', 'Shop / Depot Stock')}
+                      </div>
+                      <div className="font-semibold text-[#0F2A4A] tabular-nums">
+                        {dStock !== null
+                          ? `${dStock} ${unitShort}`
+                          : `${detailProduct.stockShop} / ${detailProduct.stockWarehouse} ${unitShort}`}
+                      </div>
+                    </div>
+                    {detailProduct.availablePacks && (
+                      <div className="col-span-2">
+                        <div className="text-[#64748B] font-medium">{t('Packs', 'العبوات', 'Packs')}</div>
+                        <div className="font-semibold text-[#0F2A4A]">{detailProduct.availablePacks}</div>
+                      </div>
+                    )}
+                    {detailProduct.viscosityGrades && (
+                      <div className="col-span-2">
+                        <div className="text-[#64748B] font-medium">{t('Grades', 'درجات اللزوجة', 'Grades')}</div>
+                        <div className="font-semibold text-[#0F2A4A]">{detailProduct.viscosityGrades}</div>
+                      </div>
+                    )}
+                    {detailProduct.specs && (
+                      <div className="col-span-2">
+                        <div className="text-[#64748B] font-medium">{t('Normes', 'المعايير', 'Specs')}</div>
+                        <div className="font-semibold text-[#0F2A4A]">{detailProduct.specs}</div>
+                      </div>
+                    )}
+                    <div>
+                      <div className="text-[#64748B] font-medium">{t('Statut', 'الحالة', 'Status')}</div>
+                      <div className="font-semibold text-[#0F2A4A]">
+                        {translateTerm(detailProduct.status, language)}
+                        {detailProduct.status === 'Programmé' && detailProduct.scheduledAt ? ` (${detailProduct.scheduledAt})` : ''}
+                      </div>
+                    </div>
+                  </div>
+                </>
               );
             })()}
-
-            <div className="grid grid-cols-2 gap-2.5 bg-[#F8FAFD] border border-[#E8ECF1] rounded-xl p-3.5">
-              <div>
-                <div className="text-[#64748B] font-medium">SKU</div>
-                <div className="font-semibold text-[#0F2A4A] tabular-nums">{detailProduct.sku}</div>
-              </div>
-              <div>
-                <div className="text-[#64748B] font-medium">EAN</div>
-                <div className="font-semibold text-[#0F2A4A] tabular-nums">{detailProduct.barcode || toComplete}</div>
-              </div>
-              {detailProduct.availablePacks && (
-                <div className="col-span-2">
-                  <div className="text-[#64748B] font-medium">{t('Packs', 'العبوات', 'Packs')}</div>
-                  <div className="font-semibold text-[#0F2A4A]">{detailProduct.availablePacks}</div>
-                </div>
-              )}
-              {detailProduct.viscosityGrades && (
-                <div className="col-span-2">
-                  <div className="text-[#64748B] font-medium">{t('Grades', 'درجات اللزوجة', 'Grades')}</div>
-                  <div className="font-semibold text-[#0F2A4A]">{detailProduct.viscosityGrades}</div>
-                </div>
-              )}
-              {detailProduct.specs && (
-                <div className="col-span-2">
-                  <div className="text-[#64748B] font-medium">{t('Normes', 'المعايير', 'Specs')}</div>
-                  <div className="font-semibold text-[#0F2A4A]">{detailProduct.specs}</div>
-                </div>
-              )}
-              <div>
-                <div className="text-[#64748B] font-medium">{t('Statut', 'الحالة', 'Status')}</div>
-                <div className="font-semibold text-[#0F2A4A]">
-                  {translateTerm(detailProduct.status, language)}
-                  {detailProduct.status === 'Programmé' && detailProduct.scheduledAt ? ` (${detailProduct.scheduledAt})` : ''}
-                </div>
-              </div>
-              <div>
-                <div className="text-[#64748B] font-medium">{t('Stock Magasin / Dépôt', 'المخزون متجر / مستودع', 'Shop / Depot Stock')}</div>
-                <div className="font-semibold text-[#0F2A4A] tabular-nums">
-                  {detailProduct.stockShop} / {detailProduct.stockWarehouse} {unitShort}
-                </div>
-              </div>
-            </div>
 
             {getProductDescription(detailProduct, language) && (
               <p className="text-xs text-[#475569] leading-relaxed">
@@ -910,8 +1176,9 @@ export const ProductsPage: React.FC = () => {
                 </>
               )}
             </div>
+            </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
 
       {/* Full Professional Add/Edit Modal */}
@@ -938,10 +1205,18 @@ export const ProductsPage: React.FC = () => {
 
       {/* Attached Datasheet PDF / Image Viewer */}
       {pdfViewerProduct && pdfViewerProduct.techSheetUrl && (
-        <div className="fixed inset-0 z-50 bg-[#0F2A4A]/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-[20px] shadow-2xl w-full max-w-4xl h-[85vh] flex flex-col overflow-hidden">
-            <div className="px-5 py-3.5 bg-[#0F2A4A] text-white flex items-center justify-between gap-3">
-              <div className="min-w-0">
+        <ModalPortal
+          onClose={() => setPdfViewerProduct(null)}
+          ariaLabel={`Fiche Technique — ${pdfViewerProduct.name}`}
+          zIndexClass="z-[100]"
+          overlayClassName="bg-[#0F2A4A]/65 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-[20px] shadow-2xl w-full max-w-4xl h-[calc(100dvh-20px)] sm:h-[85vh] flex flex-col overflow-hidden"
+          >
+            <div className="sticky top-0 z-10 shrink-0 px-4 sm:px-5 py-3.5 bg-[#0F2A4A] text-white flex items-center justify-between gap-3">
+              <div className="min-w-0 flex-1">
                 <h3 className="text-sm font-bold text-white truncate">
                   Fiche Technique — {pdfViewerProduct.name}
                 </h3>
@@ -954,20 +1229,17 @@ export const ProductsPage: React.FC = () => {
                 <a
                   href={pdfViewerProduct.techSheetUrl}
                   download={pdfViewerProduct.techSheetName || `fiche-${pdfViewerProduct.sku}.pdf`}
-                  className="px-3 py-1.5 rounded-lg bg-[#FF7A00] text-white text-xs font-bold"
+                  className="hidden sm:inline-flex px-3 py-2 rounded-lg bg-[#FF7A00] text-white text-xs font-bold"
                 >
                   Télécharger
                 </a>
-                <button
-                  type="button"
+                <ModalCloseButton
                   onClick={() => setPdfViewerProduct(null)}
-                  className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer"
-                >
-                  <X className="w-4 h-4 text-white" />
-                </button>
+                  label={t('Fermer', 'إغلاق', 'Close')}
+                />
               </div>
             </div>
-            <div className="flex-1 bg-[#F2F4F7] overflow-hidden flex items-center justify-center">
+            <div className="flex-1 min-h-0 bg-[#F2F4F7] overflow-hidden flex items-center justify-center">
               {pdfViewerProduct.techSheetMime === 'application/pdf' ? (
                 <iframe
                   title={pdfViewerProduct.techSheetName || 'Fiche technique PDF'}
@@ -983,74 +1255,127 @@ export const ProductsPage: React.FC = () => {
               )}
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
 
       {/* QR / Barcode Modal */}
       {qrProduct && (
-        <div className="fixed inset-0 z-50 bg-[#000000]/30 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="mx-card w-full max-w-xs p-6 text-center space-y-4">
-            <h3 className="text-[16px] font-semibold text-[#0F2A4A] leading-[1.5] text-start">{qrProduct.name} ({qrProduct.size})</h3>
+        <ModalPortal
+          onClose={() => setQrProduct(null)}
+          ariaLabel={`QR ${qrProduct.name}`}
+          overlayClassName="bg-[#0F2A4A]/50 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="mx-card w-full max-w-xs p-5 sm:p-6 text-center space-y-4 shadow-2xl max-h-[calc(100dvh-24px)] overflow-y-auto"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <h3 className="text-[16px] font-semibold text-[#0F2A4A] leading-[1.4] text-start break-words flex-1 min-w-0">
+                {qrProduct.name} ({qrProduct.size})
+              </h3>
+              <ModalCloseButton
+                onClick={() => setQrProduct(null)}
+                label={t('Fermer', 'إغلاق', 'Close')}
+              />
+            </div>
             <div className="mx-auto w-fit p-3 bg-white border border-[#D6E2F0] rounded-2xl">
               <QRCodeSVG value={qrProduct.barcode || qrProduct.sku} size={150} fgColor="#000000" />
             </div>
             <div className="text-xs tabular-nums text-[#777777]">
               {qrProduct.barcode || t('EAN à compléter', 'EAN قيد الاستكمال', 'EAN to complete')} · {qrProduct.salePrice > 0 ? formatMAD(qrProduct.salePrice) : t('Prix à compléter', 'السعر قيد الاستكمال', 'Price to complete')}
             </div>
-            <button onClick={() => setQrProduct(null)} className="mx-btn-primary w-full py-2 text-xs font-semibold">{t('Fermer', 'إغلاق', 'Close')}</button>
+            <button type="button" onClick={() => setQrProduct(null)} className="mx-btn-primary w-full py-2.5 text-xs font-semibold cursor-pointer">
+              {t('Fermer', 'إغلاق', 'Close')}
+            </button>
           </div>
-        </div>
+        </ModalPortal>
       )}
 
       {/* History Modal */}
       {historyProduct && (
-        <div className="fixed inset-0 z-50 bg-[#000000]/30 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="mx-card w-full max-w-md p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-[16px] font-semibold text-[#0F2A4A] leading-[1.5] text-start">{t('Historique', 'السجل', 'History')} · {historyProduct.name}</h3>
-              <button onClick={() => setHistoryProduct(null)} className="w-8 h-8 rounded-full bg-[#F2F6FC] flex items-center justify-center"><X className="w-4 h-4" /></button>
+        <ModalPortal
+          onClose={() => setHistoryProduct(null)}
+          ariaLabel={`${t('Historique', 'السجل', 'History')} ${historyProduct.name}`}
+          overlayClassName="bg-[#0F2A4A]/50 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="mx-card w-full max-w-md max-h-[calc(100dvh-24px)] flex flex-col overflow-hidden shadow-2xl"
+          >
+            <div className="sticky top-0 z-10 shrink-0 px-5 py-4 bg-white dark:bg-[#163063] border-b border-[#E8ECF1] flex items-center justify-between gap-3">
+              <h3 className="text-[16px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.4] text-start break-words min-w-0 flex-1">
+                {t('Historique', 'السجل', 'History')} · {historyProduct.name}
+              </h3>
+              <ModalCloseButton
+                onClick={() => setHistoryProduct(null)}
+                label={t('Fermer', 'إغلاق', 'Close')}
+              />
             </div>
-            <div className="space-y-2.5 max-h-72 overflow-y-auto">
+            <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-2.5">
               {historyProduct.history.map((h) => (
                 <div key={h.id} className="p-3 rounded-xl bg-[#F8FAFD] border border-[#E2EAF4] text-xs">
-                  <div className="flex justify-between font-semibold text-[#000000]">
+                  <div className="flex justify-between gap-2 font-semibold text-[#000000]">
                     <span>{h.action}</span>
-                    <span className="tabular-nums text-[11px] font-normal text-[#64748B]">{h.date}</span>
+                    <span className="tabular-nums text-[11px] font-normal text-[#64748B] shrink-0">{h.date}</span>
                   </div>
-                  <div className="text-[#334155] mt-0.5">{h.details} — <span className="text-[#1A3A7A]">{h.by}</span></div>
+                  <div className="text-[#334155] mt-0.5 break-words">{h.details} — <span className="text-[#1A3A7A]">{h.by}</span></div>
                 </div>
               ))}
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
 
       {/* Simulated Barcode Scanner Modal */}
       {scanOpen && (
-        <div className="fixed inset-0 z-50 bg-[#000000]/35 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="mx-card w-full max-w-sm p-6 text-center space-y-4">
-            <ScanBarcode className="w-10 h-10 text-[#1A3A7A] mx-auto" />
-            <h3 className="text-[16px] font-semibold text-[#0F2A4A] leading-[1.5] text-start">{t('Scanner code-barres / QR', 'مسح الباركود / QR', 'Scan Barcode / QR')}</h3>
-            <p className="text-xs text-[#64748B]">{t('Sélectionnez un produit pour simuler la lecture caméra :', 'اختر منتجًا لمحاكاة قراءة الكاميرا:', 'Select a product to simulate camera scanning:')}</p>
-            <div className="space-y-1.5 max-h-48 overflow-y-auto text-start">
-              {state.products.map((p) => (
-                <button
-                  key={p.id}
-                  onClick={() => {
-                    setSearch(p.barcode || p.sku);
-                    setScanOpen(false);
-                    showToast(`${t('Code scanné', 'تم مسح الرمز', 'Scanned code')} : ${p.name}`, 'success');
-                  }}
-                  className="w-full px-3 py-2 rounded-xl bg-[#F8FAFD] hover:bg-[#E2EAF4] border border-[#D6E2F0] text-xs flex justify-between"
-                >
-                  <span className="font-medium text-[#000000] truncate">{p.name} ({p.size})</span>
-                  <span className="tabular-nums text-[#64748B]">{p.barcode ? p.barcode.slice(-5) : toComplete}</span>
-                </button>
-              ))}
+        <ModalPortal
+          onClose={() => setScanOpen(false)}
+          ariaLabel={t('Scanner code-barres / QR', 'مسح الباركود / QR', 'Scan Barcode / QR')}
+          overlayClassName="bg-[#0F2A4A]/50 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="mx-card w-full max-w-sm max-h-[calc(100dvh-24px)] flex flex-col overflow-hidden shadow-2xl"
+          >
+            <div className="sticky top-0 z-10 shrink-0 px-5 py-4 bg-white dark:bg-[#163063] border-b border-[#E8ECF1] flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <ScanBarcode className="w-5 h-5 text-[#1A3A7A] shrink-0" />
+                <h3 className="text-[15px] font-semibold text-[#0F2A4A] dark:text-white leading-snug text-start truncate">
+                  {t('Scanner code-barres / QR', 'مسح الباركود / QR', 'Scan Barcode / QR')}
+                </h3>
+              </div>
+              <ModalCloseButton
+                onClick={() => setScanOpen(false)}
+                label={t('Fermer', 'إغلاق', 'Close')}
+              />
             </div>
-            <button onClick={() => setScanOpen(false)} className="mx-btn-outline w-full py-2 text-xs font-semibold">{t('Fermer', 'إغلاق', 'Close')}</button>
+            <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-3 text-center">
+              <p className="text-xs text-[#64748B]">
+                {t('Sélectionnez un produit pour simuler la lecture caméra :', 'اختر منتجًا لمحاكاة قراءة الكاميرا:', 'Select a product to simulate camera scanning:')}
+              </p>
+              <div className="space-y-1.5 text-start">
+                {state.products.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => {
+                      setSearch(p.barcode || p.sku);
+                      setScanOpen(false);
+                      showToast(`${t('Code scanné', 'تم مسح الرمز', 'Scanned code')} : ${p.name}`, 'success');
+                    }}
+                    className="w-full px-3 py-2 rounded-xl bg-[#F8FAFD] hover:bg-[#E2EAF4] border border-[#D6E2F0] text-xs flex justify-between gap-2 cursor-pointer"
+                  >
+                    <span className="font-medium text-[#000000] truncate">{p.name} ({p.size})</span>
+                    <span className="tabular-nums text-[#64748B] shrink-0">{p.barcode ? p.barcode.slice(-5) : toComplete}</span>
+                  </button>
+                ))}
+              </div>
+              <button type="button" onClick={() => setScanOpen(false)} className="mx-btn-outline w-full py-2.5 text-xs font-semibold cursor-pointer">
+                {t('Fermer', 'إغلاق', 'Close')}
+              </button>
+            </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
     </div>
   );

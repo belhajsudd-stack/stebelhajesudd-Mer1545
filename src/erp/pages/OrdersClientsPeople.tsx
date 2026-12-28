@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   MessageSquare,
   Send,
@@ -16,13 +16,33 @@ import { useApp } from '../store';
 import { Order, OrderStatus, Worker } from '../types';
 import { formatMAD, nowTimestamp, todayDate } from '../components/Brand';
 import { translateTerm } from '../i18n';
+import { DiscardConfirmDialog, ModalCloseButton, ModalPortal } from '../components/ModalPortal';
 
 /* ---------------- 5. ORDERS (Site 1 + Chat) ---------------- */
 export const OrdersPage: React.FC = () => {
-  const { state, setState, currentUser, showToast, t, language } = useApp();
+  const { state, setState, currentUser, focusTarget, clearFocusTarget, showToast, t, language } = useApp();
   const [statusFilter, setStatusFilter] = useState<'ALL' | OrderStatus>('ALL');
   const [activeOrderId, setActiveOrderId] = useState<string>(state.orders[0]?.id || '');
+  const [highlightedOrderId, setHighlightedOrderId] = useState<string | null>(null);
   const [msgText, setMsgText] = useState('');
+  const orderRefs = useRef<Record<string, HTMLDivElement | null>>({});
+
+  useEffect(() => {
+    if (!focusTarget || focusTarget.page !== 'orders') return;
+    const matched =
+      (focusTarget.id && state.orders.find((o) => o.id === focusTarget.id)) ||
+      (focusTarget.query &&
+        state.orders.find((o) => o.clientName.toLowerCase().includes(focusTarget.query!.toLowerCase()))) ||
+      undefined;
+    clearFocusTarget();
+    if (!matched) return;
+    setStatusFilter('ALL');
+    setActiveOrderId(matched.id);
+    setHighlightedOrderId(matched.id);
+    window.setTimeout(() => {
+      orderRefs.current[matched.id]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 80);
+  }, [focusTarget, state.orders, clearFocusTarget]);
 
   const statuses: OrderStatus[] = ['Nouveau', 'Appelé', 'Vendu', 'Livré', 'Annulé'];
   const filtered = state.orders.filter((o) => statusFilter === 'ALL' || o.status === statusFilter);
@@ -103,8 +123,20 @@ export const OrdersPage: React.FC = () => {
           {filtered.map((o) => (
             <div
               key={o.id}
-              onClick={() => setActiveOrderId(o.id)}
-              className={`mx-card p-4 cursor-pointer transition-all ${activeOrder?.id === o.id ? 'border-2 border-[#1A3A7A]' : 'hover:border-[#C7D6EA]'}`}
+              ref={(el) => {
+                orderRefs.current[o.id] = el;
+              }}
+              onClick={() => {
+                setHighlightedOrderId(null);
+                setActiveOrderId(o.id);
+              }}
+              className={`mx-card p-4 cursor-pointer transition-all ${
+                highlightedOrderId === o.id
+                  ? 'border-2 border-[#FF7A00] ring-2 ring-[#FF7A00]/30 bg-[#FFF4E8]/40 dark:bg-[#FF7A00]/10'
+                  : activeOrder?.id === o.id
+                    ? 'border-2 border-[#1A3A7A]'
+                    : 'hover:border-[#C7D6EA]'
+              }`}
             >
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
@@ -188,10 +220,28 @@ export const OrdersPage: React.FC = () => {
 
 /* ---------------- 6. CLIENTS ---------------- */
 export const ClientsPage: React.FC = () => {
-  const { state, setState, currentUser, showToast, t, language } = useApp();
+  const { state, setState, currentUser, focusTarget, clearFocusTarget, showToast, t, language } = useApp();
   const [search, setSearch] = useState('');
   const [adding, setAdding] = useState(false);
+  const [highlightedClientId, setHighlightedClientId] = useState<string | null>(null);
+  const clientRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const [form, setForm] = useState({ name: '', phone: '', city: 'Agadir', address: '', type: 'Garage' as const, creditLimit: 2000, notes: '' });
+
+  useEffect(() => {
+    if (!focusTarget || focusTarget.page !== 'clients') return;
+    const matched =
+      (focusTarget.id && state.clients.find((c) => c.id === focusTarget.id)) ||
+      (focusTarget.query &&
+        state.clients.find((c) => c.name.toLowerCase().includes(focusTarget.query!.toLowerCase()))) ||
+      undefined;
+    clearFocusTarget();
+    if (!matched) return;
+    setSearch('');
+    setHighlightedClientId(matched.id);
+    window.setTimeout(() => {
+      clientRefs.current[matched.id]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 80);
+  }, [focusTarget, state.clients, clearFocusTarget]);
 
   const visibleClients = state.clients.filter((c) => {
     const allowed = currentUser?.role === 'commercial' ? c.commercialId === currentUser.id : true;
@@ -263,8 +313,19 @@ export const ClientsPage: React.FC = () => {
       />
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {visibleClients.map((c) => (
-          <div key={c.id} className="mx-card p-4 sm:p-5 space-y-3 min-w-0">
+        {visibleClients.map((c) => {
+          const isHighlighted = highlightedClientId === c.id;
+          return (
+          <div
+            key={c.id}
+            ref={(el) => {
+              clientRefs.current[c.id] = el;
+            }}
+            onClick={() => isHighlighted && setHighlightedClientId(null)}
+            className={`mx-card p-4 sm:p-5 space-y-3 min-w-0 transition-all ${
+              isHighlighted ? 'ring-2 ring-[#FF7A00] border-[#FF7A00] bg-[#FFF4E8]/45 dark:bg-[#FF7A00]/10 shadow-[0_8px_24px_-8px_rgba(255,122,0,0.4)]' : ''
+            }`}
+          >
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0 flex-1">
                 <div className="text-[11px] font-medium text-[#1A3A7A] break-words">{translateTerm(c.type, language)} · {c.city}</div>
@@ -293,7 +354,8 @@ export const ClientsPage: React.FC = () => {
             </div>
             {c.notes && <div className="text-xs text-[#777777] bg-[#F8FAFD] rounded-xl px-3 py-2 break-words">{c.notes}</div>}
           </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );
@@ -301,10 +363,37 @@ export const ClientsPage: React.FC = () => {
 
 /* ---------------- 7. WORKERS (HR + Self-Sheet for Worker/Guard) ---------------- */
 export const WorkersPage: React.FC = () => {
-  const { state, setState, currentUser, isOwner, canSeeSalaries, requireOwner, showToast, t, language } = useApp();
+  const { state, setState, currentUser, isOwner, canSeeSalaries, requireOwner, focusTarget, clearFocusTarget, showToast, t, language } = useApp();
   const [advanceModal, setAdvanceModal] = useState<Worker | null>(null);
+  const [confirmDiscardAdvance, setConfirmDiscardAdvance] = useState(false);
   const [advAmount, setAdvAmount] = useState(200);
-  const [advReason, setAdvReason] = useState(translateTerm('Avance salaire', language));
+  const defaultAdvReason = translateTerm('Avance salaire', language);
+  const [advReason, setAdvReason] = useState(defaultAdvReason);
+  const isAdvanceDirty = advAmount !== 200 || (advReason.trim() !== '' && advReason !== defaultAdvReason);
+  const requestCloseAdvance = () => {
+    if (isAdvanceDirty) {
+      setConfirmDiscardAdvance(true);
+    } else {
+      setAdvanceModal(null);
+    }
+  };
+  const [highlightedWorkerId, setHighlightedWorkerId] = useState<string | null>(null);
+  const workerRefs = useRef<Record<string, HTMLDivElement | null>>({});
+
+  useEffect(() => {
+    if (!focusTarget || focusTarget.page !== 'workers') return;
+    const matched =
+      (focusTarget.id && state.workers.find((w) => w.id === focusTarget.id)) ||
+      (focusTarget.query &&
+        state.workers.find((w) => w.name.toLowerCase().includes(focusTarget.query!.toLowerCase()))) ||
+      undefined;
+    clearFocusTarget();
+    if (!matched) return;
+    setHighlightedWorkerId(matched.id);
+    window.setTimeout(() => {
+      workerRefs.current[matched.id]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 80);
+  }, [focusTarget, state.workers, clearFocusTarget]);
 
   const isWorkerRole = currentUser?.role === 'worker';
   const workersToShow = isWorkerRole
@@ -381,7 +470,16 @@ export const WorkersPage: React.FC = () => {
           const net = calcNet(w);
           const expiringSoon = w.contractType === 'CDD' && w.contractEnd;
           return (
-            <div key={w.id} className="mx-card p-5 space-y-4">
+            <div
+              key={w.id}
+              ref={(el) => {
+                workerRefs.current[w.id] = el;
+              }}
+              onClick={() => highlightedWorkerId === w.id && setHighlightedWorkerId(null)}
+              className={`mx-card p-5 space-y-4 transition-all ${
+                highlightedWorkerId === w.id ? 'ring-2 ring-[#FF7A00] border-[#FF7A00] bg-[#FFF4E8]/40 dark:bg-[#FF7A00]/10' : ''
+              }`}
+            >
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <div className="text-[11px] font-semibold text-[#1A3A7A]">
@@ -497,27 +595,68 @@ export const WorkersPage: React.FC = () => {
       </div>
 
       {advanceModal && (
-        <div className="fixed inset-0 z-50 bg-[#000000]/30 backdrop-blur-sm flex items-center justify-center p-4">
-          <form onSubmit={addAdvance} className="mx-card w-full max-w-sm p-5 space-y-3 text-xs">
-            <h3 className="text-[16px] font-semibold text-[#0F2A4A] leading-[1.5] text-start">
-              {t('Nouvelle avance', 'سلفة جديدة', 'New Advance')} · {advanceModal.name}
-            </h3>
+        <ModalPortal
+          onClose={requestCloseAdvance}
+          ariaLabel={`${t('Nouvelle avance', 'سلفة جديدة', 'New Advance')} · ${advanceModal.name}`}
+          overlayClassName="bg-[#0F2A4A]/50 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <form
+            onSubmit={addAdvance}
+            onClick={(e) => e.stopPropagation()}
+            className="mx-card w-full max-w-sm p-5 sm:p-6 space-y-3.5 text-xs shadow-2xl max-h-[calc(100dvh-24px)] overflow-y-auto"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-[16px] font-semibold text-[#0F2A4A] leading-[1.4] text-start min-w-0 flex-1 break-words">
+                {t('Nouvelle avance', 'سلفة جديدة', 'New Advance')} · {advanceModal.name}
+              </h3>
+              <ModalCloseButton
+                onClick={requestCloseAdvance}
+                label={t('Fermer', 'إغلاق', 'Close')}
+              />
+            </div>
             <input type="number" min={1} value={advAmount} onChange={(e) => setAdvAmount(Number(e.target.value))} className="mx-input w-full px-3 py-2 tabular-nums" />
             <input value={advReason} onChange={(e) => setAdvReason(e.target.value)} className="mx-input w-full px-3 py-2" placeholder={t('Motif', 'السبب', 'Reason')} />
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setAdvanceModal(null)} className="mx-btn-outline px-4 py-2 font-semibold">{t('Annuler', 'إلغاء', 'Cancel')}</button>
-              <button type="submit" className="mx-btn-primary px-4 py-2 font-semibold">{t('Déduire du salaire', 'خصم من الراتب', 'Deduct from Salary')}</button>
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" onClick={requestCloseAdvance} className="mx-btn-outline px-4 py-2 font-semibold cursor-pointer">{t('Annuler', 'إلغاء', 'Cancel')}</button>
+              <button type="submit" className="mx-btn-primary px-4 py-2 font-semibold cursor-pointer">{t('Déduire du salaire', 'خصم من الراتب', 'Deduct from Salary')}</button>
             </div>
           </form>
-        </div>
+        </ModalPortal>
       )}
+      <DiscardConfirmDialog
+        open={confirmDiscardAdvance}
+        onCancel={() => setConfirmDiscardAdvance(false)}
+        onConfirm={() => {
+          setConfirmDiscardAdvance(false);
+          setAdvAmount(200);
+          setAdvReason(defaultAdvReason);
+          setAdvanceModal(null);
+        }}
+      />
     </div>
   );
 };
 
 /* ---------------- 8. SUPPLIERS ---------------- */
 export const SuppliersPage: React.FC = () => {
-  const { state, setState, currentUser, showToast, t } = useApp();
+  const { state, setState, currentUser, focusTarget, clearFocusTarget, showToast, t } = useApp();
+  const [highlightedSupplierId, setHighlightedSupplierId] = useState<string | null>(null);
+  const supplierRefs = useRef<Record<string, HTMLDivElement | null>>({});
+
+  useEffect(() => {
+    if (!focusTarget || focusTarget.page !== 'suppliers') return;
+    const matched =
+      (focusTarget.id && state.suppliers.find((s) => s.id === focusTarget.id)) ||
+      (focusTarget.query &&
+        state.suppliers.find((s) => s.name.toLowerCase().includes(focusTarget.query!.toLowerCase()))) ||
+      undefined;
+    clearFocusTarget();
+    if (!matched) return;
+    setHighlightedSupplierId(matched.id);
+    window.setTimeout(() => {
+      supplierRefs.current[matched.id]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 80);
+  }, [focusTarget, state.suppliers, clearFocusTarget]);
 
   const orderDirect = (supName: string, prodName: string, price: number, moq: number) => {
     setState((prev) => ({
@@ -567,7 +706,16 @@ export const SuppliersPage: React.FC = () => {
       </div>
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         {state.suppliers.map((s) => (
-          <div key={s.id} className="mx-card p-5 space-y-3">
+          <div
+            key={s.id}
+            ref={(el) => {
+              supplierRefs.current[s.id] = el;
+            }}
+            onClick={() => highlightedSupplierId === s.id && setHighlightedSupplierId(null)}
+            className={`mx-card p-5 space-y-3 transition-all ${
+              highlightedSupplierId === s.id ? 'ring-2 ring-[#FF7A00] border-[#FF7A00] bg-[#FFF4E8]/40 dark:bg-[#FF7A00]/10' : ''
+            }`}
+          >
             <div className="flex items-start justify-between">
               <div>
                 <div className="text-[11px] font-semibold text-[#1A3A7A] inline-flex items-center gap-1"><Building2 className="w-3.5 h-3.5" /> {s.city}</div>

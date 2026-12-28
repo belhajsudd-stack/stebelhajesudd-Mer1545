@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Minus, Plus, ShoppingBag, Trash2, X } from 'lucide-react';
 import { formatPrice, LangCode, LANGUAGES, tr } from './i18n';
 import { FREE_DELIVERY_THRESHOLD, ShopProduct } from './products';
@@ -25,6 +25,15 @@ export function CartDrawer({
   onRemove: (id: string) => void;
   onCheckout: () => void;
 }) {
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
   if (!open) return null;
   const isRtl = LANGUAGES.find((l) => l.code === lang)?.dir === 'rtl';
   const subtotal = items.reduce((s, it) => s + it.product.price * it.qty, 0);
@@ -55,9 +64,10 @@ export function CartDrawer({
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="w-10 h-10 rounded-full hover:bg-slate-100 dark:hover:bg-white/10 flex items-center justify-center"
+            title="Close (ESC)"
+            className="w-10 h-10 min-w-[40px] min-h-[40px] shrink-0 rounded-full bg-[#F2F4F7] hover:bg-[#E2E8F0] text-[#0F2A4A] border border-[#DCE3EC] shadow-sm flex items-center justify-center transition-colors cursor-pointer"
           >
-            <X className="w-5 h-5" />
+            <X className="w-5 h-5 stroke-[2.5]" />
           </button>
         </div>
 

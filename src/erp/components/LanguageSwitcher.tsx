@@ -6,7 +6,7 @@ import { Language } from '../types';
 
 export const LanguageSwitcher: React.FC<{
   compact?: boolean;
-  align?: 'left' | 'right';
+  align?: 'left' | 'right' | 'auto';
 }> = ({ compact = false, align = 'left' }) => {
   const { language, setLanguage, t } = useApp();
   const [open, setOpen] = useState(false);
@@ -69,8 +69,8 @@ export const LanguageSwitcher: React.FC<{
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={t('Langue', 'اللغة', 'Language')}
-        className={`rounded-[10px] border border-[#E2E8F0] bg-[#FFFFFF] hover:bg-[#F8FAFC] hover:border-[#0F2A4A]/25 text-[#0F2A4A] font-semibold inline-flex items-center gap-1 sm:gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
-          compact ? 'h-9 px-2 text-xs' : 'h-9 px-2 text-xs sm:h-10 sm:px-3 sm:text-[13px]'
+        className={`rounded-[10px] border border-[#E2E8F0] bg-[#FFFFFF] hover:bg-[#F8FAFC] hover:border-[#0F2A4A]/25 text-[#0F2A4A] font-semibold inline-flex items-center gap-0.5 sm:gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
+          compact ? 'h-8 px-1.5 text-[11px]' : 'h-8 px-1.5 text-[11px] sm:h-10 sm:px-3 sm:text-[13px]'
         }`}
       >
         <span className="text-sm leading-none" aria-hidden="true">
@@ -88,7 +88,11 @@ export const LanguageSwitcher: React.FC<{
         <div
           role="listbox"
           className={`absolute top-full mt-2 w-64 max-w-[calc(100vw-24px)] rounded-xl bg-[#FFFFFF] border border-[#E2E8F0] shadow-[0_12px_32px_rgba(15,42,74,0.16)] overflow-hidden z-[70] ${
-            align === 'right' ? 'right-0' : 'left-0'
+            align === 'right'
+              ? 'right-0'
+              : align === 'auto'
+              ? 'right-0 lg:right-auto lg:left-0'
+              : 'left-0'
           }`}
         >
           <div className="p-2 border-b border-[#E2E8F0] bg-[#F8FAFC]">

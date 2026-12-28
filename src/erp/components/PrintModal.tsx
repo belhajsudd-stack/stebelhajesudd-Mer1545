@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { Printer, X, MessageCircle, FileText, Receipt } from 'lucide-react';
+import { Printer, MessageCircle, FileText, Receipt } from 'lucide-react';
 import { useApp } from '../store';
 import { getCurrencySymbol, isRtlLanguage, translateTerm } from '../i18n';
 import { OFFICIAL_LOGO_URL, formatMAD } from './Brand';
+import { ModalCloseButton, ModalPortal } from './ModalPortal';
 
 export const PrintModal: React.FC = () => {
   const { printDoc, setPrintDoc, state, language, t } = useApp();
@@ -41,43 +42,49 @@ export const PrintModal: React.FC = () => {
     : t('2 copies', 'نسختان', '2 copies');
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#000000]/35 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-      <div className="w-full max-w-3xl bg-white dark:bg-[#1B1B1B] rounded-[24px] border border-[#D6E2F0] shadow-2xl overflow-hidden my-auto">
-        <div className="no-print flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-[#E2EAF4] dark:border-white/10 bg-[#F8FAFD] dark:bg-[#161616]">
-          <div className="flex items-center gap-2">
-            <Printer className="w-5 h-5 text-[#000000] dark:text-neutral-300" />
-            <h3 className="text-[16px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
+    <ModalPortal
+      onClose={() => setPrintDoc(null)}
+      ariaLabel={`${t('Aperçu impression', 'معاينة الطباعة', 'Print Preview')} · ${printDoc.number}`}
+      overlayClassName="bg-[#0F2A4A]/55 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto print:static print:inset-auto print:bg-white print:p-0 print:block"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-3xl max-h-[calc(100dvh-16px)] sm:max-h-[92vh] bg-white dark:bg-[#1B1B1B] rounded-[24px] border border-[#D6E2F0] shadow-2xl overflow-hidden flex flex-col print:max-w-none print:max-h-none print:shadow-none print:rounded-none"
+      >
+        <div className="no-print sticky top-0 z-10 shrink-0 flex flex-wrap items-center justify-between gap-3 px-4 sm:px-5 py-3.5 sm:py-4 border-b border-[#E2EAF4] dark:border-white/10 bg-[#F8FAFD] dark:bg-[#161616]">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <Printer className="w-5 h-5 text-[#000000] dark:text-neutral-300 shrink-0" />
+            <h3 className="text-[15px] sm:text-[16px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.4] text-start truncate">
               {t('Aperçu impression', 'معاينة الطباعة', 'Print Preview')} · {printDoc.number}
             </h3>
           </div>
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center gap-2 flex-wrap shrink-0">
             {(['Thermal 58mm', 'Thermal 80mm', 'A4'] as const).map((mode) => (
               <button
                 key={mode}
+                type="button"
                 onClick={() => setPaper(mode)}
-                className={`px-3 py-1.5 rounded-full text-xs font-medium inline-flex items-center gap-1 transition-colors whitespace-nowrap ${ paper === mode ? 'bg-[#FF7A00] text-white' : 'bg-white border border-[#D6E2F0] text-[#000000]' }`}
+                className={`px-3 py-1.5 rounded-full text-xs font-medium inline-flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer ${ paper === mode ? 'bg-[#FF7A00] text-white' : 'bg-white border border-[#D6E2F0] text-[#000000]' }`}
               >
                 {mode === 'A4' ? <FileText className="w-3.5 h-3.5" /> : <Receipt className="w-3.5 h-3.5" />}
                 {translateTerm(mode, language)}
               </button>
             ))}
             <button
+              type="button"
               onClick={() => setCopies(copies === 1 ? 2 : 1)}
-              className="px-3 py-1.5 rounded-full text-xs font-medium bg-white border border-[#D6E2F0] text-[#000000] whitespace-nowrap"
+              className="px-3 py-1.5 rounded-full text-xs font-medium bg-white border border-[#D6E2F0] text-[#000000] whitespace-nowrap cursor-pointer"
             >
               {copyLabel}
             </button>
-            <button
+            <ModalCloseButton
               onClick={() => setPrintDoc(null)}
-              aria-label={t('Fermer', 'إغلاق', 'Close')}
-              className="w-9 h-9 rounded-full bg-white border border-[#D6E2F0] text-[#000000] flex items-center justify-center hover:bg-[#F2F6FC]"
-            >
-              <X className="w-4 h-4" />
-            </button>
+              label={t('Fermer', 'إغلاق', 'Close')}
+            />
           </div>
         </div>
 
-        <div className="p-5 bg-[#F2F6FC] dark:bg-[#0F2349] max-h-[65vh] overflow-y-auto space-y-5">
+        <div className="flex-1 min-h-0 p-4 sm:p-5 bg-[#F2F6FC] dark:bg-[#0F2349] overflow-y-auto space-y-5">
           {Array.from({ length: copies }).map((_, copyIdx) => (
             <div
               key={copyIdx}
@@ -214,6 +221,6 @@ export const PrintModal: React.FC = () => {
           </div>
         </div>
       </div>
-    </div>
+    </ModalPortal>
   );
 };

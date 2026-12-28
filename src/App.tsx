@@ -32,13 +32,11 @@ import {
   LogOut,
   Search,
   Sparkles,
-  Pin,
-  PinOff,
   MessageSquare,
 } from 'lucide-react';
 import { AppProvider, useApp } from './erp/store';
 import { PageId } from './erp/types';
-import { getRoleLabel, getRoleShortLabel, isRtlLanguage } from './erp/i18n';
+import { getRoleLabel, getRoleShortLabel } from './erp/i18n';
 import { LoginScreen } from './erp/components/LoginScreen';
 import { LanguageSwitcher } from './erp/components/LanguageSwitcher';
 import { MoroccanSidePattern } from './erp/components/Brand';
@@ -152,7 +150,6 @@ const ErpShell: React.FC = () => {
     t,
   } = useApp();
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [pinned, setPinned] = useState(false);
   const [navSearch, setNavSearch] = useState('');
   const [profileOpen, setProfileOpen] = useState(false);
 
@@ -213,21 +210,13 @@ const ErpShell: React.FC = () => {
 
   useEffect(() => {
     return registerBackInterceptor(() => {
-      if (printDoc) {
-        setPrintDoc(null);
-        return true;
-      }
-      if (profileOpen) {
-        setProfileOpen(false);
-        return true;
-      }
       if (drawerOpen) {
         setDrawerOpen(false);
         return true;
       }
       return false;
     });
-  }, [registerBackInterceptor, printDoc, setPrintDoc, profileOpen, drawerOpen]);
+  }, [registerBackInterceptor, drawerOpen]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -252,7 +241,6 @@ const ErpShell: React.FC = () => {
     );
   }
 
-  const isRtl = isRtlLanguage(language);
   const allowedItems = ALL_NAV_ITEMS.filter((item) => canAccessPage(item.id));
   const navLabel = (item: NavEntry) => t(item.fr, item.ar, item.en);
   const groupLabel = (grp: string) => {
@@ -292,48 +280,22 @@ const ErpShell: React.FC = () => {
     .join('');
 
   const handleToggleMenu = () => {
-    const isDesktop = window.innerWidth >= 1024;
-    if (isDesktop && pinned) {
-      setPinned(false);
-      setDrawerOpen(false);
-      return;
-    }
     setDrawerOpen((open) => !open);
   };
 
   const handleCloseSidebar = () => {
     setDrawerOpen(false);
-    setPinned(false);
-  };
-
-  const handleTogglePin = () => {
-    setPinned((prev) => {
-      const next = !prev;
-      if (next) {
-        setDrawerOpen(false);
-      }
-      return next;
-    });
   };
 
   const renderSidebarContent = () => (
-    <div className="flex flex-col h-full bg-transparent text-white">
-      {/* Sidebar Top: ONE single centered transparent logo + STE BELHAJ SUD only */}
-      <div className="relative px-6 pt-7 pb-5 bg-transparent border-b border-white/10 flex flex-col items-center text-center">
-        <button
-          onClick={handleTogglePin}
-          aria-label={pinned ? t('Détacher le menu', 'إلغاء تثبيت القائمة', 'Unpin menu') : t('Épingler le menu', 'تثبيت القائمة', 'Pin menu')}
-          title={pinned ? t('Détacher le menu', 'إلغاء تثبيت القائمة', 'Unpin menu') : t('Épingler le menu', 'تثبيت القائمة', 'Pin menu')}
-          className="hidden lg:inline-flex absolute top-3.5 start-3.5 w-8 h-8 rounded-[10px] text-white/65 hover:text-white hover:bg-white/10 transition-colors items-center justify-center shrink-0 cursor-pointer"
-        >
-          {pinned ? <PinOff className="w-4 h-4" /> : <Pin className="w-4 h-4" />}
-        </button>
-
+    <div className="flex flex-col h-full lg:max-h-[calc(100vh-96px)] bg-transparent text-white">
+      {/* Menu Top: Centered transparent logo + STE BELHAJ SUD + close button */}
+      <div className="relative px-5 pt-5 pb-4 bg-transparent border-b border-white/10 flex flex-col items-center text-center shrink-0">
         <button
           onClick={handleCloseSidebar}
           aria-label={t('Fermer le menu', 'إغلاق القائمة', 'Close menu')}
           title={t('Fermer le menu', 'إغلاق القائمة', 'Close menu')}
-          className="absolute top-3.5 end-3.5 w-8 h-8 rounded-[10px] text-white/65 hover:text-white hover:bg-white/10 transition-colors flex items-center justify-center shrink-0 cursor-pointer"
+          className="absolute top-3 end-3 w-8 h-8 rounded-[10px] text-white/65 hover:text-white hover:bg-white/10 transition-colors flex items-center justify-center shrink-0 cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>
@@ -453,10 +415,10 @@ const ErpShell: React.FC = () => {
       {/* Corporate White Top Header Bar — fixed 64px mobile / 72px desktop, white #FFFFFF, soft shadow, always on top */}
       <header
         dir="ltr"
-        className="no-print fixed top-0 left-0 right-0 z-50 h-[64px] lg:h-[72px] px-2.5 sm:px-6 bg-[#FFFFFF] border-b border-[#E5EBF2] shadow-[0_2px_18px_rgba(15,42,74,0.07)] flex items-center justify-between lg:grid lg:grid-cols-[1fr_auto_1fr] gap-1.5 sm:gap-4"
+        className="no-print fixed top-0 left-0 right-0 z-50 h-[64px] lg:h-[72px] px-2 sm:px-6 bg-[#FFFFFF] border-b border-[#E5EBF2] shadow-[0_2px_18px_rgba(15,42,74,0.07)] flex items-center justify-between lg:grid lg:grid-cols-[1fr_auto_1fr] gap-1 sm:gap-4"
       >
-        {/* Left side on desktop / Right side on mobile: Avatar + Language + Messages (desktop) + Bell */}
-        <div className="order-2 lg:order-1 flex items-center gap-1.5 sm:gap-2.5 min-w-0 shrink-0 lg:justify-self-start">
+        {/* Left side on desktop / grouped before Hamburger on mobile: Avatar + Language + Messages (desktop) + Bell */}
+        <div className="order-2 lg:order-1 flex items-center gap-1 sm:gap-2.5 min-w-0 shrink-0 lg:justify-self-start ms-auto lg:ms-0">
           {/* User avatar */}
           <button
             type="button"
@@ -464,7 +426,7 @@ const ErpShell: React.FC = () => {
             title={t('Mon Profil', 'ملفي الشخصي', 'My Profile')}
             className="order-3 lg:order-1 flex items-center gap-2.5 lg:pe-2.5 lg:border-e lg:border-[#E5EBF2] min-w-0 text-start cursor-pointer shrink-0"
           >
-            <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-[#0F2A4A] text-white text-[11px] sm:text-xs font-bold flex items-center justify-center shrink-0 ring-2 ring-[#FF7A00]/25 overflow-hidden">
+            <div className="w-7 h-7 sm:w-10 sm:h-10 rounded-full bg-[#0F2A4A] text-white text-[10px] sm:text-xs font-bold flex items-center justify-center shrink-0 ring-2 ring-[#FF7A00]/25 overflow-hidden">
               {currentUser.photo ? (
                 <img src={currentUser.photo} alt={currentUser.name} className="w-full h-full object-cover" />
               ) : (
@@ -483,7 +445,7 @@ const ErpShell: React.FC = () => {
 
           {/* Language switcher dropdown FR | AR | EN */}
           <div className="order-1 lg:order-2 shrink-0">
-            <LanguageSwitcher align="left" />
+            <LanguageSwitcher align="auto" />
           </div>
 
           {/* Messages icon */}
@@ -501,15 +463,13 @@ const ErpShell: React.FC = () => {
             onClick={() => navigate('notifications')}
             aria-label={t('Notifications', 'الإشعارات', 'Notifications')}
             title={t('Notifications', 'الإشعارات', 'Notifications')}
-            className="order-2 lg:order-4 relative w-9 h-9 sm:w-10 sm:h-10 rounded-[10px] border border-[#E2E8F0] bg-[#FFFFFF] hover:bg-[#F8FAFC] hover:border-[#0F2A4A]/25 text-[#0F2A4A] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+            className="order-2 lg:order-4 relative w-8 h-8 sm:w-10 sm:h-10 rounded-[10px] border border-[#E2E8F0] bg-[#FFFFFF] hover:bg-[#F8FAFC] hover:border-[#0F2A4A]/25 text-[#0F2A4A] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
           >
-            <Bell className="w-[17px] h-[17px] sm:w-[18px] sm:h-[18px]" />
-            {unreadCount > 0 ? (
-              <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] sm:min-w-[18px] sm:h-[18px] px-1 rounded-full bg-[#FF7A00] text-white text-[9px] sm:text-[10px] font-bold flex items-center justify-center tabular-nums ring-2 ring-white">
+            <Bell className="w-[15px] h-[15px] sm:w-[18px] sm:h-[18px]" />
+            {unreadCount > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-[15px] h-[15px] sm:min-w-[18px] sm:h-[18px] px-1 rounded-full bg-[#FF7A00] text-white text-[9px] sm:text-[10px] font-bold flex items-center justify-center tabular-nums ring-2 ring-white">
                 {unreadCount}
               </span>
-            ) : (
-              <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-[#FF7A00] ring-2 ring-white" />
             )}
           </button>
         </div>
@@ -519,67 +479,64 @@ const ErpShell: React.FC = () => {
           <img
             src="/assets/ste-belhaj-sud-logo.png"
             alt="STE BELHAJ SUD"
-            className="mx-logo-img h-8 sm:h-[44px] w-auto object-contain block shrink-0"
+            className="mx-logo-img h-7 sm:h-[44px] w-auto object-contain block shrink-0"
           />
-          <span className="text-[12px] sm:text-[18px] font-bold text-[#0F2A4A] truncate max-w-[118px] sm:max-w-none">
+          <span className="text-[11px] sm:text-[18px] font-bold text-[#0F2A4A] truncate max-w-[96px] sm:max-w-none">
             STE BELHAJ SUD
           </span>
         </div>
 
-        {/* Right side (desktop only; mobile uses bottom nav Menu button): Hamburger ☰ */}
-        <div className="hidden lg:flex lg:order-3 items-center justify-self-end">
+        {/* Right side (BOTH mobile AND PC): Hamburger ☰ always visible */}
+        <div className="order-3 flex items-center justify-self-end shrink-0">
           <button
             onClick={handleToggleMenu}
-            aria-label={drawerOpen || pinned ? t('Fermer le menu', 'إغلاق القائمة', 'Close menu') : t('Ouvrir le menu', 'فتح القائمة', 'Open menu')}
-            title={drawerOpen || pinned ? t('Fermer le menu', 'إغلاق القائمة', 'Close menu') : t('Ouvrir le menu', 'فتح القائمة', 'Open menu')}
-            className="w-[44px] h-[44px] rounded-[12px] border border-[#E2E8F0] bg-[#FFFFFF] hover:bg-[#F8FAFC] hover:border-[#0F2A4A]/30 text-[#0F2A4A] shadow-[0_1px_4px_rgba(15,42,74,0.06)] transition-colors flex items-center justify-center shrink-0 cursor-pointer"
+            aria-expanded={drawerOpen}
+            aria-controls="main-hamburger-menu"
+            aria-label={drawerOpen ? t('Fermer le menu', 'إغلاق القائمة', 'Close menu') : t('Ouvrir le menu', 'فتح القائمة', 'Open menu')}
+            title={drawerOpen ? t('Fermer le menu', 'إغلاق القائمة', 'Close menu') : t('Ouvrir le menu', 'فتح القائمة', 'Open menu')}
+            className={`w-9 h-9 sm:w-[44px] sm:h-[44px] rounded-[10px] sm:rounded-[12px] border shadow-[0_1px_4px_rgba(15,42,74,0.06)] transition-colors flex items-center justify-center shrink-0 cursor-pointer ${
+              drawerOpen
+                ? 'border-[#FF7A00] bg-[#FFF4E8] text-[#0F2A4A]'
+                : 'border-[#E2E8F0] bg-[#FFFFFF] hover:bg-[#F8FAFC] hover:border-[#0F2A4A]/30 text-[#0F2A4A]'
+            }`}
           >
-            <Menu className="w-6 h-6 stroke-[2.2]" />
+            {drawerOpen ? <X className="w-5 h-5 sm:w-6 sm:h-6 stroke-[2.2]" /> : <Menu className="w-5 h-5 sm:w-6 sm:h-6 stroke-[2.2]" />}
           </button>
         </div>
       </header>
 
-      {/* Overlay Backdrop below header when sliding open */}
+      {/* Overlay Backdrop below header (dimmed on mobile drawer, transparent click-outside catcher on PC dropdown) */}
       <div
-        onClick={() => setDrawerOpen(false)}
+        onClick={handleCloseSidebar}
         aria-hidden="true"
-        className={`no-print fixed top-[64px] lg:top-[72px] left-0 right-0 bottom-0 z-30 bg-[#0F172A]/35 backdrop-blur-[2px] transition-opacity duration-200 ease-out ${
+        className={`no-print fixed top-[64px] lg:top-[72px] left-0 right-0 bottom-0 z-30 bg-[#0F172A]/35 backdrop-blur-[2px] lg:bg-transparent lg:backdrop-blur-none transition-opacity duration-200 ease-out ${
           drawerOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
         }`}
       />
 
-      {/* Collapsible Glass Sliding Sidebar — opens from start side BELOW header (RTL-aware) */}
+      {/* Right-side Hamburger Menu: 280px drawer on mobile, dropdown panel directly under ☰ on PC */}
       <aside
-        aria-hidden={!drawerOpen && !pinned}
-        className={`no-print fixed top-[64px] lg:top-[72px] start-0 bottom-0 z-40 w-[280px] max-w-[85vw] h-[calc(100vh-64px)] lg:h-[calc(100vh-72px)] bg-[#0F2A4A]/55 backdrop-blur-[25px] border-e border-white/15 overflow-hidden transition-transform duration-200 ease-out ${
-          pinned
-            ? 'rounded-ee-2xl lg:rounded-ee-none shadow-[8px_4px_32px_rgba(15,42,74,0.22)] lg:shadow-[4px_0_24px_rgba(15,42,74,0.14)]'
-            : 'rounded-ee-2xl shadow-[8px_4px_32px_rgba(15,42,74,0.22)]'
-        } ${
+        id="main-hamburger-menu"
+        aria-hidden={!drawerOpen}
+        className={`no-print fixed top-[64px] right-0 bottom-0 lg:top-[78px] lg:right-6 lg:bottom-auto z-40 w-[280px] max-w-[85vw] lg:w-[320px] h-[calc(100vh-64px)] lg:h-auto lg:max-h-[calc(100vh-96px)] bg-[#0F2A4A]/55 backdrop-blur-[25px] border-l border-white/15 lg:border lg:border-white/20 rounded-bl-2xl lg:rounded-2xl shadow-[-8px_4px_32px_rgba(15,42,74,0.22)] lg:shadow-[0_18px_48px_rgba(15,42,74,0.28)] overflow-hidden transition-all duration-200 ease-out origin-top-right ${
           drawerOpen
-            ? 'translate-x-0 pointer-events-auto'
-            : pinned
-            ? `${isRtl ? 'translate-x-full' : '-translate-x-full'} lg:translate-x-0 pointer-events-none lg:pointer-events-auto`
-            : `${isRtl ? 'translate-x-full' : '-translate-x-full'} pointer-events-none`
+            ? 'translate-x-0 lg:translate-y-0 lg:scale-100 opacity-100 pointer-events-auto'
+            : 'translate-x-full lg:translate-x-0 lg:-translate-y-2 lg:scale-95 opacity-0 pointer-events-none'
         }`}
       >
         {renderSidebarContent()}
       </aside>
 
       {/* Main Content Area */}
-      <div
-        className={`flex-1 flex flex-col min-w-0 w-full max-w-full overflow-x-hidden relative z-10 pt-[64px] lg:pt-[72px] transition-[padding] duration-200 ease-out ${
-          pinned ? 'lg:ps-[280px]' : ''
-        }`}
-      >
+      <div className="flex-1 flex flex-col min-w-0 w-full max-w-full overflow-x-hidden relative z-10 pt-[64px] lg:pt-[72px]">
         {/* Active Page Viewport */}
         <main className="flex-1 w-full max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 pb-24 lg:pb-10 min-w-0">
           <PageRenderer page={activePage} />
         </main>
       </div>
 
-      {/* Compact Mobile Bottom Nav */}
-      <nav className="no-print lg:hidden fixed bottom-0 inset-x-0 z-30 h-16 safe-pb bg-white/95 dark:bg-[#0D1E40]/95 backdrop-blur-md border-t border-[#D6E2F0] dark:border-white/10 grid grid-cols-5 items-center px-0.5">
+      {/* Compact Mobile Bottom Nav — quick page shortcuts only; main menu is ONLY from top-right hamburger */}
+      <nav className="no-print lg:hidden fixed bottom-0 inset-x-0 z-30 h-16 safe-pb bg-white/95 dark:bg-[#0D1E40]/95 backdrop-blur-md border-t border-[#D6E2F0] dark:border-white/10 grid grid-cols-4 items-center px-1">
         {mobileTabs.map((item) => {
           const Icon = item.icon;
           const active = activePage === item.id;
@@ -587,7 +544,7 @@ const ErpShell: React.FC = () => {
             <button
               key={item.id}
               onClick={() => navigate(item.id)}
-              className={`min-w-0 overflow-hidden flex flex-col items-center justify-center gap-0.5 px-0.5 py-1 text-[10px] leading-tight font-medium ${
+              className={`min-w-0 overflow-hidden flex flex-col items-center justify-center gap-0.5 px-1 py-1 text-[10px] leading-tight font-medium ${
                 active ? 'text-[#FF7A00] font-bold' : 'text-[#64748B] dark:text-white/70'
               }`}
             >
@@ -598,13 +555,6 @@ const ErpShell: React.FC = () => {
             </button>
           );
         })}
-        <button
-          onClick={handleToggleMenu}
-          className="min-w-0 overflow-hidden flex flex-col items-center justify-center gap-0.5 px-0.5 py-1 text-[10px] leading-tight font-medium text-[#64748B] dark:text-white/70"
-        >
-          <Menu className="w-4 h-4 shrink-0 text-[#1A3A7A] dark:text-white/70" />
-          <span className="truncate max-w-full">{t('Menu', 'القائمة', 'Menu')}</span>
-        </button>
       </nav>
 
       <PrintModal />
@@ -612,7 +562,7 @@ const ErpShell: React.FC = () => {
 
       {toast && (
         <div
-          className={`no-print fixed bottom-20 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 px-5 py-2.5 rounded-full text-xs font-semibold shadow-xl max-w-[calc(100vw-24px)] text-center whitespace-normal ${
+          className={`no-print fixed bottom-20 lg:bottom-6 left-1/2 -translate-x-1/2 z-[130] px-5 py-2.5 rounded-full text-xs font-semibold shadow-xl max-w-[calc(100vw-24px)] text-center whitespace-normal ${
             toast.type === 'error'
               ? 'bg-[#FF7A00] text-white'
               : 'bg-[#1A3A7A] text-white'

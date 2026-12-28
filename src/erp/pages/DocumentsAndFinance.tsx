@@ -14,6 +14,7 @@ import { BusinessDocument, DocType, ExpenseCategory } from '../types';
 import { formatMAD, todayDate } from '../components/Brand';
 import { SignaturePad } from '../components/SignaturePad';
 import { isRtlLanguage, translateTerm } from '../i18n';
+import { BreakdownRow, FinanceBreakdownModal } from '../components/FinanceBreakdownModal';
 
 /* ---------------- 10. DOCUMENTS CHAIN ---------------- */
 export const DocumentsPage: React.FC = () => {
@@ -240,6 +241,12 @@ export const CaissePage: React.FC = () => {
 
   const [actualCash, setActualCash] = useState<string>(String(expectedCash));
   const [note, setNote] = useState('');
+  const [caisseBreakdown, setCaisseBreakdown] = useState<{
+    title: string;
+    totalAmount: number;
+    totalPrefix?: string;
+    rows: BreakdownRow[];
+  } | null>(null);
 
   const actualNum = Number(actualCash || 0);
   const diff = actualNum - expectedCash;
@@ -294,11 +301,107 @@ export const CaissePage: React.FC = () => {
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <div className="mx-card p-4 min-w-0"><div className="text-xs text-[#64748B]">{t('Cash entré', 'النقد الداخل', 'Cash In')}</div><div className="text-xl font-bold tabular-nums text-[#000000] mt-1 break-words">{formatMAD(cashIn)}</div></div>
-        <div className="mx-card p-4 min-w-0"><div className="text-xs text-[#64748B]">{t('Virement', 'تحويل بنكي', 'Bank Transfer')}</div><div className="text-xl font-bold tabular-nums text-[#1A3A7A] mt-1 break-words">{formatMAD(virementIn)}</div></div>
-        <div className="mx-card p-4 min-w-0"><div className="text-xs text-[#64748B]">{t('Crédit', 'آجل', 'Credit')}</div><div className="text-xl font-bold tabular-nums text-[#1A3A7A] mt-1 break-words">{formatMAD(creditIn)}</div></div>
-        <div className="mx-card p-4 min-w-0"><div className="text-xs text-[#64748B]">{t('Dépenses Cash', 'مصاريف نقدية', 'Cash Expenses')}</div><div className="text-xl font-bold tabular-nums text-[#FF7A00] mt-1 break-words">−{formatMAD(expensesOut)}</div></div>
+        <button
+          type="button"
+          onClick={() =>
+            setCaisseBreakdown({
+              title: t('Cash entré', 'النقد الداخل', 'Cash In'),
+              totalAmount: cashIn,
+              rows: state.sales
+                .filter((s) => s.payment === 'Cash')
+                .map((s) => ({
+                  id: s.id,
+                  title: `${s.invoiceNumber} — ${s.clientName}`,
+                  subtitle: `${s.date}`,
+                  amount: s.total,
+                })),
+            })
+          }
+          className="text-start mx-card p-4 min-w-0 hover:border-[#FF7A00] transition cursor-pointer"
+        >
+          <div className="text-xs text-[#64748B]">{t('Cash entré', 'النقد الداخل', 'Cash In')}</div>
+          <div className="text-xl font-bold tabular-nums text-[#000000] mt-1 break-words">{formatMAD(cashIn)}</div>
+          <div className="text-[11px] font-semibold text-[#64748B] mt-0.5">{t('Voir détail →', 'التفاصيل ←', 'Details →')}</div>
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            setCaisseBreakdown({
+              title: t('Virement', 'تحويل بنكي', 'Bank Transfer'),
+              totalAmount: virementIn,
+              rows: state.sales
+                .filter((s) => s.payment === 'Virement')
+                .map((s) => ({
+                  id: s.id,
+                  title: `${s.invoiceNumber} — ${s.clientName}`,
+                  subtitle: `${s.date}`,
+                  amount: s.total,
+                })),
+            })
+          }
+          className="text-start mx-card p-4 min-w-0 hover:border-[#FF7A00] transition cursor-pointer"
+        >
+          <div className="text-xs text-[#64748B]">{t('Virement', 'تحويل بنكي', 'Bank Transfer')}</div>
+          <div className="text-xl font-bold tabular-nums text-[#1A3A7A] mt-1 break-words">{formatMAD(virementIn)}</div>
+          <div className="text-[11px] font-semibold text-[#64748B] mt-0.5">{t('Voir détail →', 'التفاصيل ←', 'Details →')}</div>
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            setCaisseBreakdown({
+              title: t('Crédit', 'آجل', 'Credit'),
+              totalAmount: creditIn,
+              rows: state.sales
+                .filter((s) => s.payment === 'Crédit')
+                .map((s) => ({
+                  id: s.id,
+                  title: `${s.invoiceNumber} — ${s.clientName}`,
+                  subtitle: `${s.date}`,
+                  amount: s.total,
+                })),
+            })
+          }
+          className="text-start mx-card p-4 min-w-0 hover:border-[#FF7A00] transition cursor-pointer"
+        >
+          <div className="text-xs text-[#64748B]">{t('Crédit', 'آجل', 'Credit')}</div>
+          <div className="text-xl font-bold tabular-nums text-[#1A3A7A] mt-1 break-words">{formatMAD(creditIn)}</div>
+          <div className="text-[11px] font-semibold text-[#64748B] mt-0.5">{t('Voir détail →', 'التفاصيل ←', 'Details →')}</div>
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            setCaisseBreakdown({
+              title: t('Dépenses Cash', 'مصاريف نقدية', 'Cash Expenses'),
+              totalAmount: expensesOut,
+              totalPrefix: '−',
+              rows: state.expenses
+                .filter((e) => e.payment === 'Cash')
+                .map((e) => ({
+                  id: e.id,
+                  title: translateTerm(e.category, language),
+                  subtitle: translateTerm(e.description, language),
+                  meta: e.date,
+                  amount: e.amount,
+                  amountPrefix: '−',
+                  amountClass: 'text-[#FF7A00]',
+                })),
+            })
+          }
+          className="text-start mx-card p-4 min-w-0 hover:border-[#FF7A00] transition cursor-pointer"
+        >
+          <div className="text-xs text-[#64748B]">{t('Dépenses Cash', 'مصاريف نقدية', 'Cash Expenses')}</div>
+          <div className="text-xl font-bold tabular-nums text-[#FF7A00] mt-1 break-words">−{formatMAD(expensesOut)}</div>
+          <div className="text-[11px] font-semibold text-[#64748B] mt-0.5">{t('Voir détail →', 'التفاصيل ←', 'Details →')}</div>
+        </button>
       </div>
+      <FinanceBreakdownModal
+        open={caisseBreakdown !== null}
+        title={caisseBreakdown?.title || ''}
+        totalAmount={caisseBreakdown?.totalAmount || 0}
+        totalPrefix={caisseBreakdown?.totalPrefix}
+        rows={caisseBreakdown?.rows || []}
+        onClose={() => setCaisseBreakdown(null)}
+      />
 
       <form onSubmit={closeCaisse} className="mx-card p-4 sm:p-5 space-y-4">
         <div className="flex items-center gap-2 text-[16px] font-semibold text-[#0F2A4A] dark:text-white">
@@ -552,10 +655,18 @@ export const ExpensesPage: React.FC = () => {
   const [desc, setDesc] = useState('');
   const [amount, setAmount] = useState(200);
   const [payment, setPayment] = useState<'Cash' | 'Virement'>('Cash');
+  const [expenseModal, setExpenseModal] = useState<'sales' | 'expenses' | 'net' | null>(null);
 
   const totalSales = state.sales.reduce((a, b) => a + b.total, 0);
   const totalExpenses = state.expenses.reduce((a, b) => a + b.amount, 0);
   const net = totalSales - totalExpenses;
+
+  const expenseByCategory = Array.from(
+    state.expenses.reduce((acc, ex) => {
+      acc.set(ex.category, (acc.get(ex.category) || 0) + ex.amount);
+      return acc;
+    }, new Map<ExpenseCategory, number>())
+  ).sort((a, b) => b[1] - a[1]);
 
   const addExpense = (e: React.FormEvent) => {
     e.preventDefault();
@@ -583,10 +694,73 @@ export const ExpensesPage: React.FC = () => {
         </p>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="mx-card p-4"><div className="text-xs text-[#64748B]">{t('Ventes totales', 'إجمالي المبيعات', 'Total Sales')}</div><div className="text-xl font-bold tabular-nums text-[#000000]">{formatMAD(totalSales)}</div></div>
-        <div className="mx-card p-4"><div className="text-xs text-[#64748B]">{t('Total dépenses', 'إجمالي المصاريف', 'Total Expenses')}</div><div className="text-xl font-bold tabular-nums text-[#FF7A00]">−{formatMAD(totalExpenses)}</div></div>
-        <div className="mx-card p-4 bg-[#FF7A00] text-white border-[#FF7A00]"><div className="text-xs text-[#F2F6FC]">{t('Net (Ventes − Dépenses)', 'الصافي (المبيعات − المصاريف)', 'Net (Sales − Expenses)')}</div><div className="text-xl font-bold tabular-nums">{formatMAD(net)}</div></div>
+        <button type="button" onClick={() => setExpenseModal('sales')} className="text-start mx-card p-4 hover:border-[#FF7A00] transition cursor-pointer">
+          <div className="text-xs text-[#64748B]">{t('Ventes totales', 'إجمالي المبيعات', 'Total Sales')}</div>
+          <div className="text-xl font-bold tabular-nums text-[#000000]">{formatMAD(totalSales)}</div>
+          <div className="text-[11px] font-semibold text-[#64748B] mt-0.5">{state.sales.length} {t('facture(s) · Détail →', 'فاتورة · التفاصيل ←', 'invoice(s) · Details →')}</div>
+        </button>
+        <button type="button" onClick={() => setExpenseModal('expenses')} className="text-start mx-card p-4 hover:border-[#FF7A00] transition cursor-pointer">
+          <div className="text-xs text-[#64748B]">{t('Total dépenses', 'إجمالي المصاريف', 'Total Expenses')}</div>
+          <div className="text-xl font-bold tabular-nums text-[#FF7A00]">−{formatMAD(totalExpenses)}</div>
+          <div className="text-[11px] font-semibold text-[#FF7A00]/80 mt-0.5">{expenseByCategory.length} {t('catégorie(s) · Détail →', 'فئات · التفاصيل ←', 'category(ies) · Details →')}</div>
+        </button>
+        <button type="button" onClick={() => setExpenseModal('net')} className="text-start mx-card p-4 bg-[#FF7A00] text-white border-[#FF7A00] hover:brightness-95 transition cursor-pointer">
+          <div className="text-xs text-[#F2F6FC]">{t('Net (Ventes − Dépenses)', 'الصافي (المبيعات − المصاريف)', 'Net (Sales − Expenses)')}</div>
+          <div className="text-xl font-bold tabular-nums">{formatMAD(net)}</div>
+          <div className="text-[11px] font-semibold text-white/90 mt-0.5">{t('Voir le calcul →', 'عرض الحساب ←', 'View calculation →')}</div>
+        </button>
       </div>
+      <FinanceBreakdownModal
+        open={expenseModal === 'sales'}
+        title={t('Ventes totales', 'إجمالي المبيعات', 'Total Sales')}
+        totalAmount={totalSales}
+        rows={state.sales.map((s) => ({
+          id: s.id,
+          title: `${s.invoiceNumber} — ${s.clientName}`,
+          subtitle: `${s.date} · ${translateTerm(s.payment, language)}`,
+          amount: s.total,
+        }))}
+        onClose={() => setExpenseModal(null)}
+      />
+      <FinanceBreakdownModal
+        open={expenseModal === 'expenses'}
+        title={t('Total dépenses par catégorie', 'إجمالي المصاريف حسب الفئة', 'Total Expenses by Category')}
+        totalAmount={totalExpenses}
+        totalPrefix="−"
+        rows={expenseByCategory.map(([category, sum]) => ({
+          id: category,
+          title: translateTerm(category, language),
+          subtitle: `${state.expenses.filter((e) => e.category === category).length} ${t('écriture(s)', 'عملية', 'entry(ies)')}`,
+          amount: sum,
+          amountPrefix: '−',
+          amountClass: 'text-[#FF7A00]',
+        }))}
+        onClose={() => setExpenseModal(null)}
+      />
+      <FinanceBreakdownModal
+        open={expenseModal === 'net'}
+        title={t('Net (Ventes − Dépenses)', 'الصافي (المبيعات − المصاريف)', 'Net (Sales − Expenses)')}
+        totalAmount={net}
+        rows={[
+          {
+            id: 'sum-sales',
+            title: t('Ventes totales', 'إجمالي المبيعات', 'Total Sales'),
+            subtitle: `${state.sales.length} ${t('facture(s)', 'فاتورة', 'invoice(s)')}`,
+            amount: totalSales,
+            amountPrefix: '+',
+            amountClass: 'text-emerald-700',
+          },
+          {
+            id: 'sum-exp',
+            title: t('Total dépenses', 'إجمالي المصاريف', 'Total Expenses'),
+            subtitle: `${state.expenses.length} ${t('écriture(s)', 'عملية', 'entry(ies)')}`,
+            amount: totalExpenses,
+            amountPrefix: '−',
+            amountClass: 'text-[#FF7A00]',
+          },
+        ]}
+        onClose={() => setExpenseModal(null)}
+      />
 
       <form onSubmit={addExpense} className="mx-card p-4 flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2.5 text-xs">
         <select value={cat} onChange={(e) => setCat(e.target.value as ExpenseCategory)} className="mx-input w-full sm:w-auto px-3 py-2">
@@ -657,10 +831,11 @@ export const ExpensesPage: React.FC = () => {
 
 /* ---------------- 14. DEBTS + CREDIT LIMIT PLAFOND ---------------- */
 export const DebtsPage: React.FC = () => {
-  const { state, setState, isOwner, showToast, t } = useApp();
+  const { state, setState, isOwner, showToast, setActivePage, setFocusTarget, t } = useApp();
   const [simClientId, setSimClientId] = useState(state.clients[0]?.id || '');
   const [simOrderAmount, setSimOrderAmount] = useState(1000);
   const [payAmount, setPayAmount] = useState(500);
+  const [debtModal, setDebtModal] = useState<'receivable' | 'payable' | null>(null);
 
   const simClient = state.clients.find((c) => c.id === simClientId);
   const projected = (simClient?.debt || 0) + simOrderAmount;
@@ -717,9 +892,91 @@ export const DebtsPage: React.FC = () => {
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div className="mx-card p-5"><div className="text-xs text-[#64748B]">{t('Clients qui nous doivent', 'مستحقاتنا لدى العملاء', 'Receivable from Clients')}</div><div className="text-[24px] font-bold tabular-nums text-[#1A3A7A] mt-1">{formatMAD(totalWeAreOwed)}</div></div>
-        <div className="mx-card p-5"><div className="text-xs text-[#64748B]">{t('Fournisseurs que nous devons', 'مستحقات المورّدين علينا', 'Payable to Suppliers')}</div><div className="text-[24px] font-bold tabular-nums text-[#000000] mt-1">{formatMAD(totalWeOwe)}</div></div>
+        <button
+          type="button"
+          onClick={() => setDebtModal('receivable')}
+          className="text-start mx-card p-5 hover:border-[#1A3A7A] hover:shadow-[0_10px_24px_-10px_rgba(26,58,122,0.22)] transition cursor-pointer"
+        >
+          <div className="text-xs text-[#64748B]">{t('Clients qui nous doivent', 'مستحقاتنا لدى العملاء', 'Receivable from Clients')}</div>
+          <div className="text-[24px] font-bold tabular-nums text-[#1A3A7A] mt-1">{formatMAD(totalWeAreOwed)}</div>
+          <div className="text-xs font-semibold text-[#1A3A7A]/80 mt-1">
+            {state.clients.filter((c) => c.debt > 0).length} {t('client(s) · Voir détail →', 'عميل · التفاصيل ←', 'client(s) · Details →')}
+          </div>
+        </button>
+        <button
+          type="button"
+          onClick={() => setDebtModal('payable')}
+          className="text-start mx-card p-5 hover:border-[#FF7A00] hover:shadow-[0_10px_24px_-10px_rgba(255,122,0,0.22)] transition cursor-pointer"
+        >
+          <div className="text-xs text-[#64748B]">{t('Fournisseurs que nous devons', 'مستحقات المورّدين علينا', 'Payable to Suppliers')}</div>
+          <div className="text-[24px] font-bold tabular-nums text-[#000000] mt-1">{formatMAD(totalWeOwe)}</div>
+          <div className="text-xs font-semibold text-[#FF7A00] mt-1">
+            {state.suppliers.filter((s) => s.amountWeOwe > 0).length} {t('fournisseur(s) · Voir détail →', 'مورّد · التفاصيل ←', 'supplier(s) · Details →')}
+          </div>
+        </button>
       </div>
+      <FinanceBreakdownModal
+        open={debtModal === 'receivable'}
+        title={t('Total à recevoir — Clients', 'إجمالي المستحقات لدى العملاء', 'Total Receivable — Clients')}
+        subtitle={t('Cliquez sur un client pour ouvrir sa fiche.', 'اضغط على عميل لفتح ملفه.', 'Click a client to open their profile.')}
+        totalLabel={t('TOTAL À RECEVOIR', 'إجمالي المستحقات', 'TOTAL RECEIVABLE')}
+        totalAmount={totalWeAreOwed}
+        rows={state.clients
+          .filter((c) => c.debt > 0)
+          .sort((a, b) => b.debt - a.debt)
+          .map((c) => {
+            const pct = c.creditLimit > 0 ? Math.round((c.debt / c.creditLimit) * 100) : 100;
+            return {
+              id: c.id,
+              title: c.name,
+              subtitle: `${c.city} · ${t('Plafond', 'السقف', 'Limit')}: ${formatMAD(c.creditLimit)}`,
+              meta: `${t('Depuis', 'منذ', 'Since')}: ${c.debtSince || '—'}`,
+              badge: `${pct}%`,
+              badgeClass:
+                pct >= 100
+                  ? 'bg-red-100 text-red-700'
+                  : pct >= 80
+                    ? 'bg-orange-100 text-[#C2410C]'
+                    : 'bg-emerald-50 text-emerald-700',
+              amount: c.debt,
+              amountClass: 'text-[#1A3A7A]',
+              onClick: () => {
+                setFocusTarget({ page: 'clients', id: c.id });
+                setActivePage('clients');
+              },
+            };
+          })}
+        emptyMessage={t('Aucun client ne doit d’argent.', 'لا توجد ديون على العملاء.', 'No clients currently owe money.')}
+        footerActionLabel={t('Ouvrir Clients', 'فتح العملاء', 'Open Clients')}
+        onFooterAction={() => setActivePage('clients')}
+        onClose={() => setDebtModal(null)}
+      />
+      <FinanceBreakdownModal
+        open={debtModal === 'payable'}
+        title={t('Total à payer — Fournisseurs', 'إجمالي المستحقات للمورّدين', 'Total Payable — Suppliers')}
+        subtitle={t('Cliquez sur un fournisseur pour ouvrir sa fiche.', 'اضغط على مورّد لفتح ملفه.', 'Click a supplier to open their profile.')}
+        totalLabel={t('TOTAL À PAYER', 'إجمالي المستحق دفعه', 'TOTAL PAYABLE')}
+        totalAmount={totalWeOwe}
+        rows={state.suppliers
+          .filter((s) => s.amountWeOwe > 0)
+          .sort((a, b) => b.amountWeOwe - a.amountWeOwe)
+          .map((s) => ({
+            id: s.id,
+            title: s.name,
+            subtitle: `${s.city} · ${s.phone}`,
+            meta: `${t('Dernière commande', 'آخر طلب', 'Last order')}: ${s.lastOrderDate || '—'}`,
+            amount: s.amountWeOwe,
+            amountClass: 'text-[#FF7A00]',
+            onClick: () => {
+              setFocusTarget({ page: 'suppliers', id: s.id });
+              setActivePage('suppliers');
+            },
+          }))}
+        emptyMessage={t('Aucune dette fournisseur en cours.', 'لا توجد ديون للمورّدين.', 'No outstanding supplier balances.')}
+        footerActionLabel={t('Ouvrir Fournisseurs', 'فتح المورّدين', 'Open Suppliers')}
+        onFooterAction={() => setActivePage('suppliers')}
+        onClose={() => setDebtModal(null)}
+      />
 
       {/* Interactive Plafond Guard Simulator */}
       <div className="mx-card p-5 space-y-3">

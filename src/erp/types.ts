@@ -118,6 +118,7 @@ export interface ProductVariant {
   purchasePrice?: number;
   stock: number;
   barcode: string;
+  piecesPerCarton?: number;
   image?: string;
 }
 
@@ -133,6 +134,7 @@ export interface Product {
   subCategory?: string;
   size: ProductSize;
   unit?: string;
+  piecesPerCarton?: number;
   gradeType?: string;
   viscosityGrades?: string;
   availablePacks?: string;
@@ -183,6 +185,10 @@ export interface StockMovement {
   productName: string;
   size?: string;
   qty: number;
+  entryMode?: 'piece' | 'carton' | 'barrel';
+  cartons?: number;
+  piecesPerCarton?: number;
+  barrelLitres?: number;
   unitPrice: number;
   totalPrice: number;
   who: string;
@@ -503,6 +509,9 @@ export interface NotificationItem {
   severity: 'info' | 'warning' | 'alert';
   read: boolean;
   roles: UserRole[];
+  targetPage?: PageId;
+  targetId?: string;
+  targetQuery?: string;
 }
 
 export interface NoteItem {

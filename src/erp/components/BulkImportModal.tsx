@@ -16,6 +16,7 @@ import { Product, ProductSize, ProductStatus, StockLocation } from '../types';
 import { formatMAD, nowTimestamp } from './Brand';
 import { ParsedProductDraft } from '../utils/localCatalogParser';
 import { ProductFormModal } from './ProductFormModal';
+import { ModalCloseButton, ModalPortal } from './ModalPortal';
 
 interface BulkImportModalProps {
   initialDrafts: ParsedProductDraft[];
@@ -266,12 +267,20 @@ export const BulkImportModal: React.FC<BulkImportModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#0F2A4A]/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
-      <div className="bg-white dark:bg-[#163063] rounded-[22px] shadow-2xl border border-[#E2E8F0] w-full max-w-5xl max-h-[94vh] flex flex-col overflow-hidden">
+    <ModalPortal
+      onClose={onClose}
+      ariaLabel={`${drafts.length} produits trouvés dans le fichier`}
+      zIndexClass="z-[90]"
+      overlayClassName="bg-[#0F2A4A]/65 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="bg-white dark:bg-[#163063] rounded-[22px] shadow-2xl border border-[#E2E8F0] w-full max-w-5xl max-h-[calc(100dvh-16px)] sm:max-h-[92vh] flex flex-col overflow-hidden"
+      >
         {/* Header */}
-        <div className="px-6 py-4 bg-[#0F2A4A] text-white flex items-center justify-between gap-3 shrink-0">
-          <div className="min-w-0">
-            <h2 className="text-lg sm:text-xl font-bold text-white leading-tight">
+        <div className="sticky top-0 z-10 px-4 sm:px-6 py-4 bg-[#0F2A4A] text-white flex items-center justify-between gap-3 shrink-0">
+          <div className="min-w-0 flex-1">
+            <h2 className="text-base sm:text-xl font-bold text-white leading-tight truncate">
               {drafts.length} produits trouvés dans le fichier
             </h2>
             <p className="text-xs text-white/75 flex items-center gap-1.5 mt-0.5 truncate">
@@ -279,14 +288,7 @@ export const BulkImportModal: React.FC<BulkImportModalProps> = ({
               <span className="truncate">{fileName}</span>
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white cursor-pointer shrink-0"
-            aria-label="Fermer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <ModalCloseButton onClick={onClose} />
         </div>
 
         {/* Top Controls */}
@@ -495,18 +497,30 @@ export const BulkImportModal: React.FC<BulkImportModalProps> = ({
 
       {/* Confirm Single Delete */}
       {deleteTarget && (
-        <div className="fixed inset-0 z-[70] bg-[#0F2A4A]/60 flex items-center justify-center p-4">
-          <div className="bg-white rounded-[20px] shadow-2xl w-full max-w-sm p-6 space-y-4">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-[12px] bg-red-100 flex items-center justify-center shrink-0">
-                <Trash2 className="w-5 h-5 text-red-600" />
+        <ModalPortal
+          onClose={() => setDeleteTarget(null)}
+          role="alertdialog"
+          ariaLabel="Supprimer ce produit ?"
+          zIndexClass="z-[120]"
+          overlayClassName="bg-[#0F2A4A]/60 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-[20px] shadow-2xl w-full max-w-sm p-6 space-y-4"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-[12px] bg-red-100 flex items-center justify-center shrink-0">
+                  <Trash2 className="w-5 h-5 text-red-600" />
+                </div>
+                <div className="min-w-0">
+                  <h4 className="text-base font-bold text-[#0F2A4A]">Supprimer ce produit ?</h4>
+                  <p className="text-xs text-[#64748B] truncate">
+                    {deleteTarget.product.name}
+                  </p>
+                </div>
               </div>
-              <div>
-                <h4 className="text-base font-bold text-[#0F2A4A]">Supprimer ce produit ?</h4>
-                <p className="text-xs text-[#64748B] truncate max-w-[220px]">
-                  {deleteTarget.product.name}
-                </p>
-              </div>
+              <ModalCloseButton onClick={() => setDeleteTarget(null)} />
             </div>
             <div className="flex gap-2.5">
               <button
@@ -525,16 +539,28 @@ export const BulkImportModal: React.FC<BulkImportModalProps> = ({
               </button>
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
 
       {/* Confirm Bulk Delete */}
       {confirmBulkDeleteOpen && (
-        <div className="fixed inset-0 z-[70] bg-[#0F2A4A]/60 flex items-center justify-center p-4">
-          <div className="bg-white rounded-[20px] shadow-2xl w-full max-w-sm p-6 space-y-4">
-            <h4 className="text-base font-bold text-[#0F2A4A]">
-              Supprimer {selectedDrafts.length} produits sélectionnés ?
-            </h4>
+        <ModalPortal
+          onClose={() => setConfirmBulkDeleteOpen(false)}
+          role="alertdialog"
+          ariaLabel="Supprimer les produits sélectionnés ?"
+          zIndexClass="z-[120]"
+          overlayClassName="bg-[#0F2A4A]/60 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-[20px] shadow-2xl w-full max-w-sm p-6 space-y-4"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <h4 className="text-base font-bold text-[#0F2A4A] flex-1 min-w-0">
+                Supprimer {selectedDrafts.length} produits sélectionnés ?
+              </h4>
+              <ModalCloseButton onClick={() => setConfirmBulkDeleteOpen(false)} />
+            </div>
             <p className="text-xs text-[#64748B]">
               Ils seront retirés de la liste d’import avant la sauvegarde.
             </p>
@@ -555,23 +581,35 @@ export const BulkImportModal: React.FC<BulkImportModalProps> = ({
               </button>
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
 
       {/* Final Save Confirmation Popup */}
       {confirmSaveOpen && (
-        <div className="fixed inset-0 z-[70] bg-[#0F2A4A]/65 flex items-center justify-center p-4">
-          <div className="bg-white rounded-[20px] shadow-2xl w-full max-w-md p-6 space-y-4">
-            <div className="flex items-center gap-3">
-              <div className="w-11 h-11 rounded-[12px] bg-[#FF7A00]/15 flex items-center justify-center shrink-0">
-                <AlertTriangle className="w-5 h-5 text-[#FF7A00]" />
+        <ModalPortal
+          onClose={() => setConfirmSaveOpen(false)}
+          role="alertdialog"
+          ariaLabel="Confirmer Sauvegarde ?"
+          zIndexClass="z-[120]"
+          overlayClassName="bg-[#0F2A4A]/65 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-[20px] shadow-2xl w-full max-w-md p-6 space-y-4"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-11 h-11 rounded-[12px] bg-[#FF7A00]/15 flex items-center justify-center shrink-0">
+                  <AlertTriangle className="w-5 h-5 text-[#FF7A00]" />
+                </div>
+                <div className="min-w-0">
+                  <h4 className="text-base font-bold text-[#0F2A4A]">Confirmer Sauvegarde ?</h4>
+                  <p className="text-xs text-[#64748B]">
+                    Vous allez ajouter {selectedDrafts.length} produits :
+                  </p>
+                </div>
               </div>
-              <div>
-                <h4 className="text-base font-bold text-[#0F2A4A]">Confirmer Sauvegarde ?</h4>
-                <p className="text-xs text-[#64748B]">
-                  Vous allez ajouter {selectedDrafts.length} produits :
-                </p>
-              </div>
+              <ModalCloseButton onClick={() => setConfirmSaveOpen(false)} />
             </div>
             <ul className="max-h-48 overflow-y-auto bg-[#F2F4F7] rounded-[12px] p-3 space-y-1.5 text-xs text-[#0F2A4A]">
               {selectedDrafts.map((d, i) => (
@@ -600,8 +638,8 @@ export const BulkImportModal: React.FC<BulkImportModalProps> = ({
               </button>
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
-    </div>
+    </ModalPortal>
   );
 };

@@ -23,15 +23,164 @@ import {
   Camera,
   Pencil,
   X,
+  ChevronRight,
 } from 'lucide-react';
 import { useApp } from '../store';
-import { PermissionMatrix, UserAccount, UserRole } from '../types';
+import { AppState, NotificationItem, PageId, PermissionMatrix, UserAccount, UserRole } from '../types';
 import { nowTimestamp, todayDate } from '../components/Brand';
+import { DiscardConfirmDialog, ModalCloseButton, ModalPortal } from '../components/ModalPortal';
 import { LANGUAGE_OPTIONS, getRoleLabel, translateTerm } from '../i18n';
+
+const normalizeSearch = (value: string): string =>
+  value
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+
+const findMatchingProduct = (state: AppState, text: string) => {
+  const norm = normalizeSearch(text);
+  // 1) Match by viscosity grade + optional size (e.g. "15W-40 (4L)", "10W-40 (5L)")
+  const gradeMatch = text.match(/\b(\d{1,2}W-?\d{2}|SAE\s?\d{2})\b/i);
+  const sizeMatch = text.match(/\((\s*[\d.]+\s*(?:L|KG|GM|ML)\s*)\)|\b(\d+(?:\.\d+)?\s*(?:L|KG|GM|ML))\b/i);
+  const gradeNorm = gradeMatch ? normalizeSearch(gradeMatch[1]).replace(/\s+/g, '') : '';
+  const sizeRaw = sizeMatch ? sizeMatch[1] || sizeMatch[2] || '' : '';
+  const sizeNorm = normalizeSearch(sizeRaw).replace(/\s+/g, '');
+
+  if (gradeNorm) {
+    const exactBoth = state.products.find((p) => {
+      const pName = normalizeSearch(`${p.name} ${p.viscosityGrades || ''} ${p.sku}`).replace(/\s+/g, '');
+      const pSize = normalizeSearch(p.size).replace(/\s+/g, '');
+      return pName.includes(gradeNorm) && (!sizeNorm || pSize === sizeNorm || pName.includes(sizeNorm));
+    });
+    if (exactBoth) return exactBoth;
+
+    const gradeOnly = state.products.find((p) => {
+      const pName = normalizeSearch(`${p.name} ${p.viscosityGrades || ''} ${p.sku}`).replace(/\s+/g, '');
+      return pName.includes(gradeNorm);
+    });
+    if (gradeOnly) return gradeOnly;
+  }
+
+  // 2) Match by product id, SKU, or product name
+  return (
+    state.products.find(
+      (p) =>
+        (p.id && norm.includes(normalizeSearch(p.id))) ||
+        (p.sku && p.sku.length >= 4 && norm.includes(normalizeSearch(p.sku))) ||
+        (p.name && norm.includes(normalizeSearch(p.name)))
+    ) || null
+  );
+};
+
+const resolveNotificationTarget = (
+  n: NotificationItem,
+  state: AppState,
+  canAccessPage: (page: PageId) => boolean
+): { page: PageId; id?: string; query?: string } | null => {
+  const text = `${n.title} ${n.message}`;
+  const norm = normalizeSearch(text);
+
+  const pickFirstAllowed = (pages: PageId[]): PageId | null =>
+    pages.find((p) => canAccessPage(p)) || null;
+
+  // Respect explicit deep-link target when provided
+  if (n.targetPage && canAccessPage(n.targetPage)) {
+    return { page: n.targetPage, id: n.targetId, query: n.targetQuery };
+  }
+
+  switch (n.category) {
+    case 'Stock': {
+      const page = pickFirstAllowed(['stock', 'products', 'dashboard']);
+      if (!page) return null;
+      const product = findMatchingProduct(state, text);
+      return { page, id: product?.id, query: n.targetQuery || product?.name || n.title };
+    }
+    case 'Produit': {
+      const page = pickFirstAllowed(['products', 'stock', 'dashboard']);
+      if (!page) return null;
+      const product = findMatchingProduct(state, text);
+      return { page, id: product?.id, query: product?.name };
+    }
+    case 'Commande': {
+      const page = pickFirstAllowed(['orders', 'sales', 'dashboard']);
+      if (!page) return null;
+      const order =
+        state.orders.find((o) => norm.includes(normalizeSearch(o.id))) ||
+        state.orders.find((o) => o.clientName && norm.includes(normalizeSearch(o.clientName))) ||
+        null;
+      return { page, id: order?.id, query: order?.clientName };
+    }
+    case 'Dette': {
+      const page = pickFirstAllowed(['clients', 'debts', 'dashboard']);
+      if (!page) return null;
+      const client =
+        state.clients.find((c) => norm.includes(normalizeSearch(c.id))) ||
+        state.clients.find((c) => c.name && norm.includes(normalizeSearch(c.name))) ||
+        null;
+      return { page, id: client?.id, query: client?.name };
+    }
+    case 'Objectif': {
+      const page = pickFirstAllowed(['targets', 'dashboard']);
+      if (!page) return null;
+      const target =
+        state.targets.find((tg) => tg.commercialName && norm.includes(normalizeSearch(tg.commercialName))) || null;
+      return { page, id: target?.id, query: target?.commercialName };
+    }
+    case 'Livraison': {
+      const page = pickFirstAllowed(['delivery', 'orders', 'dashboard']);
+      if (!page) return null;
+      const delivery =
+        state.deliveries.find((d) => d.bonNumber && norm.includes(normalizeSearch(d.bonNumber))) ||
+        state.deliveries.find((d) => d.clientName && norm.includes(normalizeSearch(d.clientName))) ||
+        state.deliveries.find((d) => d.driverName && norm.includes(normalizeSearch(d.driverName))) ||
+        null;
+      return { page, id: delivery?.id, query: delivery?.clientName };
+    }
+    case 'Employé': {
+      const page = pickFirstAllowed(['workers', 'dashboard']);
+      if (!page) return null;
+      const worker =
+        state.workers.find((w) => w.name && norm.includes(normalizeSearch(w.name))) || null;
+      return { page, id: worker?.id, query: worker?.name };
+    }
+    case 'Fournisseur': {
+      const page = pickFirstAllowed(['suppliers', 'dashboard']);
+      if (!page) return null;
+      const supplier =
+        state.suppliers.find((s) => s.name && norm.includes(normalizeSearch(s.name))) || null;
+      return { page, id: supplier?.id, query: supplier?.name };
+    }
+    case 'Retour': {
+      const page = pickFirstAllowed(['returns', 'orders', 'dashboard']);
+      return page ? { page } : null;
+    }
+    case 'Système': {
+      if (norm.includes('caisse') || norm.includes('cloture') || norm.includes('ecart')) {
+        const page = pickFirstAllowed(['caisse', 'dashboard', 'settings']);
+        return page ? { page } : null;
+      }
+      if (norm.includes('sauvegarde') || norm.includes('backup')) {
+        const page = pickFirstAllowed(['backup', 'settings', 'dashboard']);
+        return page ? { page } : null;
+      }
+      if (norm.includes('securite') || norm.includes('connexion') || norm.includes('pin')) {
+        const page = pickFirstAllowed(['security', 'settings', 'dashboard']);
+        return page ? { page } : null;
+      }
+      const page = pickFirstAllowed(['settings', 'dashboard']);
+      return page ? { page } : null;
+    }
+    default: {
+      const page = pickFirstAllowed(['dashboard']);
+      return page ? { page } : null;
+    }
+  }
+};
 
 /* ---------------- 21. NOTIFICATIONS ---------------- */
 export const NotificationsPage: React.FC = () => {
-  const { state, setState, currentUser, t, language } = useApp();
+  const { state, setState, currentUser, canAccessPage, setActivePage, setFocusTarget, showToast, t, language } = useApp();
   const [cat, setCat] = useState('ALL');
 
   const roleNotes = state.notifications.filter(
@@ -44,6 +193,22 @@ export const NotificationsPage: React.FC = () => {
       ...prev,
       notifications: prev.notifications.map((n) => (n.id === id ? { ...n, read: true } : n)),
     }));
+  };
+
+  const handleOpenNotification = (n: NotificationItem) => {
+    if (!n.read) {
+      markRead(n.id);
+    }
+    const target = resolveNotificationTarget(n, state, canAccessPage);
+    if (!target) {
+      showToast(
+        t('Accès refusé - Propriétaire seul', 'تم رفض الوصول - المالك فقط', 'Access denied - Owner only'),
+        'error'
+      );
+      return;
+    }
+    setFocusTarget({ page: target.page, id: target.id, query: target.query });
+    setActivePage(target.page);
   };
 
   const categories = ['ALL', 'Stock', 'Commande', 'Dette', 'Objectif', 'Livraison', 'Employé', 'Fournisseur', 'Produit', 'Retour', 'Système'];
@@ -81,30 +246,51 @@ export const NotificationsPage: React.FC = () => {
 
       <div className="flex gap-1.5 flex-wrap">
         {categories.map((c) => (
-          <button key={c} onClick={() => setCat(c)} className={`px-3 py-1.5 rounded-full text-xs font-medium ${cat === c ? 'mx-btn-primary' : 'bg-white border border-[#D6E2F0] text-[#000000]'}`}>
+          <button
+            key={c}
+            type="button"
+            onClick={() => setCat(c)}
+            className={`px-3 py-1.5 rounded-full text-xs font-medium cursor-pointer transition-colors ${cat === c ? 'mx-btn-primary' : 'bg-white border border-[#D6E2F0] text-[#000000] hover:bg-[#F2F6FC]'}`}
+          >
             {c === 'ALL' ? t('Toutes', 'الكل', 'All') : translateTerm(c, language)}
           </button>
         ))}
       </div>
 
       <div className="space-y-2.5">
-        {filtered.map((n) => (
-          <div
-            key={n.id}
-            onClick={() => markRead(n.id)}
-            className={`mx-card p-4 flex items-start justify-between gap-3 cursor-pointer ${!n.read ? 'border-[#1A3A7A]' : 'opacity-80'}`}
-          >
-            <div className="flex items-start gap-3">
-              <Bell className={`w-4 h-4 mt-0.5 shrink-0 ${n.severity === 'alert' ? 'text-[#FF7A00]' : 'text-[#1A3A7A]'}`} />
-              <div>
-                <div className="text-[11px] font-semibold text-[#1A3A7A]">{translateTerm(n.category, language)} · {n.time}</div>
-                <div className="font-semibold text-sm text-[#000000] dark:text-white">{n.title}</div>
-                <div className="text-xs text-[#777777]">{n.message}</div>
-              </div>
-            </div>
-            {!n.read && <span className="text-[10px] font-bold text-[#1A3A7A] whitespace-nowrap">{t('Nouveau', 'جديد', 'New')}</span>}
+        {filtered.length === 0 ? (
+          <div className="mx-card p-8 text-center text-sm text-[#64748B]">
+            {t('Aucune notification dans cette catégorie.', 'لا توجد إشعارات في هذه الفئة.', 'No notifications in this category.')}
           </div>
-        ))}
+        ) : (
+          filtered.map((n) => (
+            <button
+              key={n.id}
+              type="button"
+              onClick={() => handleOpenNotification(n)}
+              className={`mx-card w-full text-start p-4 flex items-start justify-between gap-3 cursor-pointer transition-all hover:border-[#FF7A00]/60 hover:bg-[#F8FAFD] dark:hover:bg-white/5 focus:outline-none focus:ring-2 focus:ring-[#FF7A00] ${
+                !n.read ? 'border-[#1A3A7A] shadow-[0_4px_16px_-6px_rgba(15,42,74,0.16)]' : 'opacity-85 hover:opacity-100'
+              }`}
+            >
+              <div className="flex items-start gap-3 min-w-0 flex-1">
+                <Bell className={`w-4 h-4 mt-0.5 shrink-0 ${n.severity === 'alert' ? 'text-[#FF7A00]' : 'text-[#1A3A7A]'}`} />
+                <div className="min-w-0 flex-1">
+                  <div className="text-[11px] font-semibold text-[#1A3A7A]">{translateTerm(n.category, language)} · {n.time}</div>
+                  <div className="font-semibold text-sm text-[#000000] dark:text-white break-words">{n.title}</div>
+                  <div className="text-xs text-[#777777] break-words">{n.message}</div>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0 self-center">
+                {!n.read && (
+                  <span className="px-2 py-0.5 rounded-full bg-[#FF7A00]/12 text-[#FF7A00] text-[10px] font-bold whitespace-nowrap">
+                    {t('Nouveau', 'جديد', 'New')}
+                  </span>
+                )}
+                <ChevronRight className="w-4 h-4 text-[#94A3B8] rtl:rotate-180" />
+              </div>
+            </button>
+          ))
+        )}
       </div>
     </div>
   );
@@ -293,9 +479,24 @@ export const BackupPage: React.FC = () => {
       </div>
 
       {restoreOpen && (
-        <div className="fixed inset-0 z-50 bg-[#000000]/35 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="mx-card w-full max-w-md p-6 space-y-4">
-            <h3 className="text-[16px] font-semibold text-[#0F2A4A] leading-[1.5] text-start">{t('Restaurer une sauvegarde', 'استعادة نسخة احتياطية', 'Restore Backup')}</h3>
+        <ModalPortal
+          onClose={() => setRestoreOpen(false)}
+          ariaLabel={t('Restaurer une sauvegarde', 'استعادة نسخة احتياطية', 'Restore Backup')}
+          overlayClassName="bg-[#0F2A4A]/55 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="mx-card w-full max-w-md p-5 sm:p-6 space-y-4 shadow-2xl max-h-[calc(100dvh-24px)] overflow-y-auto"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <h3 className="text-[16px] font-semibold text-[#0F2A4A] leading-[1.4] text-start flex-1 min-w-0">
+                {t('Restaurer une sauvegarde', 'استعادة نسخة احتياطية', 'Restore Backup')}
+              </h3>
+              <ModalCloseButton
+                onClick={() => setRestoreOpen(false)}
+                label={t('Fermer', 'إغلاق', 'Close')}
+              />
+            </div>
             <p className="text-xs text-[#777777]">
               {t(
                 'Importez un fichier JSON téléchargé précédemment, ou sélectionnez une version enregistrée sur',
@@ -331,10 +532,10 @@ export const BackupPage: React.FC = () => {
               ))}
             </div>
             <div className="flex justify-end">
-              <button onClick={() => setRestoreOpen(false)} className="mx-btn-outline px-4 py-2 text-xs font-semibold">{t('Fermer', 'إغلاق', 'Close')}</button>
+              <button type="button" onClick={() => setRestoreOpen(false)} className="mx-btn-outline px-4 py-2 text-xs font-semibold cursor-pointer">{t('Fermer', 'إغلاق', 'Close')}</button>
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
     </div>
   );
@@ -597,6 +798,19 @@ export const SettingsPage: React.FC = () => {
     baseRate: number;
     hasWorker: boolean;
   } | null>(null);
+  const [editInitialJson, setEditInitialJson] = useState<string>('');
+  const [confirmDiscardUser, setConfirmDiscardUser] = useState<boolean>(false);
+
+  const isEditDraftDirty = Boolean(editDraft && editInitialJson && JSON.stringify(editDraft) !== editInitialJson);
+  const requestCloseEditUser = () => {
+    if (isEditDraftDirty) {
+      setConfirmDiscardUser(true);
+    } else {
+      setEditingUser(null);
+      setEditDraft(null);
+      setEditInitialJson('');
+    }
+  };
 
   if (!isOwner) {
     return (
@@ -670,7 +884,7 @@ export const SettingsPage: React.FC = () => {
       (u.workerId ? state.workers.find((w) => w.id === u.workerId) : undefined) ||
       state.workers.find((w) => w.name.toLowerCase() === u.name.toLowerCase());
     setEditingUser(u);
-    setEditDraft({
+    const draft = {
       name: u.name,
       role: u.role,
       roleLabel: u.roleLabel,
@@ -685,7 +899,9 @@ export const SettingsPage: React.FC = () => {
       salaryMode: linkedWorker?.salaryMode || 'Mensuel',
       baseRate: linkedWorker?.baseRate ?? 0,
       hasWorker: Boolean(linkedWorker),
-    });
+    };
+    setEditDraft(draft);
+    setEditInitialJson(JSON.stringify(draft));
   };
 
   const handleDraftPhoto = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1064,22 +1280,28 @@ export const SettingsPage: React.FC = () => {
 
       {/* Owner-only User / Employee Profile Editor Modal */}
       {editingUser && editDraft && (
-        <div className="fixed inset-0 z-50 bg-[#000000]/35 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-          <form onSubmit={saveUserProfile} className="mx-card w-full max-w-lg p-6 space-y-4 my-auto text-xs">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-[16px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5]">
+        <ModalPortal
+          onClose={requestCloseEditUser}
+          ariaLabel={editingUser.name}
+          overlayClassName="bg-[#0F2A4A]/55 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
+        >
+          <form
+            onSubmit={saveUserProfile}
+            onClick={(e) => e.stopPropagation()}
+            className="mx-card w-full max-w-lg max-h-[calc(100dvh-16px)] sm:max-h-[90vh] flex flex-col overflow-hidden text-xs shadow-2xl"
+          >
+            <div className="sticky top-0 z-10 shrink-0 px-5 sm:px-6 py-4 bg-white dark:bg-[#163063] border-b border-[#E8ECF1] flex items-center justify-between gap-2">
+              <h3 className="text-[15px] sm:text-[16px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.4] truncate min-w-0 flex-1">
                 {editingUser.role === 'owner'
                   ? t('Modifier mon profil (Propriétaire)', 'تعديل ملفي (المالك)', 'Edit my profile (Owner)')
                   : t(`Modifier profil · ${editingUser.name}`, `تعديل ملف · ${editingUser.name}`, `Edit profile · ${editingUser.name}`)}
               </h3>
-              <button
-                type="button"
-                onClick={() => { setEditingUser(null); setEditDraft(null); }}
-                className="w-8 h-8 rounded-full bg-[#F2F6FC] text-[#0F2A4A] flex items-center justify-center hover:bg-[#E2EAF4]"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <ModalCloseButton
+                onClick={requestCloseEditUser}
+                label={t('Fermer', 'إغلاق', 'Close')}
+              />
             </div>
+            <div className="flex-1 min-h-0 overflow-y-auto p-5 sm:p-6 space-y-4">
 
             <div className="flex items-center gap-4">
               <div className="w-16 h-16 rounded-full bg-[#0F2A4A] text-white text-lg font-bold flex items-center justify-center overflow-hidden shrink-0 ring-2 ring-[#FF7A00]/30">
@@ -1211,17 +1433,28 @@ export const SettingsPage: React.FC = () => {
               </div>
             )}
 
-            <div className="flex justify-end gap-2 pt-2 border-t border-[#E2EAF4]">
-              <button type="button" onClick={() => { setEditingUser(null); setEditDraft(null); }} className="mx-btn-outline px-4 py-2 font-semibold">
+            </div>
+            <div className="shrink-0 flex justify-end gap-2 px-5 sm:px-6 py-3.5 bg-white dark:bg-[#163063] border-t border-[#E2EAF4]">
+              <button type="button" onClick={requestCloseEditUser} className="mx-btn-outline px-4 py-2 font-semibold cursor-pointer">
                 {t('Annuler', 'إلغاء', 'Cancel')}
               </button>
-              <button type="submit" className="mx-btn-primary px-5 py-2 font-semibold">
+              <button type="submit" className="mx-btn-primary px-5 py-2 font-semibold cursor-pointer">
                 {t('Sauvegarder', 'حفظ', 'Save')}
               </button>
             </div>
           </form>
-        </div>
+        </ModalPortal>
       )}
+      <DiscardConfirmDialog
+        open={confirmDiscardUser}
+        onCancel={() => setConfirmDiscardUser(false)}
+        onConfirm={() => {
+          setConfirmDiscardUser(false);
+          setEditingUser(null);
+          setEditDraft(null);
+          setEditInitialJson('');
+        }}
+      />
     </div>
   );
 };

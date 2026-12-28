@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   Barcode,
@@ -41,6 +42,7 @@ import {
 } from '../types';
 import { formatMAD, nowTimestamp, todayDate } from './Brand';
 import { ProductImageEditorModal } from './ProductImageEditorModal';
+import { getDefaultPiecesPerCarton } from '../utils/variantStock';
 import {
   parseCatalogFileLocally,
   ParsedProductDraft,
@@ -194,10 +196,11 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   onSaveDraft,
   onBulkExtracted,
 }) => {
-  const { state, setState, currentUser, isOwner, showToast, triggerBackup, addSecurityLog } = useApp();
+  const { state, setState, currentUser, isOwner, showToast, triggerBackup, addSecurityLog, registerBackInterceptor } = useApp();
   const isEditing = Boolean(initialProduct.id);
 
   // Refs
+  const bodyRef = useRef<HTMLDivElement>(null);
   const sheetInputRef = useRef<HTMLInputElement>(null);
   const dedicatedSheetInputRef = useRef<HTMLInputElement>(null);
   const imgInputRef = useRef<HTMLInputElement>(null);
@@ -228,6 +231,11 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   const [subCategory, setSubCategory] = useState(initialProduct.subCategory || 'Essence');
   const [size, setSize] = useState<ProductSize>((initialProduct.size || '5L') as ProductSize);
   const [unit, setUnit] = useState(initialProduct.unit || 'L');
+  const [piecesPerCarton, setPiecesPerCarton] = useState<number>(
+    initialProduct.piecesPerCarton && initialProduct.piecesPerCarton > 0
+      ? initialProduct.piecesPerCarton
+      : getDefaultPiecesPerCarton(initialProduct.size || '5L')
+  );
   const [sku, setSku] = useState(
     initialProduct.sku || generateSku(initialProduct.brand || 'MOTORXIA', initialProduct.viscosityGrades || '', initialProduct.size || '5L')
   );
@@ -281,10 +289,19 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   const [manufactureDate, setManufactureDate] = useState(initialProduct.manufactureDate || '');
   const [shelfLocation, setShelfLocation] = useState(initialProduct.shelfLocation || '');
 
-  // Price & Margin
-  const [purchasePrice, setPurchasePrice] = useState<number>(initialProduct.purchasePrice ?? 0);
+  // Price & Margin (prefer matching main-size variant price when defined)
+  const initMainVariant = (initialProduct.variants || []).find(
+    (v) => v.size.trim().toUpperCase() === (initialProduct.size || '5L').trim().toUpperCase()
+  );
+  const [purchasePrice, setPurchasePrice] = useState<number>(
+    initMainVariant?.purchasePrice !== undefined
+      ? initMainVariant.purchasePrice
+      : initialProduct.purchasePrice ?? 0
+  );
   const [tvaRate, setTvaRate] = useState<number>(initialProduct.tvaRate ?? state.settings.tvaRate ?? 20);
-  const [salePrice, setSalePrice] = useState<number>(initialProduct.salePrice ?? 0);
+  const [salePrice, setSalePrice] = useState<number>(
+    initMainVariant !== undefined ? initMainVariant.price : initialProduct.salePrice ?? 0
+  );
   const [promoPrice, setPromoPrice] = useState<string>(
     initialProduct.promoPrice ? String(initialProduct.promoPrice) : ''
   );
@@ -352,9 +369,169 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   const [aiError, setAiError] = useState<string | null>(null);
   const [autoFilledFields, setAutoFilledFields] = useState<Set<string>>(new Set());
 
-  // Validation
+  // Validation & discard confirm
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [duplicateProduct, setDuplicateProduct] = useState<Product | null>(null);
+  const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
+
+  // Snapshot for dirty detection ("Quitter sans enregistrer ? Oui / Non")
+  const currentSnapshot = useMemo(
+    () =>
+      JSON.stringify({
+        name,
+        brand,
+        category,
+        subCategory,
+        size,
+        unit,
+        piecesPerCarton,
+        sku,
+        barcode,
+        variants,
+        oilType,
+        viscosityGrade,
+        normes,
+        packs,
+        compatibility,
+        description,
+        techSheetUrl,
+        techSheetVisibility,
+        initialStock,
+        stockAlertThreshold,
+        stockMin,
+        location,
+        supplierName,
+        batchNumber,
+        expiryDate,
+        manufactureDate,
+        shelfLocation,
+        purchasePrice,
+        tvaRate,
+        salePrice,
+        promoPrice,
+        promoStart,
+        promoEnd,
+        image,
+        images: images.map((img) => ({ id: img.id, size: img.size, url: img.url, isPrimary: img.isPrimary })),
+        productStatus,
+        visibleInSales,
+        featured,
+      }),
+    [
+      name,
+      brand,
+      category,
+      subCategory,
+      size,
+      unit,
+      piecesPerCarton,
+      sku,
+      barcode,
+      variants,
+      oilType,
+      viscosityGrade,
+      normes,
+      packs,
+      compatibility,
+      description,
+      techSheetUrl,
+      techSheetVisibility,
+      initialStock,
+      stockAlertThreshold,
+      stockMin,
+      location,
+      supplierName,
+      batchNumber,
+      expiryDate,
+      manufactureDate,
+      shelfLocation,
+      purchasePrice,
+      tvaRate,
+      salePrice,
+      promoPrice,
+      promoStart,
+      promoEnd,
+      image,
+      images,
+      productStatus,
+      visibleInSales,
+      featured,
+    ]
+  );
+
+  const initialSnapshotRef = useRef<string | null>(null);
+  if (initialSnapshotRef.current === null) {
+    initialSnapshotRef.current = currentSnapshot;
+  }
+  const isDirty = initialSnapshotRef.current !== null && currentSnapshot !== initialSnapshotRef.current;
+
+  const requestClose = useCallback(() => {
+    if (isDirty) {
+      setShowDiscardConfirm(true);
+    } else {
+      onClose();
+    }
+  }, [isDirty, onClose]);
+
+  // Close with ESC (respecting nested sub-modals first)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      if (showDiscardConfirm) {
+        setShowDiscardConfirm(false);
+        return;
+      }
+      if (imageEditorTarget) {
+        setImageEditorTarget(null);
+        return;
+      }
+      if (showSheetPreview) {
+        setShowSheetPreview(false);
+        return;
+      }
+      if (scanOpen) {
+        setScanOpen(false);
+        return;
+      }
+      requestClose();
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [showDiscardConfirm, imageEditorTarget, showSheetPreview, scanOpen, requestClose]);
+
+  // Close modal on browser/Android Back button before leaving the page
+  useEffect(() => {
+    return registerBackInterceptor(() => {
+      if (showDiscardConfirm) {
+        setShowDiscardConfirm(false);
+        return true;
+      }
+      if (imageEditorTarget) {
+        setImageEditorTarget(null);
+        return true;
+      }
+      if (showSheetPreview) {
+        setShowSheetPreview(false);
+        return true;
+      }
+      if (scanOpen) {
+        setScanOpen(false);
+        return true;
+      }
+      requestClose();
+      return true;
+    });
+  }, [registerBackInterceptor, showDiscardConfirm, imageEditorTarget, showSheetPreview, scanOpen, requestClose]);
+
+  // Prevent background page scrolling while modal is open
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, []);
 
   // Auto-generate SKU when brand/grade/size changes if user hasn't manually edited SKU
   useEffect(() => {
@@ -701,12 +878,31 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
         purchasePrice: purchasePrice || 0,
         stock: 0,
         barcode: '',
+        piecesPerCarton: getDefaultPiecesPerCarton(nextSize),
       },
     ]);
   };
 
   const updateVariant = (id: string, patch: Partial<ProductVariant>) => {
-    setVariants((prev) => prev.map((v) => (v.id === id ? { ...v, ...patch } : v)));
+    setVariants((prev) =>
+      prev.map((v) => {
+        if (v.id !== id) return v;
+        const nextSize = patch.size ?? v.size;
+        const autoPpc =
+          patch.size !== undefined && patch.piecesPerCarton === undefined
+            ? getDefaultPiecesPerCarton(patch.size)
+            : v.piecesPerCarton;
+        const next = { ...v, ...patch, size: nextSize, piecesPerCarton: patch.piecesPerCarton ?? autoPpc };
+        if (next.size.trim().toUpperCase() === size.trim().toUpperCase()) {
+          if (patch.price !== undefined) setSalePrice(Math.max(0, Number(patch.price) || 0));
+          if (patch.purchasePrice !== undefined)
+            setPurchasePrice(Math.max(0, Number(patch.purchasePrice) || 0));
+          if (patch.piecesPerCarton !== undefined)
+            setPiecesPerCarton(Math.max(1, Math.floor(Number(patch.piecesPerCarton) || 1)));
+        }
+        return next;
+      })
+    );
   };
 
   const removeVariant = (id: string) => {
@@ -753,8 +949,8 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
     const nextErrors: Record<string, string> = {};
     if (!name.trim()) nextErrors.name = 'Le nom du produit est obligatoire.';
     if (isOwner && !category.trim()) nextErrors.category = 'La catégorie est obligatoire.';
-    if (!draftMode && (!salePrice || salePrice <= 0)) {
-      nextErrors.salePrice = 'Le prix de vente est obligatoire.';
+    if (salePrice < 0) {
+      nextErrors.salePrice = 'Le prix de vente ne peut pas être négatif.';
     }
 
     const dup = checkDuplicateBarcode(barcode, false);
@@ -763,32 +959,51 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) {
       showToast('Veuillez corriger les champs obligatoires', 'error');
+      bodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
 
-    const totalStockToSave = Math.max(0, Math.floor(initialStock));
+    const rawStockToSave = Math.max(0, Math.floor(Number(initialStock) || 0));
+    const sumVariantStock = variants.reduce(
+      (sum, v) => sum + Math.max(0, Math.floor(Number(v.stock) || 0)),
+      0
+    );
+    const totalStockToSave =
+      variants.length > 0 && rawStockToSave === 0 && sumVariantStock > 0
+        ? sumVariantStock
+        : rawStockToSave;
     const effectiveStatus: ProductStatus =
-      productStatus === 'Actif'
-        ? 'Affiché'
-        : productStatus === 'Archivé'
-          ? 'Caché'
-          : 'Brouillon';
-    const effectiveProductStatus = totalStockToSave === 0 && productStatus === 'Actif' ? 'Rupture' : productStatus;
+      productStatus === 'Archivé'
+        ? 'Caché'
+        : productStatus === 'Brouillon'
+          ? 'Brouillon'
+          : 'Affiché';
+    const effectiveProductStatus =
+      Math.max(totalStockToSave, sumVariantStock) === 0 && productStatus === 'Actif'
+        ? 'Rupture'
+        : productStatus;
 
-    const shopStock = isEditing
-      ? location === 'Magasin'
-        ? totalStockToSave
-        : initialProduct.stockShop || 0
-      : location === 'Magasin'
-        ? totalStockToSave
-        : 0;
-    const whStock = isEditing
-      ? location === 'Magasin'
-        ? initialProduct.stockWarehouse || 0
-        : totalStockToSave
-      : location === 'Magasin'
-        ? 0
-        : totalStockToSave;
+    const prevShop = initialProduct.stockShop || 0;
+    const prevWh = initialProduct.stockWarehouse || 0;
+    const prevTotal = prevShop + prevWh;
+
+    let shopStock = 0;
+    let whStock = 0;
+    if (isEditing) {
+      if (totalStockToSave === prevTotal) {
+        shopStock = prevShop;
+        whStock = prevWh;
+      } else if (location === 'Magasin') {
+        shopStock = Math.max(0, totalStockToSave - prevWh);
+        whStock = Math.max(0, totalStockToSave - shopStock);
+      } else {
+        whStock = Math.max(0, totalStockToSave - prevShop);
+        shopStock = Math.max(0, totalStockToSave - whStock);
+      }
+    } else {
+      shopStock = location === 'Magasin' ? totalStockToSave : 0;
+      whStock = location === 'Magasin' ? 0 : totalStockToSave;
+    }
 
     const defaultImg =
       size === '200L'
@@ -810,6 +1025,16 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       return matchImg ? { ...v, image: matchImg.url } : v;
     });
 
+    const mainVariant = syncedVariants.find(
+      (v) => v.size.trim().toUpperCase() === size.trim().toUpperCase()
+    );
+    const resolvedSalePrice = mainVariant
+      ? Math.max(0, Number(mainVariant.price) || 0)
+      : Math.max(0, Number(salePrice) || 0);
+    const resolvedPurchasePrice = mainVariant
+      ? Math.max(0, Number(mainVariant.purchasePrice ?? purchasePrice) || 0)
+      : Math.max(0, Number(purchasePrice) || 0);
+
     const productPayload: Partial<Product> = {
       name: name.trim(),
       sku: sku.trim() || generateSku(brand, viscosityGrade, size),
@@ -819,6 +1044,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       subCategory,
       size,
       unit,
+      piecesPerCarton: Math.max(1, Math.floor(Number(piecesPerCarton) || getDefaultPiecesPerCarton(size))),
       gradeType: oilType,
       viscosityGrades: viscosityGrade,
       availablePacks: packs.join(', '),
@@ -830,14 +1056,14 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       techSheetMime: techSheetMime || undefined,
       techSheetSize: techSheetUrl && techSheetSize ? techSheetSize : undefined,
       techSheetVisibility: techSheetUrl ? techSheetVisibility : undefined,
-      purchasePrice: isOwner ? Math.max(0, Number(purchasePrice) || 0) : initialProduct.purchasePrice || 0,
-      salePrice: Math.max(0, Number(salePrice) || 0),
+      purchasePrice: isOwner ? resolvedPurchasePrice : initialProduct.purchasePrice || 0,
+      salePrice: resolvedSalePrice,
       tvaRate: isOwner ? tvaRate : initialProduct.tvaRate ?? 20,
       promoPrice: isOwner && promoPrice ? Number(promoPrice) : undefined,
       promoStart: isOwner && promoStart ? promoStart : undefined,
       promoEnd: isOwner && promoEnd ? promoEnd : undefined,
-      stockShop: isEditing ? (initialProduct.stockShop ?? shopStock) : shopStock,
-      stockWarehouse: isEditing ? (initialProduct.stockWarehouse ?? whStock) : whStock,
+      stockShop: shopStock,
+      stockWarehouse: whStock,
       stockAlertThreshold: Math.max(0, Number(stockAlertThreshold) || 5),
       stockMin: Math.max(0, Number(stockMin) || 0),
       location,
@@ -873,13 +1099,15 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
             ? {
                 ...p,
                 ...productPayload,
+                stockShop: shopStock,
+                stockWarehouse: whStock,
                 history: [
                   {
                     id: `ph-${Date.now()}`,
                     date: ts,
                     by: creator,
                     action: 'Modifié',
-                    details: `Prix: ${productPayload.salePrice} DH · Stock: ${p.stockShop + p.stockWarehouse}`,
+                    details: `Prix: ${productPayload.salePrice} DH · Stock: ${shopStock + whStock}`,
                   },
                   ...p.history,
                 ],
@@ -987,19 +1215,30 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
         ? 'bg-[#F7F8FA]'
         : 'bg-[linear-gradient(45deg,#E2E8F0_25%,transparent_25%),linear-gradient(-45deg,#E2E8F0_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#E2E8F0_75%),linear-gradient(-45deg,transparent_75%,#E2E8F0_75%)] bg-[length:16px_16px] bg-[position:0_0,0_8px,8px_-8px,-8px_0px] bg-white';
 
-  return (
-    <div className={`fixed inset-0 ${draftMode ? 'z-[65]' : 'z-50'} bg-[#0F2A4A]/55 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4`}>
+  return createPortal(
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={isEditing ? 'Modifier le produit' : 'Nouveau Produit'}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          requestClose();
+        }
+      }}
+      className={`fixed inset-0 ${draftMode ? 'z-[110]' : 'z-[90]'} bg-[#0F2A4A]/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4`}
+    >
       <form
         onSubmit={handleSave}
-        className="bg-white dark:bg-[#163063] rounded-[22px] shadow-2xl border border-[#E2E8F0] dark:border-white/10 w-full max-w-4xl max-h-[94vh] flex flex-col overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+        className="bg-white dark:bg-[#163063] rounded-[20px] sm:rounded-[22px] shadow-2xl border border-[#E2E8F0] dark:border-white/10 w-full max-w-4xl max-h-[calc(100dvh-16px)] sm:max-h-[92vh] flex flex-col overflow-hidden"
       >
-        {/* Sticky Header */}
-        <div className="px-6 py-4 bg-[#0F2A4A] text-white flex items-center justify-between gap-3 shrink-0">
-          <div>
-            <h2 className="text-lg font-bold text-white leading-tight">
+        {/* Sticky Header with always-visible 40x40px X button */}
+        <div className="px-4 sm:px-6 py-3.5 sm:py-4 bg-[#0F2A4A] text-white flex items-center justify-between gap-3 shrink-0 sticky top-0 z-10">
+          <div className="min-w-0 flex-1">
+            <h2 className="text-base sm:text-lg font-bold text-white leading-tight truncate">
               {isEditing ? 'Modifier le produit' : 'Nouveau Produit'}
             </h2>
-            <p className="text-xs text-white/70 mt-0.5">
+            <p className="text-[11px] sm:text-xs text-white/75 mt-0.5 truncate">
               {isOwner
                 ? 'Fiche produit complète — Identité, Technique, Stock, Prix & Image'
                 : 'Ajout rapide produit'}
@@ -1007,16 +1246,17 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
           </div>
           <button
             type="button"
-            onClick={onClose}
-            className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white cursor-pointer"
+            onClick={requestClose}
+            className="w-10 h-10 min-w-[40px] min-h-[40px] shrink-0 rounded-full bg-[#F2F4F7] hover:bg-[#E2E8F0] active:bg-[#CBD5E1] text-[#0F2A4A] border border-[#DCE3EC] shadow-sm flex items-center justify-center transition-colors cursor-pointer"
             aria-label="Fermer"
+            title="Fermer (ESC)"
           >
-            <X className="w-4 h-4" />
+            <X className="w-5 h-5 stroke-[2.5]" />
           </button>
         </div>
 
         {/* Scrollable Body */}
-        <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-6 bg-[#F8FAFC] dark:bg-[#0F2349]">
+        <div ref={bodyRef} className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 space-y-6 bg-[#F8FAFC] dark:bg-[#0F2349]">
           {/* ---------- 1. IMPORT FICHE TECHNIQUE (Owner only) ---------- */}
           {isOwner && (
             <section className="bg-white dark:bg-[#163063] rounded-[16px] border border-[#E2E8F0] dark:border-white/10 p-4 sm:p-5 space-y-3">
@@ -1143,7 +1383,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
 
                 <div className="space-y-1">
                   <label className="block text-xs font-bold text-[#0F2A4A] dark:text-white">
-                    Stock Initial
+                    {isEditing ? 'Stock Actuel' : 'Stock Initial'}
                   </label>
                   <input
                     type="number"
@@ -1399,8 +1639,8 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                     )}
                   </div>
 
-                  {/* Taille + Unité */}
-                  <div className="grid grid-cols-2 gap-2">
+                  {/* Taille + Unité + Pièces/Carton */}
+                  <div className="grid grid-cols-3 gap-2">
                     <div className="space-y-1">
                       <label className="font-bold text-[#0F2A4A] dark:text-white">
                         Taille <span className="text-red-500">*</span>
@@ -1408,10 +1648,12 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                       <select
                         value={size}
                         onChange={(e) => {
-                          setSize(e.target.value as ProductSize);
+                          const nextSz = e.target.value as ProductSize;
+                          setSize(nextSz);
+                          setPiecesPerCarton(getDefaultPiecesPerCarton(nextSz));
                           clearAiFlag('size');
                         }}
-                        className={`mx-input w-full px-2.5 py-2 text-sm rounded-[12px] ${aiClass('size')}`}
+                        className={`mx-input w-full px-2 py-2 text-sm rounded-[12px] ${aiClass('size')}`}
                       >
                         {SIZE_OPTIONS.map((sz) => (
                           <option key={sz} value={sz}>
@@ -1428,7 +1670,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                           setUnit(e.target.value);
                           clearAiFlag('unit');
                         }}
-                        className={`mx-input w-full px-2.5 py-2 text-sm rounded-[12px] ${aiClass('unit')}`}
+                        className={`mx-input w-full px-2 py-2 text-sm rounded-[12px] ${aiClass('unit')}`}
                       >
                         {UNIT_OPTIONS.map((u) => (
                           <option key={u} value={u}>
@@ -1436,6 +1678,29 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                           </option>
                         ))}
                       </select>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="font-bold text-[#0F2A4A] dark:text-white whitespace-nowrap">
+                        Pcs/Carton
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        value={piecesPerCarton}
+                        onChange={(e) => {
+                          const val = Math.max(1, Math.floor(Number(e.target.value) || 1));
+                          setPiecesPerCarton(val);
+                          setVariants((prev) =>
+                            prev.map((v) =>
+                              v.size.trim().toUpperCase() === size.trim().toUpperCase()
+                                ? { ...v, piecesPerCarton: val }
+                                : v
+                            )
+                          );
+                        }}
+                        className="mx-input w-full px-2 py-2 text-sm rounded-[12px] tabular-nums"
+                        title="Nombre de pièces par carton (ex: 1L = 12, 5L = 4, 200L = 1)"
+                      />
                     </div>
                   </div>
                 </div>
@@ -1458,63 +1723,118 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
 
                   {variants.length > 0 && (
                     <div className="space-y-2">
-                      {variants.map((v) => (
-                        <div
-                          key={v.id}
-                          className="grid grid-cols-2 sm:grid-cols-[90px_1fr_1fr_90px_1.2fr_36px] gap-2 items-center bg-[#F2F4F7] rounded-[12px] p-2.5 text-xs"
-                        >
-                          <select
-                            value={v.size}
-                            onChange={(e) => updateVariant(v.id, { size: e.target.value })}
-                            className="mx-input px-2 py-1.5 rounded-lg font-semibold"
+                      <div className="hidden sm:grid sm:grid-cols-[84px_1fr_1fr_76px_76px_1.1fr_36px] gap-2 px-2.5 text-[10px] font-bold uppercase text-[#64748B]">
+                        <span>Taille</span>
+                        <span>Prix Vente</span>
+                        <span>Prix Achat</span>
+                        <span>Stock</span>
+                        <span title="Pièces par carton">Pcs/Ctn</span>
+                        <span>Code-barres</span>
+                        <span />
+                      </div>
+                      {variants.map((v) => {
+                        const missingPrice = !v.price || Number(v.price) <= 0;
+                        const ppcVal =
+                          v.piecesPerCarton && v.piecesPerCarton > 0
+                            ? v.piecesPerCarton
+                            : getDefaultPiecesPerCarton(v.size);
+                        return (
+                          <div
+                            key={v.id}
+                            className={`rounded-[12px] p-2.5 text-xs space-y-1.5 border ${
+                              missingPrice
+                                ? 'bg-orange-50/70 border-[#FF7A00]/50'
+                                : 'bg-[#F2F4F7] border-transparent'
+                            }`}
                           >
-                            {SIZE_OPTIONS.map((s) => (
-                              <option key={s} value={s}>
-                                {s}
-                              </option>
-                            ))}
-                          </select>
-                          <input
-                            type="number"
-                            min={0}
-                            value={v.price || ''}
-                            onChange={(e) => updateVariant(v.id, { price: Number(e.target.value) || 0 })}
-                            placeholder="Prix Vente"
-                            className="mx-input px-2.5 py-1.5 rounded-lg tabular-nums"
-                          />
-                          <input
-                            type="number"
-                            min={0}
-                            value={v.purchasePrice || ''}
-                            onChange={(e) =>
-                              updateVariant(v.id, { purchasePrice: Number(e.target.value) || 0 })
-                            }
-                            placeholder="Prix Achat"
-                            className="mx-input px-2.5 py-1.5 rounded-lg tabular-nums"
-                          />
-                          <input
-                            type="number"
-                            min={0}
-                            value={v.stock}
-                            onChange={(e) => updateVariant(v.id, { stock: Number(e.target.value) || 0 })}
-                            placeholder="Stock"
-                            className="mx-input px-2.5 py-1.5 rounded-lg tabular-nums"
-                          />
-                          <input
-                            value={v.barcode}
-                            onChange={(e) => updateVariant(v.id, { barcode: e.target.value })}
-                            placeholder="Code-barres"
-                            className="mx-input px-2.5 py-1.5 rounded-lg tabular-nums"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => removeVariant(v.id)}
-                            className="w-8 h-8 rounded-lg text-red-600 hover:bg-red-100 flex items-center justify-center cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      ))}
+                            <div className="grid grid-cols-2 sm:grid-cols-[84px_1fr_1fr_76px_76px_1.1fr_36px] gap-2 items-center">
+                              <select
+                                value={v.size}
+                                onChange={(e) => updateVariant(v.id, { size: e.target.value })}
+                                className="mx-input px-2 py-1.5 rounded-lg font-semibold"
+                              >
+                                {SIZE_OPTIONS.map((s) => (
+                                  <option key={s} value={s}>
+                                    {s}
+                                  </option>
+                                ))}
+                              </select>
+                              <input
+                                type="number"
+                                min={0}
+                                value={v.price || ''}
+                                onChange={(e) =>
+                                  updateVariant(v.id, { price: Number(e.target.value) || 0 })
+                                }
+                                placeholder={`Prix Vente ${v.size}`}
+                                className={`mx-input px-2.5 py-1.5 rounded-lg tabular-nums ${
+                                  missingPrice ? 'border-[#FF7A00] ring-1 ring-[#FF7A00]/30' : ''
+                                }`}
+                              />
+                              <input
+                                type="number"
+                                min={0}
+                                value={v.purchasePrice || ''}
+                                onChange={(e) =>
+                                  updateVariant(v.id, { purchasePrice: Number(e.target.value) || 0 })
+                                }
+                                placeholder="Prix Achat"
+                                className="mx-input px-2.5 py-1.5 rounded-lg tabular-nums"
+                              />
+                              <input
+                                type="number"
+                                min={0}
+                                value={v.stock}
+                                onChange={(e) =>
+                                  updateVariant(v.id, { stock: Number(e.target.value) || 0 })
+                                }
+                                placeholder="Stock"
+                                className="mx-input px-2 py-1.5 rounded-lg tabular-nums"
+                              />
+                              <input
+                                type="number"
+                                min={1}
+                                value={ppcVal}
+                                onChange={(e) =>
+                                  updateVariant(v.id, {
+                                    piecesPerCarton: Math.max(1, Math.floor(Number(e.target.value) || 1)),
+                                  })
+                                }
+                                placeholder="Pcs/Ctn"
+                                title={`Pièces par carton pour ${v.size}`}
+                                className="mx-input px-2 py-1.5 rounded-lg tabular-nums"
+                              />
+                              <input
+                                value={v.barcode}
+                                onChange={(e) => updateVariant(v.id, { barcode: e.target.value })}
+                                placeholder="Code-barres"
+                                className="mx-input px-2.5 py-1.5 rounded-lg tabular-nums col-span-1"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => removeVariant(v.id)}
+                                className="w-8 h-8 rounded-lg text-red-600 hover:bg-red-100 flex items-center justify-center cursor-pointer justify-self-end sm:justify-self-center"
+                                aria-label={`Supprimer variante ${v.size}`}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                              {missingPrice ? (
+                                <span className="inline-flex items-center gap-1 font-semibold text-[#C2410C]">
+                                  <AlertTriangle className="w-3.5 h-3.5 text-[#FF7A00] shrink-0" />
+                                  Prix manquant pour {v.size}
+                                </span>
+                              ) : (
+                                <span />
+                              )}
+                              <span className="text-[#64748B] font-medium">
+                                1 carton {v.size} = <strong className="text-[#0F2A4A]">{ppcVal}</strong> {ppcVal > 1 ? 'pièces' : 'pièce'}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -1712,7 +2032,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 text-xs">
                   <div className="space-y-1">
                     <label className="font-bold text-[#0F2A4A] dark:text-white">
-                      Stock Initial <span className="text-red-500">*</span>
+                      {isEditing ? 'Stock Actuel' : 'Stock Initial'} <span className="text-red-500">*</span>
                     </label>
                     <input
                       type="number"
@@ -1894,7 +2214,17 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                       min={0}
                       step="0.01"
                       value={purchasePrice || ''}
-                      onChange={(e) => setPurchasePrice(Number(e.target.value) || 0)}
+                      onChange={(e) => {
+                        const nextPurchase = Number(e.target.value) || 0;
+                        setPurchasePrice(nextPurchase);
+                        setVariants((prev) =>
+                          prev.map((v) =>
+                            v.size.trim().toUpperCase() === size.trim().toUpperCase()
+                              ? { ...v, purchasePrice: nextPurchase }
+                              : v
+                          )
+                        );
+                      }}
                       className="mx-input w-full px-3 py-2 text-sm rounded-[12px] tabular-nums"
                     />
                   </div>
@@ -1921,15 +2251,30 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                       placeholder="Prix à compléter"
                       value={salePrice || ''}
                       onChange={(e) => {
-                        setSalePrice(Number(e.target.value) || 0);
+                        const nextSale = Number(e.target.value) || 0;
+                        setSalePrice(nextSale);
+                        setVariants((prev) =>
+                          prev.map((v) =>
+                            v.size.trim().toUpperCase() === size.trim().toUpperCase()
+                              ? { ...v, price: nextSale }
+                              : v
+                          )
+                        );
                         setErrors((prev) => ({ ...prev, salePrice: '' }));
                       }}
                       className={`mx-input w-full px-3 py-2 text-sm rounded-[12px] tabular-nums ${
-                        errors.salePrice ? 'border-red-400 ring-2 ring-red-100' : ''
+                        errors.salePrice
+                          ? 'border-red-400 ring-2 ring-red-100'
+                          : !salePrice || salePrice <= 0
+                            ? 'border-[#FF7A00] ring-1 ring-[#FF7A00]/30'
+                            : ''
                       }`}
                     />
                     {!errors.salePrice && (!salePrice || salePrice <= 0) && (
-                      <p className="text-[11px] text-[#FF7A00] font-semibold">Prix à compléter</p>
+                      <p className="text-[11px] text-[#C2410C] font-semibold flex items-center gap-1">
+                        <AlertTriangle className="w-3 h-3 text-[#FF7A00] shrink-0" />
+                        Prix manquant pour {size}
+                      </p>
                     )}
                     {errors.salePrice && (
                       <p className="text-red-600 font-medium">{errors.salePrice}</p>
@@ -1986,21 +2331,44 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                   </div>
                 </div>
 
-                {variants.length > 0 && (
-                  <div className="rounded-[12px] bg-[#F2F4F7] p-3 text-xs">
-                    <div className="font-bold text-[#0F2A4A] mb-1.5">Prix Vente par Variante</div>
-                    <div className="flex flex-wrap gap-2">
-                      {variants.map((v) => (
-                        <span
-                          key={v.id}
-                          className="px-2.5 py-1 rounded-lg bg-white border border-[#DCE3EC] font-semibold text-[#0F2A4A] tabular-nums"
-                        >
-                          {v.size}: <span className="text-[#FF7A00]">{formatMAD(v.price)}</span>
-                        </span>
-                      ))}
+                {variants.length > 0 && (() => {
+                  const missingPrices = variants.filter((v) => !v.price || Number(v.price) <= 0);
+                  return (
+                    <div className="rounded-[12px] bg-[#F2F4F7] p-3 text-xs space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="font-bold text-[#0F2A4A]">Prix Vente par Variante</div>
+                        {missingPrices.length > 0 && (
+                          <div className="inline-flex items-center gap-1 text-[11px] font-bold text-[#C2410C]">
+                            <AlertTriangle className="w-3.5 h-3.5 text-[#FF7A00] shrink-0" />
+                            Prix manquant pour {missingPrices.map((v) => v.size).join(', ')}
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {variants.map((v) => {
+                          const isMissing = !v.price || Number(v.price) <= 0;
+                          return (
+                            <span
+                              key={v.id}
+                              className={`px-2.5 py-1 rounded-lg border font-semibold tabular-nums ${
+                                isMissing
+                                  ? 'bg-orange-50 border-[#FF7A00]/60 text-[#C2410C]'
+                                  : 'bg-white border-[#DCE3EC] text-[#0F2A4A]'
+                              }`}
+                            >
+                              {v.size}:{' '}
+                              {isMissing ? (
+                                <span>Prix manquant pour {v.size}</span>
+                              ) : (
+                                <span className="text-[#FF7A00]">{formatMAD(v.price)}</span>
+                              )}
+                            </span>
+                          );
+                        })}
+                      </div>
                     </div>
-                  </div>
-                )}
+                  );
+                })()}
               </section>
 
               {/* ---------- 6. IMAGES DU PRODUIT (GALERIE PAR TAILLE, SANS DÉFORMATION) ---------- */}
@@ -2599,7 +2967,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
           <div className="flex items-center gap-2.5 ms-auto">
             <button
               type="button"
-              onClick={onClose}
+              onClick={requestClose}
               className="px-5 py-2.5 rounded-[12px] border border-[#CBD5E1] text-[#0F2A4A] dark:text-white text-xs font-bold hover:bg-[#F2F4F7] cursor-pointer"
             >
               Annuler
@@ -2616,7 +2984,12 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
 
       {/* Barcode Scanner Modal */}
       {scanOpen && (
-        <div className="fixed inset-0 z-[60] bg-[#0F2A4A]/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setScanOpen(false);
+          }}
+          className="fixed inset-0 z-[120] bg-[#0F2A4A]/60 backdrop-blur-xs flex items-center justify-center p-4"
+        >
           <div className="bg-white rounded-[20px] shadow-2xl w-full max-w-sm p-6 space-y-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -2626,9 +2999,11 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
               <button
                 type="button"
                 onClick={() => setScanOpen(false)}
-                className="p-1.5 rounded-full hover:bg-[#F2F4F7] cursor-pointer"
+                aria-label="Fermer"
+                title="Fermer (ESC)"
+                className="w-10 h-10 min-w-[40px] min-h-[40px] shrink-0 rounded-full bg-[#F2F4F7] hover:bg-[#E2E8F0] text-[#0F2A4A] border border-[#DCE3EC] shadow-sm flex items-center justify-center cursor-pointer"
               >
-                <X className="w-4 h-4 text-[#64748B]" />
+                <X className="w-5 h-5 stroke-[2.5]" />
               </button>
             </div>
             <p className="text-xs text-[#64748B]">
@@ -2720,7 +3095,12 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
 
       {/* In-Page PDF / Datasheet Viewer Modal */}
       {showSheetPreview && techSheetUrl && (
-        <div className="fixed inset-0 z-[80] bg-[#0F2A4A]/65 backdrop-blur-xs flex items-center justify-center p-4">
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowSheetPreview(false);
+          }}
+          className="fixed inset-0 z-[120] bg-[#0F2A4A]/65 backdrop-blur-xs flex items-center justify-center p-4"
+        >
           <div className="bg-white rounded-[20px] shadow-2xl w-full max-w-4xl h-[85vh] flex flex-col overflow-hidden">
             <div className="px-5 py-3.5 bg-[#0F2A4A] text-white flex items-center justify-between gap-3">
               <div className="min-w-0">
@@ -2742,9 +3122,11 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowSheetPreview(false)}
-                  className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer"
+                  aria-label="Fermer"
+                  title="Fermer (ESC)"
+                  className="w-10 h-10 min-w-[40px] min-h-[40px] shrink-0 rounded-full bg-[#F2F4F7] hover:bg-[#E2E8F0] text-[#0F2A4A] border border-[#DCE3EC] shadow-sm flex items-center justify-center cursor-pointer"
                 >
-                  <X className="w-4 h-4 text-white" />
+                  <X className="w-5 h-5 stroke-[2.5]" />
                 </button>
               </div>
             </div>
@@ -2766,6 +3148,65 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
           </div>
         </div>
       )}
-    </div>
+
+      {/* Discard Changes Confirmation Dialog */}
+      {showDiscardConfirm && (
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowDiscardConfirm(false);
+          }}
+          className="fixed inset-0 z-[125] bg-[#0F2A4A]/65 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div className="bg-white dark:bg-[#163063] rounded-[20px] shadow-2xl border border-[#E2E8F0] dark:border-white/10 w-full max-w-sm p-6 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-full bg-[#FF7A00]/12 flex items-center justify-center shrink-0">
+                  <AlertTriangle className="w-5 h-5 text-[#FF7A00]" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-base font-bold text-[#0F2A4A] dark:text-white leading-snug">
+                    Quitter sans enregistrer ?
+                  </h3>
+                  <p className="text-xs text-[#64748B] dark:text-slate-300 mt-1">
+                    Vos modifications non enregistrées seront perdues.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowDiscardConfirm(false)}
+                aria-label="Fermer"
+                title="Fermer (ESC)"
+                className="w-10 h-10 min-w-[40px] min-h-[40px] shrink-0 rounded-full bg-[#F2F4F7] hover:bg-[#E2E8F0] active:bg-[#CBD5E1] text-[#0F2A4A] border border-[#DCE3EC] shadow-sm flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <X className="w-5 h-5 stroke-[2.5]" />
+              </button>
+            </div>
+            <div className="flex items-center justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowDiscardConfirm(false)}
+                className="px-4 py-2 rounded-[10px] border border-[#CBD5E1] text-[#0F2A4A] dark:text-white text-xs font-bold hover:bg-[#F2F4F7] cursor-pointer"
+              >
+                Non
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowDiscardConfirm(false);
+                  onClose();
+                }}
+                className="px-5 py-2 rounded-[10px] bg-[#FF7A00] hover:bg-[#E86E00] text-white text-xs font-bold cursor-pointer"
+              >
+                Oui
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>,
+    document.body
   );
 };

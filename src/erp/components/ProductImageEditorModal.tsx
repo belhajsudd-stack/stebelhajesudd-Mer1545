@@ -16,6 +16,7 @@ import {
   removeImageBackgroundSafe,
   renderAdjustedImage,
 } from '../utils/imageBgTools';
+import { ModalCloseButton, ModalPortal } from './ModalPortal';
 
 interface ProductImageEditorModalProps {
   originalUrl: string;
@@ -164,27 +165,29 @@ export const ProductImageEditorModal: React.FC<ProductImageEditorModalProps> = (
   );
 
   return (
-    <div className="fixed inset-0 z-[80] bg-[#0F2A4A]/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
-      <div className="bg-white rounded-[22px] shadow-2xl w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden border border-[#E2E8F0]">
+    <ModalPortal
+      onClose={onClose}
+      ariaLabel="Éditeur d’image produit"
+      zIndexClass="z-[120]"
+      overlayClassName="bg-[#0F2A4A]/65 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="bg-white rounded-[22px] shadow-2xl w-full max-w-3xl max-h-[calc(100dvh-16px)] sm:max-h-[92vh] flex flex-col overflow-hidden border border-[#E2E8F0]"
+      >
         {/* Header */}
-        <div className="px-6 py-4 bg-[#0F2A4A] text-white flex items-center justify-between gap-3 shrink-0">
-          <div>
-            <h3 className="text-base font-bold text-white leading-tight">
+        <div className="sticky top-0 z-10 px-4 sm:px-6 py-4 bg-[#0F2A4A] text-white flex items-center justify-between gap-3 shrink-0">
+          <div className="min-w-0 flex-1">
+            <h3 className="text-sm sm:text-base font-bold text-white leading-tight truncate">
               {mode === 'compare'
                 ? 'Vérifier l’image — Proportions 100% préservées'
                 : 'Ajuster Manuellement — Zone de sécurité'}
             </h3>
-            <p className="text-xs text-white/75 mt-0.5">
+            <p className="text-xs text-white/75 mt-0.5 truncate">
               Format: {sizeLabel} · Aucune déformation ni étirement
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer"
-          >
-            <X className="w-4 h-4 text-white" />
-          </button>
+          <ModalCloseButton onClick={onClose} />
         </div>
 
         {/* Body */}
@@ -435,6 +438,6 @@ export const ProductImageEditorModal: React.FC<ProductImageEditorModalProps> = (
           )}
         </div>
       </div>
-    </div>
+    </ModalPortal>
   );
 };

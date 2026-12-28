@@ -32,12 +32,22 @@ import {
 const STORAGE_KEY = 'motorxia_erp_site2_v2_catalog';
 const CAT3_MIGRATION_KEY = 'motorxia_cat3_cleanup_v1';
 
+export interface FocusTarget {
+  page: PageId;
+  id?: string;
+  query?: string;
+  nonce: number;
+}
+
 interface AppContextValue {
   state: AppState;
   setState: React.Dispatch<React.SetStateAction<AppState>>;
   currentUser: UserAccount | null;
   activePage: PageId;
   setActivePage: (page: PageId) => void;
+  focusTarget: FocusTarget | null;
+  setFocusTarget: (target: { page: PageId; id?: string; query?: string } | null) => void;
+  clearFocusTarget: () => void;
   loginWithPin: (pin: string, method?: 'PIN' | 'Empreinte') => { ok: boolean; error?: string };
   logout: () => void;
   canAccessPage: (page: PageId, user?: UserAccount | null) => boolean;
@@ -262,8 +272,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [activePage, setActivePageRaw] = useState<PageId>('dashboard');
+  const [focusTarget, setFocusTargetRaw] = useState<FocusTarget | null>(null);
   const [toast, setToast] = useState<{ message: string; type: 'info' | 'success' | 'error' } | null>(null);
   const [printDoc, setPrintDoc] = useState<BusinessDocument | null>(null);
+
+  const setFocusTarget = useCallback((target: { page: PageId; id?: string; query?: string } | null) => {
+    setFocusTargetRaw(target ? { ...target, nonce: Date.now() } : null);
+  }, []);
+
+  const clearFocusTarget = useCallback(() => {
+    setFocusTargetRaw(null);
+  }, []);
 
   const language: Language = normalizeLanguage(state.settings.language);
   const currentUser = state.users.find((u) => u.id === currentUserId) || null;
@@ -542,6 +561,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     resetExitAttempt();
     allowExitRef.current = false;
     setCurrentUserId(null);
+    setFocusTargetRaw(null);
     setPrintDoc(null);
     if (typeof window !== 'undefined' && window.history) {
       depthRef.current = 1;
@@ -758,6 +778,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         currentUser,
         activePage,
         setActivePage,
+        focusTarget,
+        setFocusTarget,
+        clearFocusTarget,
         loginWithPin,
         logout,
         canAccessPage: (page, u = currentUser) => canUserAccessPage(u, page),

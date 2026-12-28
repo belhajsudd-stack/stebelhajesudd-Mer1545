@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { Camera, Lock, ShieldCheck, X } from 'lucide-react';
+import { Camera, Lock, ShieldCheck } from 'lucide-react';
 import { useApp } from '../store';
 import { PermissionMatrix, UserAccount } from '../types';
 import { getRoleLabel, translateTerm } from '../i18n';
+import { DiscardConfirmDialog, ModalCloseButton, ModalPortal } from './ModalPortal';
 
 interface ProfileModalProps {
   open: boolean;
@@ -18,6 +19,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ open, onClose }) => 
   const [password, setPassword] = useState('');
   const [pin, setPin] = useState('');
   const [photo, setPhoto] = useState<string | undefined>(undefined);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
 
   useEffect(() => {
     if (open && currentUser) {
@@ -27,10 +29,28 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ open, onClose }) => 
       setPassword(currentUser.password || '');
       setPin(currentUser.pin);
       setPhoto(currentUser.photo);
+      setConfirmDiscard(false);
     }
   }, [open, currentUser]);
 
   if (!open || !currentUser) return null;
+
+  const isDirty =
+    isOwner &&
+    (name !== currentUser.name ||
+      phone !== currentUser.phone ||
+      email !== (currentUser.email || '') ||
+      password !== (currentUser.password || '') ||
+      pin !== currentUser.pin ||
+      photo !== currentUser.photo);
+
+  const requestClose = () => {
+    if (isDirty) {
+      setConfirmDiscard(true);
+    } else {
+      onClose();
+    }
+  };
 
   const initials = currentUser.name
     .split(' ')
@@ -84,26 +104,32 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ open, onClose }) => 
   const permKeys: (keyof PermissionMatrix)[] = ['dashboard', 'products', 'stock', 'orders', 'clients', 'money', 'salary', 'settings'];
 
   return (
-    <div className="no-print fixed inset-0 z-50 bg-[#000000]/35 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-      <form onSubmit={handleSave} className="mx-card w-full max-w-md p-6 space-y-4 my-auto text-xs">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            {isOwner && <ShieldCheck className="w-5 h-5 text-[#FF7A00]" />}
-            <h3 className="text-[16px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5]">
+    <>
+    <ModalPortal
+      onClose={requestClose}
+      ariaLabel={t('Mon Profil', 'ملفي الشخصي', 'My Profile')}
+      overlayClassName="no-print bg-[#0F2A4A]/55 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
+    >
+      <form
+        onSubmit={handleSave}
+        onClick={(e) => e.stopPropagation()}
+        className="mx-card w-full max-w-md max-h-[calc(100dvh-16px)] sm:max-h-[90vh] flex flex-col overflow-hidden text-xs shadow-2xl"
+      >
+        <div className="sticky top-0 z-10 shrink-0 px-5 sm:px-6 py-4 bg-white dark:bg-[#163063] border-b border-[#E8ECF1] flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            {isOwner && <ShieldCheck className="w-5 h-5 text-[#FF7A00] shrink-0" />}
+            <h3 className="text-[16px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.4] truncate">
               {isOwner
                 ? t('Mon Profil (Propriétaire)', 'ملفي الشخصي (المالك)', 'My Profile (Owner)')
                 : t('Mon Profil', 'ملفي الشخصي', 'My Profile')}
             </h3>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={t('Fermer', 'إغلاق', 'Close')}
-            className="w-8 h-8 rounded-full bg-[#F2F6FC] text-[#0F2A4A] flex items-center justify-center hover:bg-[#E2EAF4]"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <ModalCloseButton
+            onClick={requestClose}
+            label={t('Fermer', 'إغلاق', 'Close')}
+          />
         </div>
+        <div className="flex-1 min-h-0 overflow-y-auto p-5 sm:p-6 space-y-4">
 
         {isOwner && (
           <div className="p-3 rounded-xl bg-[#FFF4E8] border border-[#FF7A00]/35 text-[#0F2A4A] font-semibold flex items-center gap-2">
@@ -229,17 +255,27 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ open, onClose }) => 
           </div>
         )}
 
-        <div className="flex justify-end gap-2 pt-2 border-t border-[#E2EAF4]">
-          <button type="button" onClick={onClose} className="mx-btn-outline px-4 py-2 font-semibold">
+        </div>
+        <div className="shrink-0 flex justify-end gap-2 px-5 sm:px-6 py-3.5 bg-white dark:bg-[#163063] border-t border-[#E2EAF4]">
+          <button type="button" onClick={requestClose} className="mx-btn-outline px-4 py-2 font-semibold cursor-pointer">
             {t('Fermer', 'إغلاق', 'Close')}
           </button>
           {isOwner && (
-            <button type="submit" className="mx-btn-primary px-5 py-2 font-semibold">
+            <button type="submit" className="mx-btn-primary px-5 py-2 font-semibold cursor-pointer">
               {t('Modifier', 'تعديل', 'Edit')}
             </button>
           )}
         </div>
       </form>
-    </div>
+    </ModalPortal>
+    <DiscardConfirmDialog
+      open={confirmDiscard}
+      onCancel={() => setConfirmDiscard(false)}
+      onConfirm={() => {
+        setConfirmDiscard(false);
+        onClose();
+      }}
+    />
+    </>
   );
 };
