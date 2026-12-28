@@ -1386,13 +1386,30 @@ export { StockPage } from './StockPage';
 
 /* ---------------- 4. SALES + QUICK SALE ---------------- */
 export const SalesPage: React.FC = () => {
-  const { state, setState, currentUser, canSeeFinance, showToast, setPrintDoc, triggerBackup, language, t } = useApp();
+  const { state, setState, currentUser, canSeeFinance, focusTarget, clearFocusTarget, showToast, setPrintDoc, triggerBackup, language, t } = useApp();
   const [cart, setCart] = useState<SaleItem[]>([]);
   const [clientId, setClientId] = useState<string>(state.clients[0]?.id || '');
   const [payment, setPayment] = useState<PaymentMethod>('Cash');
   const [city, setCity] = useState('Marrakech Centre');
   const [scanCode, setScanCode] = useState('');
   const [plafondBlock, setPlafondBlock] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!focusTarget || focusTarget.page !== 'sales' || !focusTarget.id) return;
+    const targetClient = state.clients.find((c) => c.id === focusTarget.id);
+    clearFocusTarget();
+    if (!targetClient) return;
+    setClientId(targetClient.id);
+    setPlafondBlock(null);
+    if (targetClient.preferredPayment === 'Crédit') setPayment('Crédit');
+    else if (targetClient.preferredPayment === 'Virement') setPayment('Virement');
+    else if (targetClient.preferredPayment === 'Espèces') setPayment('Cash');
+    const matchedZone = state.settings.deliveryZones.find((z) =>
+      z.city.toLowerCase().includes(targetClient.city.toLowerCase())
+    );
+    if (matchedZone) setCity(matchedZone.city);
+    showToast(`Nouvelle vente pour : ${targetClient.name}`, 'info');
+  }, [focusTarget, state.clients, state.settings.deliveryZones, clearFocusTarget, showToast]);
 
   const selectedClient = state.clients.find((c) => c.id === clientId);
   const subtotal = useMemo(() => cart.reduce((a, it) => a + it.qty * it.unitSalePrice, 0), [cart]);

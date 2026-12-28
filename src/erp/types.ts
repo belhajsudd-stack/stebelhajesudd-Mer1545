@@ -262,14 +262,39 @@ export interface Order {
   messages: OrderMessage[];
 }
 
+export type ClientType = 'Particulier' | 'Garage' | 'Distributeur' | 'Entreprise' | 'Atelier';
+export type ClientPaymentPreference = 'Espèces' | 'Chèque' | 'Virement' | 'Crédit';
+
+export interface ClientHistoryEntry {
+  date: string;
+  summary: string;
+  amount: number;
+  status?: string;
+  kind?: 'vente' | 'commande' | 'paiement' | 'facture' | 'retour';
+}
+
 export interface Client {
   id: string;
   name: string;
+  contactName?: string;
   phone: string;
+  phone2?: string;
+  whatsapp?: string;
+  email?: string;
   city: string;
+  district?: string;
   address: string;
-  type: 'Particulier' | 'Garage' | 'Distributeur' | 'Entreprise';
+  type: ClientType;
+  photo?: string;
+  ice?: string;
+  rc?: string;
+  patente?: string;
+  ifNumber?: string;
+  cnssNumber?: string;
   creditLimit: number;
+  paymentDelayDays?: number;
+  preferredPayment?: ClientPaymentPreference;
+  discountPct?: number;
   debt: number;
   debtSince?: string;
   purchasesCount: number;
@@ -279,29 +304,142 @@ export interface Client {
   notes: string;
   commercialId: string;
   lastPurchase: string;
-  history: { date: string; summary: string; amount: number }[];
+  history: ClientHistoryEntry[];
 }
 
-export type WorkerType = 'Ouvrier' | 'Employé' | 'Chauffeur' | 'Gardien';
+export type WorkerType =
+  | 'Ouvrier'
+  | 'Employé'
+  | 'Chauffeur'
+  | 'Gardien'
+  | 'Vendeur'
+  | 'Gérant';
+
+export type WorkerContractType = 'CDI' | 'CDD' | 'Stage' | 'Journalier';
+export type WorkerStatus = 'Présent' | 'Absent' | 'Congé';
+export type WorkerPaymentMode = 'Espèces' | 'Virement' | 'Chèque';
+
+export interface WorkerDocument {
+  id: string;
+  kind: 'CIN' | 'Contrat' | 'Permis' | 'Autre';
+  name: string;
+  dataUrl?: string;
+  uploadedAt: string;
+}
+
+export interface WorkerAdvanceEntry {
+  date: string;
+  amount: number;
+  reason: string;
+  repaid?: boolean;
+  type?: 'Avance' | 'Remboursement';
+}
+
+export interface WorkerPayrollEntry {
+  id: string;
+  date: string;
+  monthLabel: string;
+  gross: number;
+  deplacement: number;
+  primes: number;
+  advancesDeducted: number;
+  netPaid: number;
+  paymentMode: WorkerPaymentMode;
+  note?: string;
+}
+
+export interface WorkerAttendanceEntry {
+  date: string;
+  status: WorkerStatus;
+}
 
 export interface Worker {
   id: string;
   name: string;
+  photo?: string;
+  cin?: string;
+  birthDate?: string;
   type: WorkerType;
   phone: string;
+  phone2?: string;
+  whatsapp?: string;
+  email?: string;
+  address?: string;
+  city?: string;
+  emergencyContactName?: string;
+  emergencyContactPhone?: string;
+  startDate?: string;
+  trialPeriod?: string;
+  status?: WorkerStatus;
   salaryMode: 'Mensuel' | 'Journalier';
   baseRate: number; // Monthly DH or Daily DH
+  paymentMode?: WorkerPaymentMode;
+  bankName?: string;
+  rib?: string;
+  advancesAllowed?: boolean;
   daysWorked: number;
   advances: number;
   deplacement: number;
   primes: number;
   cnss: boolean;
-  contractType: 'CDI' | 'CDD';
+  cnssNumber?: string;
+  mutuelle?: boolean;
+  retraite?: boolean;
+  salaryPaid?: boolean;
+  contractType: WorkerContractType;
   contractEnd?: string;
   leaveDaysLeft: number;
+  leaveDaysTaken?: number;
   presentToday: boolean;
   leaveRequest?: string;
-  advanceHistory: { date: string; amount: number; reason: string }[];
+  documents?: WorkerDocument[];
+  pinCode?: string;
+  accessRole?: UserRole;
+  accessPermissions?: {
+    caisse: boolean;
+    stock: boolean;
+    clients: boolean;
+  };
+  notes?: string;
+  advanceHistory: WorkerAdvanceEntry[];
+  payrollHistory?: WorkerPayrollEntry[];
+  attendanceLog?: WorkerAttendanceEntry[];
+}
+
+export type PartnerKind = 'supplier' | 'distributor';
+export type PartnerPaymentTerms = 'Comptant' | '30j' | '60j';
+export type PartnerPaymentMethod = 'Espèces' | 'Virement' | 'Chèque';
+
+export interface SupplierProductItem {
+  name: string;
+  unitPrice: number;
+  moq: number;
+}
+
+export interface PartnerDocument {
+  id: string;
+  kind: 'Contrat' | 'Catalogue' | 'Attestation' | 'Autre';
+  name: string;
+  dataUrl?: string;
+  uploadedAt: string;
+}
+
+export interface PartnerPaymentEntry {
+  id: string;
+  date: string;
+  amount: number;
+  method: PartnerPaymentMethod;
+  note?: string;
+}
+
+export interface PartnerOrderEntry {
+  id: string;
+  number?: string;
+  date: string;
+  summary: string;
+  totalQty: number;
+  totalAmount: number;
+  status: 'En cours' | 'Livré';
 }
 
 export interface Supplier {
@@ -309,10 +447,32 @@ export interface Supplier {
   name: string;
   phone: string;
   city: string;
-  products: { name: string; unitPrice: number; moq: number }[];
+  products: SupplierProductItem[];
   amountWeOwe: number;
   lastOrderDate: string;
   rating: number;
+  // Extended complete fields (optional for backward compatibility)
+  contactName?: string;
+  phone2?: string;
+  whatsapp?: string;
+  email?: string;
+  address?: string;
+  ice?: string;
+  rc?: string;
+  patente?: string;
+  ifNumber?: string;
+  bankName?: string;
+  rib?: string;
+  paymentTerms?: PartnerPaymentTerms;
+  deliveryDelayDays?: number;
+  supplierDiscountPct?: number;
+  deliveryFee?: number;
+  dueDate?: string;
+  reliabilityPct?: number;
+  documents?: PartnerDocument[];
+  notes?: string;
+  paymentHistory?: PartnerPaymentEntry[];
+  orderHistory?: PartnerOrderEntry[];
 }
 
 export interface Distributor {
@@ -324,6 +484,32 @@ export interface Distributor {
   qtyMonthly: number;
   salesMonthly: number;
   contractEnd: string;
+  // Extended complete fields (optional for backward compatibility)
+  contactName?: string;
+  phone2?: string;
+  whatsapp?: string;
+  email?: string;
+  address?: string;
+  ice?: string;
+  rc?: string;
+  patente?: string;
+  ifNumber?: string;
+  bankName?: string;
+  rib?: string;
+  paymentTerms?: PartnerPaymentTerms;
+  territory?: string;
+  monthlyTarget?: number;
+  amountWeOwe?: number;
+  dueDate?: string;
+  rating?: number;
+  deliveryDelayDays?: number;
+  reliabilityPct?: number;
+  products?: SupplierProductItem[];
+  documents?: PartnerDocument[];
+  notes?: string;
+  paymentHistory?: PartnerPaymentEntry[];
+  orderHistory?: PartnerOrderEntry[];
+  lastOrderDate?: string;
 }
 
 export type DocType =

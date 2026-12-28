@@ -11,12 +11,62 @@ import {
   Truck,
   Building2,
   Lock,
+  Edit3,
+  Trash2,
+  MessageCircle,
+  Eye,
+  Search,
 } from 'lucide-react';
 import { useApp } from '../store';
-import { Order, OrderStatus, Worker } from '../types';
+import {
+  Client,
+  ClientPaymentPreference,
+  ClientType,
+  Order,
+  OrderStatus,
+  Worker,
+  WorkerPaymentMode,
+  WorkerStatus,
+  WorkerType,
+} from '../types';
 import { formatMAD, nowTimestamp, todayDate } from '../components/Brand';
 import { translateTerm } from '../i18n';
 import { DiscardConfirmDialog, ModalCloseButton, ModalPortal } from '../components/ModalPortal';
+import { ClientFormModal } from '../components/ClientFormModal';
+import { ClientDeleteConfirmModal } from '../components/ClientDeleteConfirmModal';
+import { ClientDetailModal } from '../components/ClientDetailModal';
+import { WorkerFormModal } from '../components/WorkerFormModal';
+import { WorkerDeleteConfirmModal } from '../components/WorkerDeleteConfirmModal';
+import { WorkerDetailModal } from '../components/WorkerDetailModal';
+import {
+  getClientInitials,
+  getDebtStatus,
+  getLoyaltyTier,
+  getWhatsAppHref,
+} from '../utils/clientUtils';
+import {
+  calcWorkerGross,
+  calcWorkerNetDue,
+  getWorkerCddAlert,
+  getWorkerEffectiveStatus,
+  getWorkerInitials,
+  getWorkerStatusBadge,
+} from '../utils/workerUtils';
+import { PartnerPaymentMethod } from '../types';
+import { PartnerFormModal } from '../components/PartnerFormModal';
+import { PartnerDeleteConfirmModal } from '../components/PartnerDeleteConfirmModal';
+import { PartnerDetailModal } from '../components/PartnerDetailModal';
+import { PartnerOrderModal } from '../components/PartnerOrderModal';
+import {
+  distributorToUnified,
+  getContractEndAlert,
+  getPartnerInitials,
+  getPartnerPendingOrdersCount,
+  supplierToUnified,
+  unifiedToDistributor,
+  unifiedToSupplier,
+  UnifiedPartnerRecord,
+} from '../utils/partnerUtils';
 
 /* ---------------- 5. ORDERS (Site 1 + Chat) ---------------- */
 export const OrdersPage: React.FC = () => {
@@ -219,13 +269,42 @@ export const OrdersPage: React.FC = () => {
 };
 
 /* ---------------- 6. CLIENTS ---------------- */
+const CLIENT_TYPE_FILTERS: Array<'ALL' | ClientType> = [
+  'ALL',
+  'Garage',
+  'Distributeur',
+  'Entreprise',
+  'Particulier',
+  'Atelier',
+];
+
 export const ClientsPage: React.FC = () => {
-  const { state, setState, currentUser, focusTarget, clearFocusTarget, showToast, t, language } = useApp();
+  const {
+    state,
+    setState,
+    currentUser,
+    focusTarget,
+    setFocusTarget,
+    clearFocusTarget,
+    setActivePage,
+    addSecurityLog,
+    triggerBackup,
+    showToast,
+    t,
+    language,
+  } = useApp();
+
   const [search, setSearch] = useState('');
-  const [adding, setAdding] = useState(false);
+  const [typeFilter, setTypeFilter] = useState<'ALL' | ClientType>('ALL');
+  const [formModal, setFormModal] = useState<{ mode: 'create' | 'edit'; client: Client | null } | null>(null);
+  const [detailClientId, setDetailClientId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Client | null>(null);
   const [highlightedClientId, setHighlightedClientId] = useState<string | null>(null);
   const clientRefs = useRef<Record<string, HTMLDivElement | null>>({});
-  const [form, setForm] = useState({ name: '', phone: '', city: 'Agadir', address: '', type: 'Garage' as const, creditLimit: 2000, notes: '' });
+
+  const detailClient = detailClientId
+    ? state.clients.find((c) => c.id === detailClientId) || null
+    : null;
 
   useEffect(() => {
     if (!focusTarget || focusTarget.page !== 'clients') return;
@@ -237,7 +316,9 @@ export const ClientsPage: React.FC = () => {
     clearFocusTarget();
     if (!matched) return;
     setSearch('');
+    setTypeFilter('ALL');
     setHighlightedClientId(matched.id);
+    setDetailClientId(matched.id);
     window.setTimeout(() => {
       clientRefs.current[matched.id]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }, 80);
@@ -245,34 +326,100 @@ export const ClientsPage: React.FC = () => {
 
   const visibleClients = state.clients.filter((c) => {
     const allowed = currentUser?.role === 'commercial' ? c.commercialId === currentUser.id : true;
-    const match = !search || c.name.toLowerCase().includes(search.toLowerCase()) || c.city.toLowerCase().includes(search.toLowerCase());
-    return allowed && match;
+    if (!allowed) return false;
+    if (typeFilter !== 'ALL' && c.type !== typeFilter) return false;
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      c.name.toLowerCase().includes(q) ||
+      c.city.toLowerCase().includes(q) ||
+      (c.phone || '').toLowerCase().includes(q) ||
+      (c.contactName || '').toLowerCase().includes(q) ||
+      (c.district || '').toLowerCase().includes(q) ||
+      (c.ice || '').toLowerCase().includes(q) ||
+      c.type.toLowerCase().includes(q)
+    );
   });
 
-  const addClient = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!form.name) return;
+  const handleSaveClient = (saved: Client) => {
+    const isEdit = formModal?.mode === 'edit';
     setState((prev) => ({
       ...prev,
-      clients: [
-        {
-          id: `c-${Date.now()}`,
-          ...form,
-          debt: 0,
-          purchasesCount: 0,
-          totalSpent: 0,
-          loyaltyPoints: 0,
-          rating: 5,
-          commercialId: currentUser?.id || 'u-owner',
-          lastPurchase: todayDate(),
-          history: [],
-        },
-        ...prev.clients,
-      ],
+      clients: isEdit
+        ? prev.clients.map((c) => (c.id === saved.id ? saved : c))
+        : [saved, ...prev.clients],
     }));
-    setAdding(false);
-    setForm({ name: '', phone: '', city: 'Agadir', address: '', type: 'Garage', creditLimit: 2000, notes: '' });
-    showToast(t('Client ajouté', 'تمت إضافة العميل', 'Client added'), 'success');
+    addSecurityLog(
+      isEdit ? 'Modification Client' : 'Nouveau Client',
+      `${saved.name} (${saved.type}) — ${saved.city || '—'}`
+    );
+    triggerBackup('Cloud Auto', 'Vente / Stock');
+    setFormModal(null);
+    showToast(
+      isEdit
+        ? `Modifications enregistrées pour ${saved.name}`
+        : `Client ${saved.name} ajouté avec succès`,
+      'success'
+    );
+  };
+
+  const handleConfirmDeleteClient = (target: Client) => {
+    setState((prev) => ({
+      ...prev,
+      clients: prev.clients.filter((c) => c.id !== target.id),
+    }));
+    if (detailClientId === target.id) setDetailClientId(null);
+    addSecurityLog(
+      'Suppression Client',
+      `${target.name} (${target.purchasesCount} achats, dette ${formatMAD(target.debt)})`
+    );
+    triggerBackup('Cloud Auto', 'Vente / Stock');
+    setDeleteTarget(null);
+    showToast(`Client ${target.name} supprimé définitivement`, 'success');
+  };
+
+  const handleRecordPayment = (
+    client: Client,
+    amount: number,
+    method: ClientPaymentPreference,
+    note: string
+  ) => {
+    const cleanAmt = Math.max(0, Number(amount) || 0);
+    if (cleanAmt <= 0) return;
+    const summary = `Règlement Dette (${method})${note ? ` · ${note}` : ''}`;
+    setState((prev) => ({
+      ...prev,
+      clients: prev.clients.map((c) =>
+        c.id === client.id
+          ? {
+              ...c,
+              debt: Math.max(0, (c.debt || 0) - cleanAmt),
+              history: [
+                {
+                  date: todayDate(),
+                  summary,
+                  amount: cleanAmt,
+                  status: 'Encaissé',
+                  kind: 'paiement',
+                },
+                ...(c.history || []),
+              ],
+            }
+          : c
+      ),
+    }));
+    addSecurityLog(
+      'Règlement Dette Client',
+      `${client.name} : -${formatMAD(cleanAmt)} (${method})`
+    );
+    triggerBackup('Cloud Auto', 'Vente / Stock');
+    showToast(`Règlement de ${formatMAD(cleanAmt)} enregistré pour ${client.name}`, 'success');
+  };
+
+  const handleNewSaleForClient = (client: Client) => {
+    setDetailClientId(null);
+    setFocusTarget({ page: 'sales', id: client.id });
+    setActivePage('sales');
   };
 
   return (
@@ -284,88 +431,304 @@ export const ClientsPage: React.FC = () => {
           </h1>
           <p className="text-xs sm:text-sm text-[#777777] dark:text-neutral-300">
             {t(
-              'Historique, points fidélité, notes et note client',
+              'Fiches complètes, fidélité, plafonds crédit, dettes et historique',
               'السجل، نقاط الولاء، الملاحظات وتقييم العميل',
-              'Purchase history, loyalty points, notes and client rating'
+              'Complete profiles, loyalty, credit limits, debts and history'
             )}
           </p>
         </div>
-        <button onClick={() => setAdding(!adding)} className="mx-btn-primary px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => setFormModal({ mode: 'create', client: null })}
+          className="mx-btn-primary px-4 py-2.5 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
+        >
           <Plus className="w-4 h-4" /> {t('Nouveau client', 'عميل جديد', 'New Client')}
         </button>
       </div>
 
-      {adding && (
-        <form onSubmit={addClient} className="mx-card p-5 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-          <input required placeholder={t('Nom client / Garage', 'اسم العميل / الكراج', 'Client / Garage Name')} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="mx-input px-3 py-2" />
-          <input placeholder={t('Téléphone', 'الهاتف', 'Phone')} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className="mx-input px-3 py-2" />
-          <input placeholder={t('Ville', 'المدينة', 'City')} value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} className="mx-input px-3 py-2" />
-          <input placeholder={t('Adresse', 'العنوان', 'Address')} value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} className="mx-input px-3 py-2 sm:col-span-2" />
-          <button type="submit" className="mx-btn-primary px-4 py-2 font-semibold">{t('Enregistrer', 'حفظ', 'Save')}</button>
-        </form>
-      )}
+      {/* Search + Type Filters */}
+      <div className="flex flex-col md:flex-row md:items-center gap-3">
+        <div className="relative flex-1 max-w-md">
+          <Search className="w-4 h-4 text-[#94A3B8] absolute start-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={t(
+              'Rechercher par nom, ville, téléphone, ICE...',
+              'البحث بالاسم أو المدينة أو الهاتف...',
+              'Search by name, city, phone, ICE...'
+            )}
+            className="mx-input w-full ps-10 pe-4 py-2.5 text-sm"
+          />
+        </div>
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {CLIENT_TYPE_FILTERS.map((tp) => (
+            <button
+              key={tp}
+              type="button"
+              onClick={() => setTypeFilter(tp)}
+              className={`px-3 py-1.5 rounded-[10px] text-xs font-bold transition-colors cursor-pointer ${
+                typeFilter === tp
+                  ? 'bg-[#0F2A4A] text-white'
+                  : 'bg-[#F2F4F7] dark:bg-white/10 text-[#0F2A4A] dark:text-slate-200 hover:bg-[#E2E8F0]'
+              }`}
+            >
+              {tp === 'ALL' ? t('Tous', 'الكل', 'All') : translateTerm(tp, language)}
+            </button>
+          ))}
+        </div>
+      </div>
 
-      <input
-        value={search}
-        onChange={(e) => setSearch(e.target.value)}
-        placeholder={t('Rechercher par nom ou ville...', 'البحث بالاسم أو المدينة...', 'Search by name or city...')}
-        className="mx-input w-full max-w-md px-4 py-2.5 text-sm"
-      />
+      {visibleClients.length === 0 ? (
+        <div className="mx-card py-14 text-center text-sm text-[#64748B]">
+          {t('Aucun client trouvé', 'لم يتم العثور على أي عميل', 'No clients found')}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {visibleClients.map((c) => {
+            const isHighlighted = highlightedClientId === c.id;
+            const debtStatus = getDebtStatus(c.debt, c.creditLimit);
+            const loyalty = getLoyaltyTier(c.loyaltyPoints);
+            const waHref = getWhatsAppHref(c.whatsapp || c.phone, `Bonjour ${c.name}, `);
+            return (
+              <div
+                key={c.id}
+                ref={(el) => {
+                  clientRefs.current[c.id] = el;
+                }}
+                onClick={() => {
+                  if (isHighlighted) setHighlightedClientId(null);
+                  setDetailClientId(c.id);
+                }}
+                className={`mx-card p-4 sm:p-5 space-y-3 min-w-0 cursor-pointer transition-all hover:border-[#FF7A00]/60 hover:shadow-[0_12px_28px_-12px_rgba(15,42,74,0.22)] ${
+                  isHighlighted
+                    ? 'ring-2 ring-[#FF7A00] border-[#FF7A00] bg-[#FFF4E8]/45 dark:bg-[#FF7A00]/10 shadow-[0_8px_24px_-8px_rgba(255,122,0,0.4)]'
+                    : ''
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2.5">
+                  <div className="flex items-start gap-3 min-w-0 flex-1">
+                    <div className="w-11 h-11 rounded-[12px] bg-[#0F2A4A] text-white flex items-center justify-center font-bold text-sm overflow-hidden shrink-0">
+                      {c.photo ? (
+                        <img src={c.photo} alt={c.name} className="w-full h-full object-cover" />
+                      ) : (
+                        <span>{getClientInitials(c.name)}</span>
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-[11px] font-bold text-[#1A3A7A] dark:text-[#FF7A00]">
+                          {translateTerm(c.type, language)}
+                        </span>
+                        <span className="text-[11px] text-[#64748B]">· {c.city || '—'}</span>
+                        <span className={`px-1.5 py-0.5 rounded-full border text-[9px] font-bold ${loyalty.badgeClass}`}>
+                          {loyalty.label}
+                        </span>
+                      </div>
+                      <h3 className="text-[15px] font-bold text-[#0F2A4A] dark:text-white leading-snug text-start break-words mt-0.5">
+                        {c.name}
+                      </h3>
+                      <div className="text-xs text-[#64748B] flex flex-wrap items-center gap-1 mt-0.5 min-w-0">
+                        <Phone className="w-3 h-3 shrink-0" />
+                        <span className="truncate">{c.phone || '—'}</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div
+                    className="flex items-center gap-0.5 text-[#FF7A00] shrink-0"
+                    aria-label={t(`${c.rating} étoiles`, `${c.rating} نجوم`, `${c.rating} stars`)}
+                  >
+                    {Array.from({ length: c.rating }).map((_, i) => (
+                      <Star key={i} className="w-3 h-3 fill-current" />
+                    ))}
+                  </div>
+                </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {visibleClients.map((c) => {
-          const isHighlighted = highlightedClientId === c.id;
-          return (
-          <div
-            key={c.id}
-            ref={(el) => {
-              clientRefs.current[c.id] = el;
-            }}
-            onClick={() => isHighlighted && setHighlightedClientId(null)}
-            className={`mx-card p-4 sm:p-5 space-y-3 min-w-0 transition-all ${
-              isHighlighted ? 'ring-2 ring-[#FF7A00] border-[#FF7A00] bg-[#FFF4E8]/45 dark:bg-[#FF7A00]/10 shadow-[0_8px_24px_-8px_rgba(255,122,0,0.4)]' : ''
-            }`}
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0 flex-1">
-                <div className="text-[11px] font-medium text-[#1A3A7A] break-words">{translateTerm(c.type, language)} · {c.city}</div>
-                <h3 className="text-[16px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start break-words">{c.name}</h3>
-                <div className="text-xs text-[#64748B] flex flex-wrap items-center gap-1 mt-0.5 break-words min-w-0">
-                  <Phone className="w-3 h-3 shrink-0" /> <span>{c.phone}</span> <span>· {c.address}</span>
+                {/* Metrics */}
+                <div className="grid grid-cols-3 gap-2 pt-2.5 border-t border-[#F2F6FC] dark:border-white/10 text-xs tabular-nums">
+                  <div className="min-w-0">
+                    <div className="text-[#64748B] text-[10px]">
+                      {t('Achats', 'المشتريات', 'Purchases')} ({c.purchasesCount})
+                    </div>
+                    <div className="font-bold text-[#0F2A4A] dark:text-white truncate">
+                      {formatMAD(c.totalSpent)}
+                    </div>
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[#64748B] text-[10px]">
+                      {t('Fidélité', 'الولاء', 'Loyalty')}
+                    </div>
+                    <div className="font-bold text-[#1A3A7A] dark:text-[#FF7A00] truncate">
+                      {c.loyaltyPoints} {t('pts', 'نقطة', 'pts')}
+                    </div>
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[#64748B] text-[10px]">
+                      {t('Dette / Plafond', 'الدين / السقف', 'Debt / Limit')}
+                    </div>
+                    <div className={`font-bold truncate ${debtStatus.textClass}`}>
+                      {formatMAD(c.debt)}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Mini debt progress bar */}
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[10px] tabular-nums text-[#64748B]">
+                    <span>
+                      Plafond : {formatMAD(c.creditLimit)}
+                    </span>
+                    <span className={`font-bold ${debtStatus.textClass}`}>{debtStatus.rawPct}%</span>
+                  </div>
+                  <div className="w-full h-1.5 rounded-full bg-[#E8ECF1] dark:bg-white/10 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full ${debtStatus.barClass}`}
+                      style={{ width: `${debtStatus.pct}%` }}
+                    />
+                  </div>
+                </div>
+
+                {c.notes && (
+                  <div className="text-[11px] text-[#475569] dark:text-slate-300 bg-[#F8FAFD] dark:bg-white/5 rounded-xl px-3 py-2 line-clamp-2 break-words">
+                    {c.notes}
+                  </div>
+                )}
+
+                {/* Quick Card Actions */}
+                <div className="flex items-center justify-between gap-1.5 pt-2 border-t border-[#F2F6FC] dark:border-white/10">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setDetailClientId(c.id);
+                      }}
+                      className="px-2.5 py-1.5 rounded-[9px] bg-[#0F2A4A]/[0.07] hover:bg-[#0F2A4A] text-[#0F2A4A] dark:text-white hover:text-white text-[11px] font-bold inline-flex items-center gap-1 transition-colors cursor-pointer"
+                    >
+                      <Eye className="w-3 h-3" /> Détail
+                    </button>
+                    {waHref && (
+                      <a
+                        href={waHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        title="WhatsApp"
+                        className="p-1.5 rounded-[9px] bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white transition-colors"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                      </a>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setFormModal({ mode: 'edit', client: c });
+                      }}
+                      title="Modifier"
+                      aria-label={`Modifier ${c.name}`}
+                      className="p-1.5 rounded-[9px] bg-[#FF7A00]/10 hover:bg-[#FF7A00] text-[#FF7A00] hover:text-white transition-colors cursor-pointer"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setDeleteTarget(c);
+                      }}
+                      title="Supprimer"
+                      aria-label={`Supprimer ${c.name}`}
+                      className="p-1.5 rounded-[9px] bg-red-50 hover:bg-red-600 text-red-600 hover:text-white transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               </div>
-              <div className="flex items-center gap-0.5 text-[#1A3A7A] shrink-0" aria-label={t(`${c.rating} étoiles`, `${c.rating} نجوم`, `${c.rating} stars`)}>
-                {Array.from({ length: c.rating }).map((_, i) => <Star key={i} className="w-3.5 h-3.5 fill-current" />)}
-              </div>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-[#F2F6FC] text-xs tabular-nums">
-              <div className="min-w-0">
-                <div className="text-[#64748B]">{t('Achats', 'المشتريات', 'Purchases')} ({c.purchasesCount})</div>
-                <div className="font-bold text-[#000000] dark:text-white break-words">{formatMAD(c.totalSpent)}</div>
-              </div>
-              <div className="min-w-0">
-                <div className="text-[#64748B]">{t('Fidélité', 'الولاء', 'Loyalty')}</div>
-                <div className="font-bold text-[#1A3A7A]">{c.loyaltyPoints} {t('pts', 'نقطة', 'pts')}</div>
-              </div>
-              <div className="min-w-0">
-                <div className="text-[#64748B]">{t('Dette / Plafond', 'الدين / السقف', 'Debt / Limit')}</div>
-                <div className="font-bold text-[#1A3A7A] break-words">{formatMAD(c.debt)}</div>
-              </div>
-            </div>
-            {c.notes && <div className="text-xs text-[#777777] bg-[#F8FAFD] rounded-xl px-3 py-2 break-words">{c.notes}</div>}
-          </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Modal: Nouveau / Modifier Client complet */}
+      {formModal && (
+        <ClientFormModal
+          mode={formModal.mode}
+          initialClient={formModal.client}
+          defaultCommercialId={currentUser?.id || 'u-owner'}
+          onClose={() => setFormModal(null)}
+          onSave={handleSaveClient}
+        />
+      )}
+
+      {/* Modal: Fiche Complète Client */}
+      {detailClient && (
+        <ClientDetailModal
+          client={detailClient}
+          sales={state.sales}
+          orders={state.orders}
+          documents={state.documents}
+          returns={state.returns}
+          onClose={() => setDetailClientId(null)}
+          onEdit={(c) => setFormModal({ mode: 'edit', client: c })}
+          onDelete={(c) => setDeleteTarget(c)}
+          onNewSale={handleNewSaleForClient}
+          onRecordPayment={handleRecordPayment}
+        />
+      )}
+
+      {/* Modal: Confirmation suppression obligatoire */}
+      <ClientDeleteConfirmModal
+        client={deleteTarget}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirmDelete={handleConfirmDeleteClient}
+      />
     </div>
   );
 };
 
 /* ---------------- 7. WORKERS (HR + Self-Sheet for Worker/Guard) ---------------- */
+const WORKER_TYPE_FILTERS: Array<'ALL' | WorkerType> = [
+  'ALL',
+  'Ouvrier',
+  'Employé',
+  'Chauffeur',
+  'Gardien',
+  'Vendeur',
+  'Gérant',
+];
+
 export const WorkersPage: React.FC = () => {
-  const { state, setState, currentUser, isOwner, canSeeSalaries, requireOwner, focusTarget, clearFocusTarget, showToast, t, language } = useApp();
+  const {
+    state,
+    setState,
+    currentUser,
+    isOwner,
+    canSeeSalaries,
+    requireOwner,
+    focusTarget,
+    clearFocusTarget,
+    addSecurityLog,
+    triggerBackup,
+    showToast,
+    t,
+    language,
+  } = useApp();
+
+  const [search, setSearch] = useState('');
+  const [roleFilter, setRoleFilter] = useState<'ALL' | WorkerType>('ALL');
+  const [formModal, setFormModal] = useState<{ mode: 'create' | 'edit'; worker: Worker | null } | null>(null);
+  const [detailWorkerId, setDetailWorkerId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Worker | null>(null);
+  const [contractConfirmTarget, setContractConfirmTarget] = useState<Worker | null>(null);
+
+  // Advance modal + mandatory confirm
   const [advanceModal, setAdvanceModal] = useState<Worker | null>(null);
   const [confirmDiscardAdvance, setConfirmDiscardAdvance] = useState(false);
+  const [confirmAdvanceSubmit, setConfirmAdvanceSubmit] = useState(false);
   const [advAmount, setAdvAmount] = useState(200);
   const defaultAdvReason = translateTerm('Avance salaire', language);
   const [advReason, setAdvReason] = useState(defaultAdvReason);
@@ -377,8 +740,13 @@ export const WorkersPage: React.FC = () => {
       setAdvanceModal(null);
     }
   };
+
   const [highlightedWorkerId, setHighlightedWorkerId] = useState<string | null>(null);
   const workerRefs = useRef<Record<string, HTMLDivElement | null>>({});
+
+  const detailWorker = detailWorkerId
+    ? state.workers.find((w) => w.id === detailWorkerId) || null
+    : null;
 
   useEffect(() => {
     if (!focusTarget || focusTarget.page !== 'workers') return;
@@ -389,72 +757,268 @@ export const WorkersPage: React.FC = () => {
       undefined;
     clearFocusTarget();
     if (!matched) return;
+    setSearch('');
+    setRoleFilter('ALL');
     setHighlightedWorkerId(matched.id);
+    setDetailWorkerId(matched.id);
     window.setTimeout(() => {
       workerRefs.current[matched.id]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }, 80);
   }, [focusTarget, state.workers, clearFocusTarget]);
 
   const isWorkerRole = currentUser?.role === 'worker';
-  const workersToShow = isWorkerRole
-    ? state.workers.filter((w) => w.id === currentUser.workerId)
-    : state.workers;
+  const workersToShow = (
+    isWorkerRole ? state.workers.filter((w) => w.id === currentUser.workerId) : state.workers
+  ).filter((w) => {
+    if (roleFilter !== 'ALL' && w.type !== roleFilter) return false;
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      w.name.toLowerCase().includes(q) ||
+      w.type.toLowerCase().includes(q) ||
+      (w.phone || '').toLowerCase().includes(q) ||
+      (w.cin || '').toLowerCase().includes(q) ||
+      (w.city || '').toLowerCase().includes(q)
+    );
+  });
 
-  const calcNet = (w: Worker) => {
-    const gross = w.salaryMode === 'Mensuel' ? w.baseRate : w.baseRate * w.daysWorked;
-    return gross + w.deplacement + w.primes - w.advances;
-  };
-
-  const togglePresence = (id: string) => {
+  const handleSaveWorker = (saved: Worker) => {
     if (!requireOwner()) return;
+    const isEdit = formModal?.mode === 'edit';
     setState((prev) => ({
       ...prev,
-      workers: prev.workers.map((w) =>
-        w.id === id ? { ...w, presentToday: !w.presentToday, daysWorked: w.presentToday ? Math.max(0, w.daysWorked - 1) : w.daysWorked + 1 } : w
-      ),
+      workers: isEdit
+        ? prev.workers.map((w) => (w.id === saved.id ? saved : w))
+        : [saved, ...prev.workers],
     }));
+    addSecurityLog(
+      isEdit ? 'Modification Employé' : 'Nouvel Employé',
+      `${saved.name} (${saved.type} · ${saved.contractType})`
+    );
+    triggerBackup('Cloud Auto', 'Vente / Stock');
+    setFormModal(null);
+    showToast(
+      isEdit
+        ? `Modifications enregistrées pour ${saved.name}`
+        : `Employé ${saved.name} ajouté avec succès`,
+      'success'
+    );
   };
 
-  const addAdvance = (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleConfirmDeleteWorker = (target: Worker) => {
     if (!requireOwner()) return;
-    if (!advanceModal || advAmount <= 0) return;
+    setState((prev) => ({
+      ...prev,
+      workers: prev.workers.filter((w) => w.id !== target.id),
+    }));
+    if (detailWorkerId === target.id) setDetailWorkerId(null);
+    addSecurityLog('Suppression Employé', `${target.name} (${target.type})`);
+    triggerBackup('Cloud Auto', 'Vente / Stock');
+    setDeleteTarget(null);
+    showToast(`Employé ${target.name} supprimé définitivement`, 'success');
+  };
+
+  const setWorkerStatus = (worker: Worker, nextStatus: WorkerStatus) => {
+    if (!requireOwner()) return;
+    const today = todayDate();
+    setState((prev) => ({
+      ...prev,
+      workers: prev.workers.map((w) => {
+        if (w.id !== worker.id) return w;
+        const prevStatus = getWorkerEffectiveStatus(w);
+        const daysDelta =
+          prevStatus !== 'Présent' && nextStatus === 'Présent'
+            ? 1
+            : prevStatus === 'Présent' && nextStatus !== 'Présent'
+              ? -1
+              : 0;
+        const prevLog = (w.attendanceLog || []).filter((e) => e.date !== today);
+        return {
+          ...w,
+          status: nextStatus,
+          presentToday: nextStatus === 'Présent',
+          daysWorked: Math.max(0, (w.daysWorked || 0) + daysDelta),
+          attendanceLog: [{ date: today, status: nextStatus }, ...prevLog],
+        };
+      }),
+    }));
+    showToast(`Statut de ${worker.name} : ${nextStatus}`, 'info');
+  };
+
+  const commitAdvance = () => {
+    if (!requireOwner() || !advanceModal || advAmount <= 0) return;
+    const target = advanceModal;
+    const cleanAmt = Math.max(0, Math.round(advAmount));
     setState((prev) => ({
       ...prev,
       workers: prev.workers.map((w) =>
-        w.id === advanceModal.id
+        w.id === target.id
           ? {
               ...w,
-              advances: w.advances + advAmount,
-              advanceHistory: [{ date: todayDate(), amount: advAmount, reason: advReason }, ...w.advanceHistory],
+              advances: (w.advances || 0) + cleanAmt,
+              salaryPaid: false,
+              advanceHistory: [
+                {
+                  date: todayDate(),
+                  amount: cleanAmt,
+                  reason: advReason.trim() || 'Avance salaire',
+                  type: 'Avance',
+                },
+                ...w.advanceHistory,
+              ],
             }
           : w
       ),
     }));
-    showToast(
-      t(
-        `Avance de ${formatMAD(advAmount)} déduite automatiquement`,
-        `تم خصم سلفة ${formatMAD(advAmount)} تلقائيًا`,
-        `Advance of ${formatMAD(advAmount)} deducted automatically`
+    addSecurityLog('Avance Salaire', `${target.name} : -${formatMAD(cleanAmt)}`);
+    triggerBackup('Cloud Auto', 'Vente / Stock');
+    showToast(`Avance de ${formatMAD(cleanAmt)} enregistrée pour ${target.name}`, 'success');
+    setConfirmAdvanceSubmit(false);
+    setAdvanceModal(null);
+  };
+
+  const handlePaySalary = (
+    worker: Worker,
+    amount: number,
+    mode: WorkerPaymentMode,
+    note: string
+  ) => {
+    if (!requireOwner()) return;
+    const today = todayDate();
+    const monthLabel = today.slice(0, 7);
+    const gross = calcWorkerGross(worker);
+    setState((prev) => ({
+      ...prev,
+      workers: prev.workers.map((w) =>
+        w.id === worker.id
+          ? {
+              ...w,
+              advances: 0,
+              salaryPaid: true,
+              payrollHistory: [
+                {
+                  id: `pay-${Date.now()}`,
+                  date: today,
+                  monthLabel,
+                  gross,
+                  deplacement: w.deplacement || 0,
+                  primes: w.primes || 0,
+                  advancesDeducted: w.advances || 0,
+                  netPaid: amount,
+                  paymentMode: mode,
+                  note: note || undefined,
+                },
+                ...(w.payrollHistory || []),
+              ],
+            }
+          : w
       ),
+    }));
+    addSecurityLog('Paiement Salaire', `${worker.name} : ${formatMAD(amount)} (${mode})`);
+    triggerBackup('Cloud Auto', 'Vente / Stock');
+    showToast(`Salaire de ${formatMAD(amount)} payé à ${worker.name}`, 'success');
+  };
+
+  const handleRepayAdvance = (worker: Worker, amount: number) => {
+    if (!requireOwner() || amount <= 0) return;
+    const cleanAmt = Math.min(worker.advances, Math.round(amount));
+    setState((prev) => ({
+      ...prev,
+      workers: prev.workers.map((w) =>
+        w.id === worker.id
+          ? {
+              ...w,
+              advances: Math.max(0, (w.advances || 0) - cleanAmt),
+              advanceHistory: [
+                {
+                  date: todayDate(),
+                  amount: cleanAmt,
+                  reason: 'Remboursement avance',
+                  type: 'Remboursement',
+                  repaid: true,
+                },
+                ...w.advanceHistory,
+              ],
+            }
+          : w
+      ),
+    }));
+    addSecurityLog('Remboursement Avance', `${worker.name} : +${formatMAD(cleanAmt)}`);
+    showToast(`Remboursement de ${formatMAD(cleanAmt)} enregistré`, 'success');
+  };
+
+  const handleSubmitLeave = (
+    worker: Worker,
+    days: number,
+    reason: string,
+    approveImmediately: boolean
+  ) => {
+    const label = `${days} jour(s)${reason ? ` : ${reason}` : ''} (${todayDate()})`;
+    setState((prev) => ({
+      ...prev,
+      workers: prev.workers.map((w) => {
+        if (w.id !== worker.id) return w;
+        if (approveImmediately) {
+          return {
+            ...w,
+            leaveDaysLeft: Math.max(0, (w.leaveDaysLeft || 0) - days),
+            leaveDaysTaken: (w.leaveDaysTaken || 0) + days,
+            leaveRequest: `Validé · ${label}`,
+            status: 'Congé',
+            presentToday: false,
+          };
+        }
+        return {
+          ...w,
+          leaveRequest: `Demande · ${label}`,
+        };
+      }),
+    }));
+    showToast(
+      approveImmediately
+        ? `Congé de ${days} jour(s) validé pour ${worker.name}`
+        : 'Demande de congé envoyée au Propriétaire',
       'success'
     );
-    setAdvanceModal(null);
+  };
+
+  const handleContractAction = (worker: Worker) => {
+    showToast(
+      t(
+        `Contrat ${worker.contractType} PDF prêt pour ${worker.name}`,
+        `عقد ${worker.contractType} بصيغة PDF جاهز لـ ${worker.name}`,
+        `${worker.contractType} contract PDF ready for ${worker.name}`
+      ),
+      'info'
+    );
   };
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-[28px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
-          {isWorkerRole ? t('Ma Fiche Employé', 'ملفي الوظيفي', 'My Employee Sheet') : t('Employés & Paie', 'الموظفون والرواتب', 'Employees & Payroll')}
-        </h1>
-        <p className="text-xs sm:text-sm text-[#777777] dark:text-neutral-300">
-          {isWorkerRole
-            ? canSeeSalaries
-              ? t('Jours travaillés, avances, reste à payer et congés', 'أيام العمل، السلف، الصافي المستحق والإجازات', 'Days worked, advances, net balance due and leave')
-              : t('Informations personnelles, jours travaillés et congés', 'المعلومات الشخصية، أيام العمل والإجازات', 'Personal info, days worked and leave')
-            : t('Ouvrier / Employé / Chauffeur / Gardien · Calcul salaire auto, avances, CNSS, CDD/CDI', 'عامل / موظف / سائق / حارس · حساب الراتب التلقائي، السلف، CNSS، CDD/CDI', 'Worker / Employee / Driver / Guard · Auto salary calc, advances, CNSS, CDD/CDI')}
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-[28px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
+            {isWorkerRole
+              ? t('Ma Fiche Employé', 'ملفي الوظيفي', 'My Employee Sheet')
+              : t('Employés & Paie', 'الموظفون والرواتب', 'Employees & Payroll')}
+          </h1>
+          <p className="text-xs sm:text-sm text-[#777777] dark:text-neutral-300">
+            {isWorkerRole
+              ? canSeeSalaries
+                ? t('Jours travaillés, avances, reste à payer et congés', 'أيام العمل، السلف، الصافي المستحق والإجازات', 'Days worked, advances, net balance due and leave')
+                : t('Informations personnelles, jours travaillés et congés', 'المعلومات الشخصية، أيام العمل والإجازات', 'Personal info, days worked and leave')
+              : 'Fiches complètes, paie auto, avances, congés, présences, documents et accès'}
+          </p>
+        </div>
+        {isOwner && (
+          <button
+            type="button"
+            onClick={() => setFormModal({ mode: 'create', worker: null })}
+            className="mx-btn-primary px-4 py-2.5 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" /> Nouvel employé
+          </button>
+        )}
       </div>
 
       {!isOwner && (
@@ -464,55 +1028,132 @@ export const WorkersPage: React.FC = () => {
         </div>
       )}
 
+      {!isWorkerRole && (
+        <div className="flex flex-col md:flex-row md:items-center gap-3">
+          <div className="relative flex-1 max-w-md">
+            <Search className="w-4 h-4 text-[#94A3B8] absolute start-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Rechercher par nom, poste, téléphone, CIN..."
+              className="mx-input w-full ps-10 pe-4 py-2.5 text-sm"
+            />
+          </div>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {WORKER_TYPE_FILTERS.map((tp) => (
+              <button
+                key={tp}
+                type="button"
+                onClick={() => setRoleFilter(tp)}
+                className={`px-3 py-1.5 rounded-[10px] text-xs font-bold transition-colors cursor-pointer ${
+                  roleFilter === tp
+                    ? 'bg-[#0F2A4A] text-white'
+                    : 'bg-[#F2F4F7] dark:bg-white/10 text-[#0F2A4A] dark:text-slate-200 hover:bg-[#E2E8F0]'
+                }`}
+              >
+                {tp === 'ALL' ? 'Tous' : translateTerm(tp, language)}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {workersToShow.map((w) => {
-          const gross = w.salaryMode === 'Mensuel' ? w.baseRate : w.baseRate * w.daysWorked;
-          const net = calcNet(w);
-          const expiringSoon = w.contractType === 'CDD' && w.contractEnd;
+          const gross = calcWorkerGross(w);
+          const netDue = calcWorkerNetDue(w);
+          const status = getWorkerEffectiveStatus(w);
+          const statusBadge = getWorkerStatusBadge(status);
+          const cddAlert = getWorkerCddAlert(w);
+          const waHref = getWhatsAppHref(w.whatsapp || w.phone, `Bonjour ${w.name}, `);
           return (
             <div
               key={w.id}
               ref={(el) => {
                 workerRefs.current[w.id] = el;
               }}
-              onClick={() => highlightedWorkerId === w.id && setHighlightedWorkerId(null)}
-              className={`mx-card p-5 space-y-4 transition-all ${
-                highlightedWorkerId === w.id ? 'ring-2 ring-[#FF7A00] border-[#FF7A00] bg-[#FFF4E8]/40 dark:bg-[#FF7A00]/10' : ''
+              onClick={() => {
+                if (highlightedWorkerId === w.id) setHighlightedWorkerId(null);
+                setDetailWorkerId(w.id);
+              }}
+              className={`mx-card p-4 sm:p-5 space-y-3.5 cursor-pointer transition-all hover:border-[#FF7A00]/60 hover:shadow-[0_12px_28px_-12px_rgba(15,42,74,0.22)] ${
+                highlightedWorkerId === w.id
+                  ? 'ring-2 ring-[#FF7A00] border-[#FF7A00] bg-[#FFF4E8]/40 dark:bg-[#FF7A00]/10'
+                  : ''
               }`}
             >
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <div className="text-[11px] font-semibold text-[#1A3A7A]">
-                    {translateTerm(w.type, language)} · {w.contractType}{w.contractEnd ? ` (${t('fin', 'نهاية', 'ends')} ${w.contractEnd})` : ''} · {w.cnss ? t('CNSS Oui', 'CNSS نعم', 'CNSS Yes') : t('Sans CNSS', 'بدون CNSS', 'No CNSS')}
+              <div className="flex items-start justify-between gap-2.5">
+                <div className="flex items-start gap-3 min-w-0 flex-1">
+                  <div className="w-12 h-12 rounded-[13px] bg-[#0F2A4A] text-white flex items-center justify-center font-bold text-sm overflow-hidden shrink-0">
+                    {w.photo ? (
+                      <img src={w.photo} alt={w.name} className="w-full h-full object-cover" />
+                    ) : (
+                      <span>{getWorkerInitials(w.name)}</span>
+                    )}
                   </div>
-                  <h3 className="text-[16px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">{w.name}</h3>
-                  <div className="text-xs text-[#64748B]">{w.phone}</div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 flex-wrap text-[11px] font-bold">
+                      <span className="text-[#1A3A7A] dark:text-[#FF7A00]">
+                        {translateTerm(w.type, language)}
+                      </span>
+                      <span className="text-[#64748B]">
+                        · {w.contractType}
+                        {w.contractEnd ? ` (${w.contractEnd})` : ''}
+                      </span>
+                      <span className="text-[#64748B]">
+                        · {w.cnss ? 'CNSS' : 'Sans CNSS'}
+                      </span>
+                    </div>
+                    <h3 className="text-[16px] font-bold text-[#0F2A4A] dark:text-white leading-snug text-start break-words">
+                      {w.name}
+                    </h3>
+                    <div className="text-xs text-[#64748B] flex items-center gap-2 flex-wrap">
+                      <span>{w.phone}</span>
+                      {w.cin && <span>· CIN {w.cin}</span>}
+                    </div>
+                  </div>
                 </div>
-                {isOwner && (
+                {isOwner ? (
                   <button
-                    onClick={() => togglePresence(w.id)}
-                    className={`px-3 py-1 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 ${ w.presentToday ? 'bg-[#F2F6FC] text-[#000000] border border-[#D6E2F0]' : 'bg-[#F2F6FC] text-[#1A3A7A] border border-[#C7D6EA]' }`}
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setWorkerStatus(w, status === 'Présent' ? 'Absent' : 'Présent');
+                    }}
+                    className={`px-3 py-1 rounded-full text-[11px] font-bold border inline-flex items-center gap-1 shrink-0 cursor-pointer ${statusBadge}`}
                   >
-                    {w.presentToday ? <CheckCircle2 className="w-3.5 h-3.5" /> : <XCircle className="w-3.5 h-3.5" />}
-                    {w.presentToday ? t('Présent', 'حاضر', 'Present') : t('Absent', 'غائب', 'Absent')}
+                    {status === 'Présent' ? (
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                    ) : (
+                      <XCircle className="w-3.5 h-3.5" />
+                    )}
+                    {status}
                   </button>
+                ) : (
+                  <span className={`px-3 py-1 rounded-full text-[11px] font-bold border shrink-0 ${statusBadge}`}>
+                    {status}
+                  </span>
                 )}
               </div>
 
-              <div className={`grid ${canSeeSalaries ? 'grid-cols-3' : 'grid-cols-2'} gap-2 text-xs tabular-nums bg-[#F8FAFD] dark:bg-[#1A1A1A] rounded-2xl p-3`}>
+              <div
+                className={`grid ${canSeeSalaries ? 'grid-cols-3' : 'grid-cols-2'} gap-2 text-xs tabular-nums bg-[#F8FAFD] dark:bg-[#1A1A1A] rounded-2xl p-3`}
+              >
                 <div>
                   <div className="text-[#64748B]">{t('Jours', 'الأيام', 'Days')}</div>
-                  <div className="font-bold text-[#000000] dark:text-white">{w.daysWorked} {t('j', 'ي', 'd')}</div>
+                  <div className="font-bold text-[#0F2A4A] dark:text-white">{w.daysWorked} j</div>
                 </div>
                 {canSeeSalaries && (
                   <div>
-                    <div className="text-[#64748B]">{t('Brut', 'الإجمالي', 'Gross')} ({translateTerm(w.salaryMode, language)})</div>
-                    <div className="font-bold text-[#000000] dark:text-white">{formatMAD(gross)}</div>
+                    <div className="text-[#64748B]">
+                      {t('Brut', 'الإجمالي', 'Gross')} ({translateTerm(w.salaryMode, language)})
+                    </div>
+                    <div className="font-bold text-[#0F2A4A] dark:text-white">{formatMAD(gross)}</div>
                   </div>
                 )}
                 <div>
                   <div className="text-[#64748B]">{t('Congé restant', 'رصيد الإجازة', 'Leave Left')}</div>
-                  <div className="font-bold text-[#1A3A7A]">{w.leaveDaysLeft} {t('j', 'ي', 'd')}</div>
+                  <div className="font-bold text-[#1A3A7A] dark:text-[#FF9B3D]">{w.leaveDaysLeft} j</div>
                 </div>
                 {canSeeSalaries && (
                   <>
@@ -532,61 +1173,103 @@ export const WorkersPage: React.FC = () => {
                 )}
               </div>
 
-              <div className="flex items-center justify-between pt-1">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                 {canSeeSalaries ? (
                   <div>
-                    <div className="text-[11px] text-[#64748B]">{t('Reste à payer net', 'الصافي المستحق للدفع', 'Net Balance Due')}</div>
-                    <div className="text-xl font-bold tabular-nums text-[#000000] dark:text-white">{formatMAD(net)}</div>
+                    <div className="text-[11px] text-[#64748B]">
+                      {t('Reste à payer net', 'الصافي المستحق للدفع', 'Net Balance Due')}
+                    </div>
+                    <div className="text-xl font-bold tabular-nums text-[#0F2A4A] dark:text-white">
+                      {formatMAD(netDue)}
+                    </div>
                   </div>
                 ) : (
                   <div className="text-xs font-semibold text-[#64748B] inline-flex items-center gap-1.5">
                     <Lock className="w-3.5 h-3.5" /> {t('Salaire masqué', 'الراتب مخفي', 'Salary hidden')}
                   </div>
                 )}
-                <div className="flex gap-2">
-                  {isWorkerRole && (
-                    <button
-                      onClick={() => {
-                        setState((prev) => ({
-                          ...prev,
-                          workers: prev.workers.map((x) => (x.id === w.id ? { ...x, leaveRequest: t(`Demande envoyée le ${todayDate()}`, `تم إرسال الطلب يوم ${todayDate()}`, `Request sent on ${todayDate()}`) } : x)),
-                        }));
-                        showToast(t('Demande de congé envoyée au Propriétaire', 'تم إرسال طلب الإجازة للمالك', 'Leave request sent to the Owner'), 'success');
-                      }}
-                      className="mx-btn-primary px-4 py-1.5 text-xs font-semibold"
+
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setDetailWorkerId(w.id);
+                    }}
+                    className="px-2.5 py-1.5 rounded-[9px] bg-[#0F2A4A]/[0.07] hover:bg-[#0F2A4A] text-[#0F2A4A] dark:text-white hover:text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Eye className="w-3 h-3" /> Détail
+                  </button>
+                  {waHref && (
+                    <a
+                      href={waHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      title="WhatsApp"
+                      className="p-1.5 rounded-[9px] bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white transition-colors"
                     >
-                      {t('Demander congé', 'طلب إجازة', 'Request Leave')}
-                    </button>
+                      <MessageCircle className="w-3.5 h-3.5" />
+                    </a>
                   )}
                   {isOwner && (
                     <>
-                      <button onClick={() => { setAdvReason(translateTerm('Avance salaire', language)); setAdvanceModal(w); }} className="mx-btn-outline px-3 py-1.5 text-xs font-semibold">
-                        + {t('Avance', 'سلفة', 'Advance')}
+                      <button
+                        type="button"
+                        disabled={w.advancesAllowed === false}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setAdvAmount(200);
+                          setAdvReason(translateTerm('Avance salaire', language));
+                          setAdvanceModal(w);
+                        }}
+                        className="mx-btn-outline px-2.5 py-1.5 text-[11px] font-bold disabled:opacity-45 cursor-pointer"
+                      >
+                        + Avance
                       </button>
                       <button
-                        onClick={() =>
-                          showToast(
-                            t(
-                              `Contrat ${w.contractType} PDF prêt pour ${w.name}`,
-                              `عقد ${w.contractType} بصيغة PDF جاهز لـ ${w.name}`,
-                              `${w.contractType} contract PDF ready for ${w.name}`
-                            ),
-                            'info'
-                          )
-                        }
-                        className="mx-btn-primary px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1"
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setContractConfirmTarget(w);
+                        }}
+                        className="mx-btn-primary px-2.5 py-1.5 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
                       >
-                        <FileText className="w-3.5 h-3.5" /> {t('Contrat', 'العقد', 'Contract')}
+                        <FileText className="w-3 h-3" /> Contrat
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setFormModal({ mode: 'edit', worker: w });
+                        }}
+                        title="Modifier"
+                        aria-label={`Modifier ${w.name}`}
+                        className="p-1.5 rounded-[9px] bg-[#FF7A00]/10 hover:bg-[#FF7A00] text-[#FF7A00] hover:text-white transition-colors cursor-pointer"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setDeleteTarget(w);
+                        }}
+                        title="Supprimer"
+                        aria-label={`Supprimer ${w.name}`}
+                        className="p-1.5 rounded-[9px] bg-red-50 hover:bg-red-600 text-red-600 hover:text-white transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </>
                   )}
                 </div>
               </div>
 
-              {(expiringSoon || w.leaveRequest) && (
-                <div className="text-[11px] text-[#1A3A7A] bg-[#FFF4E8] border border-[#D6E2F0] rounded-xl px-3 py-2">
-                  {expiringSoon && <div>{t('Alerte fin CDD', 'تنبيه انتهاء عقد CDD', 'CDD end alert')} : {w.contractEnd}</div>}
-                  {w.leaveRequest && <div>{t('Congé', 'الإجازة', 'Leave')} : {w.leaveRequest}</div>}
+              {(cddAlert || w.leaveRequest) && (
+                <div className="text-[11px] text-[#1A3A7A] bg-[#FFF4E8] border border-[#FF7A00]/25 rounded-xl px-3 py-2 space-y-0.5">
+                  {cddAlert && <div className="font-bold text-amber-800">{cddAlert.text}</div>}
+                  {w.leaveRequest && <div>Congé : {w.leaveRequest}</div>}
                 </div>
               )}
             </div>
@@ -594,35 +1277,187 @@ export const WorkersPage: React.FC = () => {
         })}
       </div>
 
+      {/* Modal: Nouvel / Modifier Employé complet */}
+      {formModal && (
+        <WorkerFormModal
+          mode={formModal.mode}
+          initialWorker={formModal.worker}
+          onClose={() => setFormModal(null)}
+          onSave={handleSaveWorker}
+        />
+      )}
+
+      {/* Modal: Fiche Employé Complète */}
+      {detailWorker && (
+        <WorkerDetailModal
+          worker={detailWorker}
+          isOwner={isOwner}
+          canSeeSalaries={canSeeSalaries}
+          isWorkerSelf={isWorkerRole && detailWorker.id === currentUser?.workerId}
+          onClose={() => setDetailWorkerId(null)}
+          onEdit={(w) => setFormModal({ mode: 'edit', worker: w })}
+          onDelete={(w) => setDeleteTarget(w)}
+          onToggleStatus={setWorkerStatus}
+          onRequestAdvance={(w) => {
+            setAdvAmount(200);
+            setAdvReason(translateTerm('Avance salaire', language));
+            setAdvanceModal(w);
+          }}
+          onPaySalary={handlePaySalary}
+          onContractAction={handleContractAction}
+          onSubmitLeave={handleSubmitLeave}
+          onRepayAdvance={handleRepayAdvance}
+        />
+      )}
+
+      {/* Modal: Suppression obligatoire avec blocage solde impayé */}
+      <WorkerDeleteConfirmModal
+        worker={deleteTarget}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirmDelete={handleConfirmDeleteWorker}
+      />
+
+      {/* Modal: Nouvelle avance */}
       {advanceModal && (
         <ModalPortal
           onClose={requestCloseAdvance}
-          ariaLabel={`${t('Nouvelle avance', 'سلفة جديدة', 'New Advance')} · ${advanceModal.name}`}
-          overlayClassName="bg-[#0F2A4A]/50 backdrop-blur-xs flex items-center justify-center p-4"
+          ariaLabel={`Nouvelle avance · ${advanceModal.name}`}
+          zIndexClass="z-[110]"
+          overlayClassName="bg-[#0F2A4A]/55 backdrop-blur-xs flex items-center justify-center p-4"
         >
           <form
-            onSubmit={addAdvance}
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!requireOwner() || advAmount <= 0) return;
+              setConfirmAdvanceSubmit(true);
+            }}
             onClick={(e) => e.stopPropagation()}
             className="mx-card w-full max-w-sm p-5 sm:p-6 space-y-3.5 text-xs shadow-2xl max-h-[calc(100dvh-24px)] overflow-y-auto"
           >
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-[16px] font-semibold text-[#0F2A4A] leading-[1.4] text-start min-w-0 flex-1 break-words">
-                {t('Nouvelle avance', 'سلفة جديدة', 'New Advance')} · {advanceModal.name}
+              <h3 className="text-[16px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.4] text-start min-w-0 flex-1 break-words">
+                Nouvelle avance · {advanceModal.name}
               </h3>
-              <ModalCloseButton
-                onClick={requestCloseAdvance}
-                label={t('Fermer', 'إغلاق', 'Close')}
+              <ModalCloseButton onClick={requestCloseAdvance} label="Fermer" />
+            </div>
+            <div className="space-y-1">
+              <label className="font-bold text-[#0F2A4A] dark:text-white block">Montant (DH)</label>
+              <input
+                type="number"
+                min={1}
+                value={advAmount}
+                onChange={(e) => setAdvAmount(Number(e.target.value))}
+                className="mx-input w-full px-3 py-2 tabular-nums text-sm font-bold"
               />
             </div>
-            <input type="number" min={1} value={advAmount} onChange={(e) => setAdvAmount(Number(e.target.value))} className="mx-input w-full px-3 py-2 tabular-nums" />
-            <input value={advReason} onChange={(e) => setAdvReason(e.target.value)} className="mx-input w-full px-3 py-2" placeholder={t('Motif', 'السبب', 'Reason')} />
+            <div className="space-y-1">
+              <label className="font-bold text-[#0F2A4A] dark:text-white block">Motif</label>
+              <input
+                value={advReason}
+                onChange={(e) => setAdvReason(e.target.value)}
+                className="mx-input w-full px-3 py-2 text-sm"
+                placeholder="Motif"
+              />
+            </div>
             <div className="flex justify-end gap-2 pt-1">
-              <button type="button" onClick={requestCloseAdvance} className="mx-btn-outline px-4 py-2 font-semibold cursor-pointer">{t('Annuler', 'إلغاء', 'Cancel')}</button>
-              <button type="submit" className="mx-btn-primary px-4 py-2 font-semibold cursor-pointer">{t('Déduire du salaire', 'خصم من الراتب', 'Deduct from Salary')}</button>
+              <button
+                type="button"
+                onClick={requestCloseAdvance}
+                className="mx-btn-outline px-4 py-2 font-semibold cursor-pointer"
+              >
+                Annuler
+              </button>
+              <button type="submit" className="mx-btn-primary px-4 py-2 font-semibold cursor-pointer">
+                Déduire du salaire
+              </button>
             </div>
           </form>
         </ModalPortal>
       )}
+
+      {/* Confirm Avance */}
+      {confirmAdvanceSubmit && advanceModal && (
+        <ModalPortal
+          onClose={() => setConfirmAdvanceSubmit(false)}
+          role="alertdialog"
+          ariaLabel="Confirmer l'avance"
+          zIndexClass="z-[125]"
+          overlayClassName="bg-[#0F2A4A]/70 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white dark:bg-[#163063] rounded-[20px] shadow-2xl border border-[#E2E8F0] dark:border-white/10 w-full max-w-sm p-6 space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <h3 className="text-base font-bold text-[#0F2A4A] dark:text-white leading-snug">
+                Confirmer l&apos;avance de {formatMAD(advAmount)} pour {advanceModal.name} ?
+              </h3>
+              <ModalCloseButton onClick={() => setConfirmAdvanceSubmit(false)} label="Non" />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmAdvanceSubmit(false)}
+                className="px-4 py-2 rounded-[10px] border border-[#CBD5E1] text-xs font-bold cursor-pointer"
+              >
+                Non
+              </button>
+              <button
+                type="button"
+                onClick={commitAdvance}
+                className="px-5 py-2 rounded-[10px] bg-[#FF7A00] text-white text-xs font-bold cursor-pointer"
+              >
+                Oui
+              </button>
+            </div>
+          </div>
+        </ModalPortal>
+      )}
+
+      {/* Confirm Contrat from card */}
+      {contractConfirmTarget && (
+        <ModalPortal
+          onClose={() => setContractConfirmTarget(null)}
+          role="alertdialog"
+          ariaLabel="Confirmer contrat"
+          zIndexClass="z-[120]"
+          overlayClassName="bg-[#0F2A4A]/65 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white dark:bg-[#163063] rounded-[20px] shadow-2xl border border-[#E2E8F0] dark:border-white/10 w-full max-w-sm p-6 space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <h3 className="text-base font-bold text-[#0F2A4A] dark:text-white leading-snug">
+                Générer le contrat {contractConfirmTarget.contractType} pour{' '}
+                {contractConfirmTarget.name} ?
+              </h3>
+              <ModalCloseButton onClick={() => setContractConfirmTarget(null)} label="Non" />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setContractConfirmTarget(null)}
+                className="px-4 py-2 rounded-[10px] border border-[#CBD5E1] text-xs font-bold cursor-pointer"
+              >
+                Non
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const w = contractConfirmTarget;
+                  setContractConfirmTarget(null);
+                  handleContractAction(w);
+                }}
+                className="px-5 py-2 rounded-[10px] bg-[#0F2A4A] text-white text-xs font-bold cursor-pointer"
+              >
+                Oui
+              </button>
+            </div>
+          </div>
+        </ModalPortal>
+      )}
+
       <DiscardConfirmDialog
         open={confirmDiscardAdvance}
         onCancel={() => setConfirmDiscardAdvance(false)}
@@ -639,8 +1474,27 @@ export const WorkersPage: React.FC = () => {
 
 /* ---------------- 8. SUPPLIERS ---------------- */
 export const SuppliersPage: React.FC = () => {
-  const { state, setState, currentUser, focusTarget, clearFocusTarget, showToast, t } = useApp();
+  const {
+    state,
+    setState,
+    currentUser,
+    focusTarget,
+    clearFocusTarget,
+    addSecurityLog,
+    triggerBackup,
+    showToast,
+    t,
+  } = useApp();
+  const [search, setSearch] = useState('');
   const [highlightedSupplierId, setHighlightedSupplierId] = useState<string | null>(null);
+  const [detailSupplierId, setDetailSupplierId] = useState<string | null>(null);
+  const [editingSupplier, setEditingSupplier] = useState<UnifiedPartnerRecord | null>(null);
+  const [showCreateForm, setShowCreateForm] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<UnifiedPartnerRecord | null>(null);
+  const [orderTarget, setOrderTarget] = useState<{
+    partner: UnifiedPartnerRecord;
+    productName?: string;
+  } | null>(null);
   const supplierRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   useEffect(() => {
@@ -653,176 +1507,979 @@ export const SuppliersPage: React.FC = () => {
     clearFocusTarget();
     if (!matched) return;
     setHighlightedSupplierId(matched.id);
+    setDetailSupplierId(matched.id);
     window.setTimeout(() => {
       supplierRefs.current[matched.id]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }, 80);
   }, [focusTarget, state.suppliers, clearFocusTarget]);
 
-  const orderDirect = (supName: string, prodName: string, price: number, moq: number) => {
+  const activeDetailPartner = detailSupplierId
+    ? state.suppliers.find((s) => s.id === detailSupplierId)
+    : undefined;
+
+  const filteredSuppliers = state.suppliers.filter((s) => {
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      s.name.toLowerCase().includes(q) ||
+      s.city.toLowerCase().includes(q) ||
+      s.phone.toLowerCase().includes(q) ||
+      (s.products || []).some((p) => p.name.toLowerCase().includes(q))
+    );
+  });
+
+  const handleSavePartner = (partner: UnifiedPartnerRecord, isEdit: boolean) => {
+    if (partner.kind === 'distributor' && !isEdit) {
+      const distRecord = unifiedToDistributor(partner);
+      setState((prev) => ({
+        ...prev,
+        distributors: [distRecord, ...prev.distributors],
+      }));
+      addSecurityLog('Distributeur créé', `${partner.name} (${partner.city})`);
+      triggerBackup('Cloud Auto', 'Vente / Stock');
+      setShowCreateForm(false);
+      showToast(`Distributeur ${partner.name} ajouté`, 'success');
+      return;
+    }
+
+    const supRecord = unifiedToSupplier(partner);
+    setState((prev) => ({
+      ...prev,
+      suppliers: isEdit
+        ? prev.suppliers.map((s) => (s.id === supRecord.id ? supRecord : s))
+        : [supRecord, ...prev.suppliers],
+    }));
+    addSecurityLog(
+      isEdit ? 'Fournisseur modifié' : 'Fournisseur créé',
+      `${partner.name} (${partner.city})`
+    );
+    triggerBackup('Cloud Auto', 'Vente / Stock');
+    setShowCreateForm(false);
+    setEditingSupplier(null);
+    showToast(
+      isEdit
+        ? `Modifications enregistrées pour ${partner.name}`
+        : `Fournisseur ${partner.name} ajouté`,
+      'success'
+    );
+  };
+
+  const handleConfirmDelete = (partner: UnifiedPartnerRecord) => {
+    setState((prev) => ({
+      ...prev,
+      suppliers: prev.suppliers.filter((s) => s.id !== partner.id),
+    }));
+    addSecurityLog('Fournisseur supprimé', partner.name);
+    triggerBackup('Cloud Auto', 'Vente / Stock');
+    setDeleteTarget(null);
+    if (detailSupplierId === partner.id) setDetailSupplierId(null);
+    showToast(`Fournisseur ${partner.name} supprimé`, 'info');
+  };
+
+  const handleConfirmOrder = (payload: {
+    partner: UnifiedPartnerRecord;
+    items: { name: string; qty: number; unitPrice: number }[];
+    deliveryFee: number;
+    note: string;
+  }) => {
+    const subtotal = payload.items.reduce((sum, it) => sum + it.qty * it.unitPrice, 0);
+    const totalQty = payload.items.reduce((sum, it) => sum + it.qty, 0);
+    const total = subtotal + payload.deliveryFee;
+    const docNum = `BC-F-${Date.now().toString().slice(-5)}`;
+    const dateStr = todayDate();
+    const summary = payload.items.map((it) => `${it.qty}× ${it.name}`).join(', ');
+
     setState((prev) => ({
       ...prev,
       documents: [
         {
           id: `doc-${Date.now()}`,
-          number: `BC-F-${Date.now().toString().slice(-4)}`,
+          number: docNum,
           type: 'Bon Commande',
-          date: todayDate(),
-          partyName: supName,
+          date: dateStr,
+          partyName: payload.partner.name,
           partyType: 'Fournisseur',
-          city: 'Maroc',
-          address: 'Livraison Dépôt Sidi Ghanem',
-          phone: state.settings.phone,
-          items: [{ productId: 'sup', name: prodName, qty: moq, unitPrice: price }],
-          subtotal: price * moq,
-          deliveryFee: 0,
+          city: payload.partner.city,
+          address: payload.partner.address || 'Livraison Dépôt Sidi Ghanem',
+          phone: payload.partner.phone || state.settings.phone,
+          items: payload.items.map((it, idx) => ({
+            productId: `sup-${idx}`,
+            name: it.name,
+            qty: it.qty,
+            unitPrice: it.unitPrice,
+          })),
+          subtotal,
+          deliveryFee: payload.deliveryFee,
           tvaRate: 0,
           tvaAmount: 0,
-          total: price * moq,
-          payment: 'Virement',
+          total,
+          payment: payload.partner.paymentTerms === 'Comptant' ? 'Cash' : 'Virement',
+          notes: payload.note || undefined,
           createdBy: currentUser?.name || 'Owner',
         },
         ...prev.documents,
       ],
-    }));
-    showToast(
-      t(
-        `Bon de commande envoyé à ${supName} (${moq}× ${prodName})`,
-        `تم إرسال طلب الشراء إلى ${supName} (${moq}× ${prodName})`,
-        `Purchase order sent to ${supName} (${moq}× ${prodName})`
+      suppliers: prev.suppliers.map((s) =>
+        s.id === payload.partner.id
+          ? {
+              ...s,
+              lastOrderDate: dateStr,
+              orderHistory: [
+                {
+                  id: `ord-${Date.now()}`,
+                  number: docNum,
+                  date: dateStr,
+                  summary,
+                  totalQty,
+                  totalAmount: total,
+                  status: 'En cours',
+                },
+                ...(s.orderHistory || []),
+              ],
+            }
+          : s
       ),
-      'success'
-    );
+    }));
+    addSecurityLog('Commande fournisseur', `${docNum} — ${payload.partner.name} (${formatMAD(total)})`);
+    triggerBackup('Cloud Auto', 'Vente / Stock');
+    setOrderTarget(null);
+    showToast(`Bon de commande ${docNum} envoyé à ${payload.partner.name}`, 'success');
   };
+
+  const handleRecordPayment = (
+    partner: UnifiedPartnerRecord,
+    payload: { amount: number; method: PartnerPaymentMethod; note: string }
+  ) => {
+    const dateStr = todayDate();
+    setState((prev) => ({
+      ...prev,
+      suppliers: prev.suppliers.map((s) =>
+        s.id === partner.id
+          ? {
+              ...s,
+              amountWeOwe: Math.max(0, (Number(s.amountWeOwe) || 0) - payload.amount),
+              paymentHistory: [
+                {
+                  id: `pay-${Date.now()}`,
+                  date: dateStr,
+                  amount: payload.amount,
+                  method: payload.method,
+                  note: payload.note || undefined,
+                },
+                ...(s.paymentHistory || []),
+              ],
+            }
+          : s
+      ),
+    }));
+    addSecurityLog(
+      'Règlement fournisseur',
+      `${partner.name} — ${formatMAD(payload.amount)} (${payload.method})`
+    );
+    triggerBackup('Cloud Auto', 'Vente / Stock');
+    showToast(`Règlement de ${formatMAD(payload.amount)} enregistré pour ${partner.name}`, 'success');
+  };
+
+  const handleMarkOrderDelivered = (supplierId: string, orderId: string, orderNumber?: string) => {
+    setState((prev) => ({
+      ...prev,
+      documents: prev.documents.map((d) =>
+        d.id === orderId || (orderNumber && d.number === orderNumber)
+          ? { ...d, deliveryStatus: 'Livré' }
+          : d
+      ),
+      suppliers: prev.suppliers.map((s) =>
+        s.id === supplierId
+          ? {
+              ...s,
+              orderHistory: (s.orderHistory || []).map((o) =>
+                o.id === orderId || (orderNumber && o.number === orderNumber)
+                  ? { ...o, status: 'Livré' }
+                  : o
+              ),
+            }
+          : s
+      ),
+    }));
+    showToast('Commande marquée comme livrée', 'success');
+  };
+
+  const totalDebt = state.suppliers.reduce((sum, s) => sum + (Number(s.amountWeOwe) || 0), 0);
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-[28px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
-          {t('Fournisseurs', 'المورّدون', 'Suppliers')}
-        </h1>
-        <p className="text-xs sm:text-sm text-[#777777]">
-          {t('Comparaison des prix et commande directe', 'مقارنة الأسعار والطلب المباشر', 'Price comparison and direct ordering')}
-        </p>
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h1 className="text-[28px] font-bold text-[#0F2A4A] dark:text-white leading-[1.3] text-start">
+            {t('Fournisseurs', 'المورّدون', 'Suppliers')}
+          </h1>
+          <p className="text-xs sm:text-sm text-[#777777]">
+            {t(
+              'Fiches complètes, comparaison des prix, commandes et règlements',
+              'البطاقات الكاملة، مقارنة الأسعار، الطلبات والدفعات',
+              'Full dossiers, price comparison, orders and settlements'
+            )}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setShowCreateForm(true)}
+          className="mx-btn-primary px-4 py-2.5 text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 shrink-0"
+        >
+          <Plus className="w-4 h-4" />
+          {t('Nouveau fournisseur', 'مورّد جديد', 'New Supplier')}
+        </button>
       </div>
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {state.suppliers.map((s) => (
+
+      {/* Summary + Search */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="mx-card p-4">
+          <div className="text-xs text-[#64748B]">{t('Total fournisseurs', 'إجمالي المورّدين', 'Total suppliers')}</div>
+          <div className="text-xl font-extrabold text-[#0F2A4A] dark:text-white tabular-nums mt-0.5">
+            {state.suppliers.length}
+          </div>
+        </div>
+        <div className="mx-card p-4">
+          <div className="text-xs text-[#64748B]">{t('Total À payer', 'إجمالي المستحق', 'Total due')}</div>
           <div
-            key={s.id}
-            ref={(el) => {
-              supplierRefs.current[s.id] = el;
-            }}
-            onClick={() => highlightedSupplierId === s.id && setHighlightedSupplierId(null)}
-            className={`mx-card p-5 space-y-3 transition-all ${
-              highlightedSupplierId === s.id ? 'ring-2 ring-[#FF7A00] border-[#FF7A00] bg-[#FFF4E8]/40 dark:bg-[#FF7A00]/10' : ''
+            className={`text-xl font-extrabold tabular-nums mt-0.5 ${
+              totalDebt > 0 ? 'text-red-600 dark:text-red-400' : 'text-emerald-600 dark:text-emerald-400'
             }`}
           >
-            <div className="flex items-start justify-between">
-              <div>
-                <div className="text-[11px] font-semibold text-[#1A3A7A] inline-flex items-center gap-1"><Building2 className="w-3.5 h-3.5" /> {s.city}</div>
-                <h3 className="text-[16px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">{s.name}</h3>
-                <div className="text-xs text-[#64748B]">{s.phone}</div>
-              </div>
-              <div className="text-end text-xs">
-                <div className="text-[#64748B]">{t('À payer', 'المستحق دفعه', 'Amount Due')}</div>
-                <div className="font-bold tabular-nums text-[#1A3A7A]">{formatMAD(s.amountWeOwe)}</div>
-              </div>
-            </div>
-            <div className="space-y-2 border-t border-[#F2F6FC] pt-3">
-              {s.products.map((p, idx) => (
-                <div key={idx} className="flex items-center justify-between text-xs bg-[#F8FAFD] rounded-xl px-3 py-2">
-                  <div>
-                    <div className="font-semibold text-[#000000]">{p.name}</div>
-                    <div className="text-[11px] text-[#64748B] tabular-nums">
-                      MOQ: {p.moq} · {formatMAD(p.unitPrice)}/{t('u.', 'وحدة', 'unit')}
+            {formatMAD(totalDebt)}
+          </div>
+        </div>
+        <div className="mx-card p-3 flex items-center gap-2">
+          <Search className="w-4 h-4 text-[#64748B] shrink-0" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={t('Rechercher société, ville, produit...', 'ابحث عن شركة، مدينة، منتج...', 'Search name, city, product...')}
+            className="w-full bg-transparent text-sm text-[#0F2A4A] dark:text-white focus:outline-none"
+          />
+        </div>
+      </div>
+
+      {/* Cards Grid */}
+      {filteredSuppliers.length === 0 ? (
+        <div className="mx-card p-8 text-center text-sm text-[#64748B]">
+          Aucun fournisseur trouvé.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-4">
+          {filteredSuppliers.map((s) => {
+            const unified = supplierToUnified(s);
+            const pendingCount = getPartnerPendingOrdersCount(unified, state.documents);
+            return (
+              <div
+                key={s.id}
+                ref={(el) => {
+                  supplierRefs.current[s.id] = el;
+                }}
+                onClick={() => {
+                  if (highlightedSupplierId === s.id) setHighlightedSupplierId(null);
+                  setDetailSupplierId(s.id);
+                }}
+                className={`mx-card p-5 space-y-3 transition-all cursor-pointer hover:border-[#FF7A00]/60 ${
+                  highlightedSupplierId === s.id
+                    ? 'ring-2 ring-[#FF7A00] border-[#FF7A00] bg-[#FFF4E8]/40 dark:bg-[#FF7A00]/10'
+                    : ''
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-start gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-[12px] bg-[#0F2A4A] text-white font-bold text-xs flex items-center justify-center shrink-0">
+                      {getPartnerInitials(s.name)}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-semibold text-[#1A3A7A] dark:text-sky-300 inline-flex items-center gap-1">
+                        <Building2 className="w-3.5 h-3.5" /> {s.city}
+                      </div>
+                      <h3 className="text-[16px] font-bold text-[#0F2A4A] dark:text-white leading-[1.35] truncate">
+                        {s.name}
+                      </h3>
+                      <div className="text-xs text-[#64748B] tabular-nums">{s.phone}</div>
                     </div>
                   </div>
-                  <button onClick={() => orderDirect(s.name, p.name, p.unitPrice, p.moq)} className="mx-btn-primary px-3 py-1 text-[11px] font-semibold">
-                    {t('Commander', 'طلب', 'Order')}
+                  <div className="text-end text-xs shrink-0">
+                    <div className="text-[#64748B]">{t('À payer', 'المستحق', 'Due')}</div>
+                    <div
+                      className={`font-extrabold tabular-nums ${
+                        s.amountWeOwe > 0 ? 'text-red-600 dark:text-red-400' : 'text-emerald-600 dark:text-emerald-400'
+                      }`}
+                    >
+                      {formatMAD(s.amountWeOwe)}
+                    </div>
+                    {pendingCount > 0 && (
+                      <div className="text-[10px] font-bold text-amber-700 dark:text-amber-300 mt-0.5">
+                        {pendingCount} cmd en cours
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1">
+                  {[1, 2, 3, 4, 5].map((star) => (
+                    <Star
+                      key={star}
+                      className={`w-3.5 h-3.5 ${
+                        star <= Math.round(s.rating || 4)
+                          ? 'fill-[#FF7A00] text-[#FF7A00]'
+                          : 'text-slate-300 dark:text-slate-600'
+                      }`}
+                    />
+                  ))}
+                  {s.paymentTerms && (
+                    <span className="ms-2 text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#F2F6FC] dark:bg-white/10 text-[#1A3A7A] dark:text-sky-200">
+                      {s.paymentTerms}
+                    </span>
+                  )}
+                </div>
+
+                <div className="space-y-1.5 border-t border-[#F2F6FC] dark:border-white/10 pt-3">
+                  {(s.products || []).slice(0, 3).map((p, idx) => (
+                    <div
+                      key={idx}
+                      className="flex items-center justify-between gap-2 text-xs bg-[#F8FAFD] dark:bg-white/5 rounded-xl px-3 py-2"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold text-[#0F2A4A] dark:text-white truncate">{p.name}</div>
+                        <div className="text-[11px] text-[#64748B] tabular-nums">
+                          MOQ: {p.moq} · {formatMAD(p.unitPrice)}/{t('u.', 'وحدة', 'u.')}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setOrderTarget({ partner: unified, productName: p.name });
+                        }}
+                        className="mx-btn-primary px-2.5 py-1 text-[11px] font-bold shrink-0"
+                      >
+                        {t('Commander', 'طلب', 'Order')}
+                      </button>
+                    </div>
+                  ))}
+                  {(!s.products || s.products.length === 0) && (
+                    <div className="text-xs text-[#64748B] italic py-1">Aucun produit tarifé</div>
+                  )}
+                </div>
+
+                {/* Card quick action bar */}
+                <div
+                  className="flex items-center justify-between gap-1.5 pt-2 border-t border-[#F2F6FC] dark:border-white/10"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setDetailSupplierId(s.id)}
+                      className="p-2 rounded-[10px] bg-[#F2F6FC] hover:bg-[#E2EAF4] dark:bg-white/10 text-[#0F2A4A] dark:text-white cursor-pointer"
+                      title="Voir fiche complète"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                    </button>
+                    <a
+                      href={getWhatsAppHref(s.whatsapp || s.phone)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="p-2 rounded-[10px] bg-emerald-50 hover:bg-emerald-100 text-emerald-700"
+                      title="WhatsApp"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => setEditingSupplier(unified)}
+                      className="p-2 rounded-[10px] bg-[#F2F6FC] hover:bg-[#E2EAF4] dark:bg-white/10 text-[#0F2A4A] dark:text-white cursor-pointer"
+                      title="Modifier"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDeleteTarget(unified)}
+                    className="p-2 rounded-[10px] bg-red-50 hover:bg-red-100 text-red-600 cursor-pointer"
+                    title="Supprimer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 </div>
-              ))}
-            </div>
-          </div>
-        ))}
-      </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Modals */}
+      {activeDetailPartner && (
+        <PartnerDetailModal
+          partner={supplierToUnified(activeDetailPartner)}
+          documents={state.documents}
+          onClose={() => setDetailSupplierId(null)}
+          onEdit={(p) => setEditingSupplier(p)}
+          onOrder={(p, productName) => setOrderTarget({ partner: p, productName })}
+          onDelete={(p) => setDeleteTarget(p)}
+          onRecordPayment={handleRecordPayment}
+          onMarkOrderDelivered={(orderId, orderNumber) =>
+            handleMarkOrderDelivered(activeDetailPartner.id, orderId, orderNumber)
+          }
+        />
+      )}
+
+      {(showCreateForm || editingSupplier) && (
+        <PartnerFormModal
+          defaultKind="supplier"
+          initialPartner={editingSupplier}
+          onClose={() => {
+            setShowCreateForm(false);
+            setEditingSupplier(null);
+          }}
+          onSave={handleSavePartner}
+        />
+      )}
+
+      {orderTarget && (
+        <PartnerOrderModal
+          partner={orderTarget.partner}
+          initialProductName={orderTarget.productName}
+          onClose={() => setOrderTarget(null)}
+          onConfirmOrder={handleConfirmOrder}
+        />
+      )}
+
+      <PartnerDeleteConfirmModal
+        partner={deleteTarget}
+        pendingOrdersCount={
+          deleteTarget ? getPartnerPendingOrdersCount(deleteTarget, state.documents) : 0
+        }
+        onCancel={() => setDeleteTarget(null)}
+        onConfirmDelete={handleConfirmDelete}
+      />
     </div>
   );
 };
 
 /* ---------------- 9. DISTRIBUTORS ---------------- */
 export const DistributorsPage: React.FC = () => {
-  const { state, t } = useApp();
+  const {
+    state,
+    setState,
+    currentUser,
+    addSecurityLog,
+    triggerBackup,
+    showToast,
+    t,
+  } = useApp();
+  const [search, setSearch] = useState('');
+  const [detailDistId, setDetailDistId] = useState<string | null>(null);
+  const [editingDist, setEditingDist] = useState<UnifiedPartnerRecord | null>(null);
+  const [showCreateForm, setShowCreateForm] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<UnifiedPartnerRecord | null>(null);
+  const [orderTarget, setOrderTarget] = useState<{
+    partner: UnifiedPartnerRecord;
+    productName?: string;
+  } | null>(null);
+
+  const activeDetailDist = detailDistId
+    ? state.distributors.find((d) => d.id === detailDistId)
+    : undefined;
+
+  const filteredDistributors = state.distributors.filter((d) => {
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      d.name.toLowerCase().includes(q) ||
+      d.city.toLowerCase().includes(q) ||
+      (d.territory || '').toLowerCase().includes(q) ||
+      d.phone.toLowerCase().includes(q)
+    );
+  });
+
+  const totalCA = state.distributors.reduce((sum, d) => sum + (Number(d.salesMonthly) || 0), 0);
+  const totalVol = state.distributors.reduce((sum, d) => sum + (Number(d.qtyMonthly) || 0), 0);
+
+  const handleSavePartner = (partner: UnifiedPartnerRecord, isEdit: boolean) => {
+    if (partner.kind === 'supplier' && !isEdit) {
+      const supRecord = unifiedToSupplier(partner);
+      setState((prev) => ({
+        ...prev,
+        suppliers: [supRecord, ...prev.suppliers],
+      }));
+      addSecurityLog('Fournisseur créé', `${partner.name} (${partner.city})`);
+      triggerBackup('Cloud Auto', 'Vente / Stock');
+      setShowCreateForm(false);
+      showToast(`Fournisseur ${partner.name} ajouté`, 'success');
+      return;
+    }
+
+    const distRecord = unifiedToDistributor(partner);
+    setState((prev) => ({
+      ...prev,
+      distributors: isEdit
+        ? prev.distributors.map((d) => (d.id === distRecord.id ? distRecord : d))
+        : [distRecord, ...prev.distributors],
+    }));
+    addSecurityLog(
+      isEdit ? 'Distributeur modifié' : 'Distributeur créé',
+      `${partner.name} (${partner.city})`
+    );
+    triggerBackup('Cloud Auto', 'Vente / Stock');
+    setShowCreateForm(false);
+    setEditingDist(null);
+    showToast(
+      isEdit
+        ? `Modifications enregistrées pour ${partner.name}`
+        : `Distributeur ${partner.name} ajouté`,
+      'success'
+    );
+  };
+
+  const handleConfirmDelete = (partner: UnifiedPartnerRecord) => {
+    setState((prev) => ({
+      ...prev,
+      distributors: prev.distributors.filter((d) => d.id !== partner.id),
+    }));
+    addSecurityLog('Distributeur supprimé', partner.name);
+    triggerBackup('Cloud Auto', 'Vente / Stock');
+    setDeleteTarget(null);
+    if (detailDistId === partner.id) setDetailDistId(null);
+    showToast(`Distributeur ${partner.name} supprimé`, 'info');
+  };
+
+  const handleConfirmOrder = (payload: {
+    partner: UnifiedPartnerRecord;
+    items: { name: string; qty: number; unitPrice: number }[];
+    deliveryFee: number;
+    note: string;
+  }) => {
+    const subtotal = payload.items.reduce((sum, it) => sum + it.qty * it.unitPrice, 0);
+    const totalQty = payload.items.reduce((sum, it) => sum + it.qty, 0);
+    const total = subtotal + payload.deliveryFee;
+    const docNum = `BC-D-${Date.now().toString().slice(-5)}`;
+    const dateStr = todayDate();
+    const summary = payload.items.map((it) => `${it.qty}× ${it.name}`).join(', ');
+
+    setState((prev) => ({
+      ...prev,
+      documents: [
+        {
+          id: `doc-${Date.now()}`,
+          number: docNum,
+          type: 'Bon Commande',
+          date: dateStr,
+          partyName: payload.partner.name,
+          partyType: 'Fournisseur',
+          city: payload.partner.city,
+          address: payload.partner.address || payload.partner.city,
+          phone: payload.partner.phone || state.settings.phone,
+          items: payload.items.map((it, idx) => ({
+            productId: `dist-${idx}`,
+            name: it.name,
+            qty: it.qty,
+            unitPrice: it.unitPrice,
+          })),
+          subtotal,
+          deliveryFee: payload.deliveryFee,
+          tvaRate: 0,
+          tvaAmount: 0,
+          total,
+          payment: payload.partner.paymentTerms === 'Comptant' ? 'Cash' : 'Virement',
+          notes: payload.note || undefined,
+          createdBy: currentUser?.name || 'Owner',
+        },
+        ...prev.documents,
+      ],
+      distributors: prev.distributors.map((d) =>
+        d.id === payload.partner.id
+          ? {
+              ...d,
+              lastOrderDate: dateStr,
+              orderHistory: [
+                {
+                  id: `ord-${Date.now()}`,
+                  number: docNum,
+                  date: dateStr,
+                  summary,
+                  totalQty,
+                  totalAmount: total,
+                  status: 'En cours',
+                },
+                ...(d.orderHistory || []),
+              ],
+            }
+          : d
+      ),
+    }));
+    addSecurityLog('Commande distributeur', `${docNum} — ${payload.partner.name} (${formatMAD(total)})`);
+    triggerBackup('Cloud Auto', 'Vente / Stock');
+    setOrderTarget(null);
+    showToast(`Commande ${docNum} créée pour ${payload.partner.name}`, 'success');
+  };
+
+  const handleRecordPayment = (
+    partner: UnifiedPartnerRecord,
+    payload: { amount: number; method: PartnerPaymentMethod; note: string }
+  ) => {
+    const dateStr = todayDate();
+    setState((prev) => ({
+      ...prev,
+      distributors: prev.distributors.map((d) =>
+        d.id === partner.id
+          ? {
+              ...d,
+              amountWeOwe: Math.max(0, (Number(d.amountWeOwe) || 0) - payload.amount),
+              paymentHistory: [
+                {
+                  id: `pay-${Date.now()}`,
+                  date: dateStr,
+                  amount: payload.amount,
+                  method: payload.method,
+                  note: payload.note || undefined,
+                },
+                ...(d.paymentHistory || []),
+              ],
+            }
+          : d
+      ),
+    }));
+    addSecurityLog(
+      'Règlement distributeur',
+      `${partner.name} — ${formatMAD(payload.amount)} (${payload.method})`
+    );
+    triggerBackup('Cloud Auto', 'Vente / Stock');
+    showToast(`Règlement de ${formatMAD(payload.amount)} enregistré pour ${partner.name}`, 'success');
+  };
+
+  const handleMarkOrderDelivered = (distId: string, orderId: string, orderNumber?: string) => {
+    setState((prev) => ({
+      ...prev,
+      documents: prev.documents.map((d) =>
+        d.id === orderId || (orderNumber && d.number === orderNumber)
+          ? { ...d, deliveryStatus: 'Livré' }
+          : d
+      ),
+      distributors: prev.distributors.map((d) =>
+        d.id === distId
+          ? {
+              ...d,
+              orderHistory: (d.orderHistory || []).map((o) =>
+                o.id === orderId || (orderNumber && o.number === orderNumber)
+                  ? { ...o, status: 'Livré' }
+                  : o
+              ),
+            }
+          : d
+      ),
+    }));
+    showToast('Commande marquée comme livrée', 'success');
+  };
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-[28px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
-          {t('Distributeurs', 'الموزّعون', 'Distributors')}
-        </h1>
-        <p className="text-xs sm:text-sm text-[#777777]">
-          {t(
-            'Tarifs spéciaux, quantités et ventes mensuelles par distributeur',
-            'الأسعار الخاصة، الكميات والمبيعات الشهرية لكل موزّع',
-            'Special pricing, volumes and monthly sales per distributor'
-          )}
-        </p>
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h1 className="text-[28px] font-bold text-[#0F2A4A] dark:text-white leading-[1.3] text-start">
+            {t('Distributeurs', 'الموزّعون', 'Distributors')}
+          </h1>
+          <p className="text-xs sm:text-sm text-[#777777]">
+            {t(
+              'Tarifs spéciaux, objectifs, fiches complètes et suivi contrats',
+              'الأسعار الخاصة، الأهداف، البطاقات الكاملة ومتابعة العقود',
+              'Special pricing, targets, full dossiers and contract tracking'
+            )}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setShowCreateForm(true)}
+          className="mx-btn-primary px-4 py-2.5 text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 shrink-0"
+        >
+          <Plus className="w-4 h-4" />
+          {t('Nouveau distributeur', 'موزّع جديد', 'New Distributor')}
+        </button>
       </div>
+
+      {/* KPIs + Search */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="mx-card p-4">
+          <div className="text-xs text-[#64748B]">{t('CA mensuel total', 'إجمالي المبيعات الشهرية', 'Monthly Revenue')}</div>
+          <div className="text-xl font-extrabold text-[#0F2A4A] dark:text-white tabular-nums mt-0.5">
+            {formatMAD(totalCA)}
+          </div>
+        </div>
+        <div className="mx-card p-4">
+          <div className="text-xs text-[#64748B]">{t('Volume mensuel', 'الحجم الشهري', 'Monthly Volume')}</div>
+          <div className="text-xl font-extrabold text-[#FF7A00] tabular-nums mt-0.5">
+            {totalVol} {t('u.', 'وحدة', 'u.')}
+          </div>
+        </div>
+        <div className="mx-card p-3 flex items-center gap-2">
+          <Search className="w-4 h-4 text-[#64748B] shrink-0" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={t('Rechercher distributeur, zone...', 'ابحث عن موزّع، منطقة...', 'Search distributor, zone...')}
+            className="w-full bg-transparent text-sm text-[#0F2A4A] dark:text-white focus:outline-none"
+          />
+        </div>
+      </div>
+
       <div className="mx-card p-4 sm:p-5 min-w-0">
-        {/* Mobile Cards */}
-        <div className="md:hidden space-y-3">
-          {state.distributors.map((d) => (
-            <div key={d.id} className="rounded-2xl border border-[#E2EAF4] dark:border-white/10 bg-[#F8FAFD] dark:bg-white/5 p-3.5 space-y-2 text-xs">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0 flex items-center gap-2 font-bold text-[#0F2A4A] dark:text-white">
-                  <Truck className="w-4 h-4 text-[#1A3A7A] shrink-0" />
-                  <span className="break-words">{d.name}</span>
-                </div>
-                <span className="font-bold text-[#1A3A7A] tabular-nums shrink-0">−{d.specialDiscountPct}%</span>
-              </div>
-              <div className="text-[#64748B]">{d.city} · {t('Fin contrat', 'نهاية العقد', 'Contract End')}: <span className="tabular-nums">{d.contractEnd}</span></div>
-              <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#E2EAF4] dark:border-white/10 tabular-nums">
-                <div>
-                  <div className="text-[#64748B]">{t('Volume / mois', 'الحجم / شهر', 'Volume / mo')}</div>
-                  <div className="font-semibold text-[#0F2A4A] dark:text-white">{d.qtyMonthly} {t('u.', 'وحدة', 'u.')}</div>
-                </div>
-                <div className="text-end">
-                  <div className="text-[#64748B]">{t('CA mensuel', 'المبيعات الشهرية', 'Monthly Revenue')}</div>
-                  <div className="font-bold text-[#0F2A4A] dark:text-white break-words">{formatMAD(d.salesMonthly)}</div>
-                </div>
-              </div>
+        {filteredDistributors.length === 0 ? (
+          <div className="py-8 text-center text-sm text-[#64748B]">Aucun distributeur trouvé.</div>
+        ) : (
+          <>
+            {/* Mobile Cards */}
+            <div className="md:hidden space-y-3">
+              {filteredDistributors.map((d) => {
+                const unified = distributorToUnified(d);
+                const alert = getContractEndAlert(d.contractEnd);
+                return (
+                  <div
+                    key={d.id}
+                    onClick={() => setDetailDistId(d.id)}
+                    className="rounded-2xl border border-[#E2EAF4] dark:border-white/10 bg-[#F8FAFD] dark:bg-white/5 p-3.5 space-y-2.5 text-xs cursor-pointer hover:border-[#FF7A00]/60"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex items-center gap-2.5">
+                        <div className="w-9 h-9 rounded-[10px] bg-[#0F2A4A] text-white font-bold text-[11px] flex items-center justify-center shrink-0">
+                          {getPartnerInitials(d.name)}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="font-bold text-[#0F2A4A] dark:text-white truncate">{d.name}</div>
+                          <div className="text-[11px] text-[#64748B]">
+                            {d.territory || d.city} · {d.phone}
+                          </div>
+                        </div>
+                      </div>
+                      <span className="font-extrabold text-[#FF7A00] tabular-nums shrink-0">
+                        −{d.specialDiscountPct}%
+                      </span>
+                    </div>
+
+                    {alert && (
+                      <div className="rounded-lg bg-amber-50 dark:bg-amber-500/15 border border-amber-300 text-amber-800 dark:text-amber-200 px-2.5 py-1 text-[10px] font-bold">
+                        {alert.text}
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[#E2EAF4] dark:border-white/10 tabular-nums">
+                      <div>
+                        <div className="text-[#64748B] text-[10px]">Volume</div>
+                        <div className="font-bold text-[#0F2A4A] dark:text-white">{d.qtyMonthly} u.</div>
+                      </div>
+                      <div>
+                        <div className="text-[#64748B] text-[10px]">CA mensuel</div>
+                        <div className="font-bold text-[#0F2A4A] dark:text-white">{formatMAD(d.salesMonthly)}</div>
+                      </div>
+                      <div className="text-end">
+                        <div className="text-[#64748B] text-[10px]">Fin contrat</div>
+                        <div className="font-semibold text-[#475569] dark:text-slate-300">{d.contractEnd || '—'}</div>
+                      </div>
+                    </div>
+
+                    <div
+                      className="flex items-center justify-between gap-1.5 pt-2 border-t border-[#E2EAF4] dark:border-white/10"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setDetailDistId(d.id)}
+                          className="p-2 rounded-[10px] bg-white dark:bg-white/10 text-[#0F2A4A] dark:text-white"
+                          title="Détail"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                        </button>
+                        <a
+                          href={getWhatsAppHref(d.whatsapp || d.phone)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="p-2 rounded-[10px] bg-emerald-50 text-emerald-700"
+                          title="WhatsApp"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => setEditingDist(unified)}
+                          className="p-2 rounded-[10px] bg-white dark:bg-white/10 text-[#0F2A4A] dark:text-white"
+                          title="Modifier"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(unified)}
+                        className="p-2 rounded-[10px] bg-red-50 text-red-600"
+                        title="Supprimer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
-          ))}
-        </div>
-        {/* Desktop Table */}
-        <div className="hidden md:block overflow-x-auto">
-          <table className="w-full text-start border-collapse text-xs">
-            <thead>
-              <tr className="border-b border-[#E2EAF4] text-[#777777]">
-                <th className="py-2 pe-3 text-start">{t('Distributeur', 'الموزّع', 'Distributor')}</th>
-                <th className="py-2 px-2 text-start">{t('Ville', 'المدينة', 'City')}</th>
-                <th className="py-2 px-2 text-start">{t('Remise spéciale', 'الخصم الخاص', 'Special Discount')}</th>
-                <th className="py-2 px-2 text-end">{t('Volume / mois', 'الحجم / شهر', 'Volume / mo')}</th>
-                <th className="py-2 px-2 text-end">{t('CA mensuel', 'المبيعات الشهرية', 'Monthly Revenue')}</th>
-                <th className="py-2 ps-2 text-end">{t('Fin contrat', 'نهاية العقد', 'Contract End')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {state.distributors.map((d) => (
-                <tr key={d.id} className="border-b border-[#F2F6FC] last:border-0">
-                  <td className="py-3 pe-3 font-semibold text-[#000000] dark:text-white inline-flex items-center gap-2">
-                    <Truck className="w-4 h-4 text-[#1A3A7A]" /> {d.name}
-                  </td>
-                  <td className="py-3 px-2">{d.city}</td>
-                  <td className="py-3 px-2 font-bold text-[#1A3A7A] tabular-nums">−{d.specialDiscountPct}%</td>
-                  <td className="py-3 px-2 text-end tabular-nums">{d.qtyMonthly} {t('u.', 'وحدة', 'u.')}</td>
-                  <td className="py-3 px-2 text-end tabular-nums font-bold text-[#000000]">{formatMAD(d.salesMonthly)}</td>
-                  <td className="py-3 ps-2 text-end tabular-nums text-[#64748B]">{d.contractEnd}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+
+            {/* Desktop Table */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-start border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-[#E2EAF4] dark:border-white/10 text-[#777777]">
+                    <th className="py-2.5 pe-3 text-start">{t('Distributeur', 'الموزّع', 'Distributor')}</th>
+                    <th className="py-2.5 px-2 text-start">{t('Zone / Ville', 'المنطقة / المدينة', 'Zone / City')}</th>
+                    <th className="py-2.5 px-2 text-start">{t('Remise', 'الخصم', 'Discount')}</th>
+                    <th className="py-2.5 px-2 text-end">{t('Volume / mois', 'الحجم / شهر', 'Volume / mo')}</th>
+                    <th className="py-2.5 px-2 text-end">{t('CA mensuel', 'المبيعات الشهرية', 'Monthly Revenue')}</th>
+                    <th className="py-2.5 px-2 text-end">{t('À payer', 'المستحق', 'Due')}</th>
+                    <th className="py-2.5 px-2 text-end">{t('Fin contrat', 'نهاية العقد', 'Contract End')}</th>
+                    <th className="py-2.5 ps-2 text-end">{t('Actions', 'إجراءات', 'Actions')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredDistributors.map((d) => {
+                    const unified = distributorToUnified(d);
+                    const due = Number(d.amountWeOwe) || 0;
+                    const alert = getContractEndAlert(d.contractEnd);
+                    return (
+                      <tr
+                        key={d.id}
+                        onClick={() => setDetailDistId(d.id)}
+                        className="border-b border-[#F2F6FC] dark:border-white/10 last:border-0 hover:bg-[#F8FAFD] dark:hover:bg-white/5 cursor-pointer transition-colors"
+                      >
+                        <td className="py-3 pe-3">
+                          <div className="flex items-center gap-2.5">
+                            <div className="w-8 h-8 rounded-[10px] bg-[#0F2A4A] text-white font-bold text-[10px] flex items-center justify-center shrink-0">
+                              {getPartnerInitials(d.name)}
+                            </div>
+                            <div>
+                              <div className="font-bold text-[#0F2A4A] dark:text-white">{d.name}</div>
+                              <div className="text-[11px] text-[#64748B] tabular-nums">{d.phone}</div>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-3 px-2">{d.territory || d.city}</td>
+                        <td className="py-3 px-2 font-extrabold text-[#FF7A00] tabular-nums">
+                          −{d.specialDiscountPct}%
+                        </td>
+                        <td className="py-3 px-2 text-end tabular-nums">
+                          {d.qtyMonthly} {t('u.', 'وحدة', 'u.')}
+                        </td>
+                        <td className="py-3 px-2 text-end tabular-nums font-bold text-[#0F2A4A] dark:text-white">
+                          {formatMAD(d.salesMonthly)}
+                        </td>
+                        <td
+                          className={`py-3 px-2 text-end tabular-nums font-bold ${
+                            due > 0 ? 'text-red-600 dark:text-red-400' : 'text-emerald-600 dark:text-emerald-400'
+                          }`}
+                        >
+                          {formatMAD(due)}
+                        </td>
+                        <td className="py-3 px-2 text-end tabular-nums">
+                          <span className={alert ? 'text-amber-700 dark:text-amber-300 font-bold' : 'text-[#64748B]'}>
+                            {d.contractEnd || '—'}
+                          </span>
+                        </td>
+                        <td className="py-3 ps-2 text-end" onClick={(e) => e.stopPropagation()}>
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setDetailDistId(d.id)}
+                              className="p-1.5 rounded-lg hover:bg-[#E2EAF4] dark:hover:bg-white/10 text-[#0F2A4A] dark:text-white cursor-pointer"
+                              title="Détail"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                            </button>
+                            <a
+                              href={getWhatsAppHref(d.whatsapp || d.phone)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="p-1.5 rounded-lg hover:bg-emerald-50 text-emerald-700"
+                              title="WhatsApp"
+                            >
+                              <MessageCircle className="w-3.5 h-3.5" />
+                            </a>
+                            <button
+                              type="button"
+                              onClick={() => setEditingDist(unified)}
+                              className="p-1.5 rounded-lg hover:bg-[#E2EAF4] dark:hover:bg-white/10 text-[#0F2A4A] dark:text-white cursor-pointer"
+                              title="Modifier"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTarget(unified)}
+                              className="p-1.5 rounded-lg hover:bg-red-50 text-red-600 cursor-pointer"
+                              title="Supprimer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
       </div>
+
+      {/* Modals */}
+      {activeDetailDist && (
+        <PartnerDetailModal
+          partner={distributorToUnified(activeDetailDist)}
+          documents={state.documents}
+          onClose={() => setDetailDistId(null)}
+          onEdit={(p) => setEditingDist(p)}
+          onOrder={(p, productName) => setOrderTarget({ partner: p, productName })}
+          onDelete={(p) => setDeleteTarget(p)}
+          onRecordPayment={handleRecordPayment}
+          onMarkOrderDelivered={(orderId, orderNumber) =>
+            handleMarkOrderDelivered(activeDetailDist.id, orderId, orderNumber)
+          }
+        />
+      )}
+
+      {(showCreateForm || editingDist) && (
+        <PartnerFormModal
+          defaultKind="distributor"
+          initialPartner={editingDist}
+          onClose={() => {
+            setShowCreateForm(false);
+            setEditingDist(null);
+          }}
+          onSave={handleSavePartner}
+        />
+      )}
+
+      {orderTarget && (
+        <PartnerOrderModal
+          partner={orderTarget.partner}
+          initialProductName={orderTarget.productName}
+          onClose={() => setOrderTarget(null)}
+          onConfirmOrder={handleConfirmOrder}
+        />
+      )}
+
+      <PartnerDeleteConfirmModal
+        partner={deleteTarget}
+        pendingOrdersCount={
+          deleteTarget ? getPartnerPendingOrdersCount(deleteTarget, state.documents) : 0
+        }
+        onCancel={() => setDeleteTarget(null)}
+        onConfirmDelete={handleConfirmDelete}
+      />
     </div>
   );
 };
