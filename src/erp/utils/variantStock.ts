@@ -1,6 +1,13 @@
 import { Product, ProductVariant } from '../types';
 
-export const normSize = (s?: string): string => (s || '').trim().toUpperCase();
+export const normSize = (s?: string): string => {
+  const clean = (s || '').trim().toUpperCase().replace(/\s+/g, '');
+  return clean
+    .replace(/LITRES?$/, 'L')
+    .replace(/KILOGRAMMES?$/, 'KGS')
+    .replace(/^(\d+(?:\.\d+)?)KG$/, '$1KGS')
+    .replace(/GRAMMES?$/, 'GM');
+};
 
 export const isDrumSize = (size?: string): boolean => {
   const s = normSize(size);

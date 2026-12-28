@@ -134,6 +134,7 @@ export interface ProductVariant {
   purchasePrice?: number;
   stock: number;
   barcode: string;
+  sku?: string;
   piecesPerCarton?: number;
   image?: string;
 }

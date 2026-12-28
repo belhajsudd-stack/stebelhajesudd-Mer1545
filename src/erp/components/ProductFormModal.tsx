@@ -42,7 +42,7 @@ import {
 } from '../types';
 import { formatMAD, nowTimestamp, todayDate } from './Brand';
 import { ProductImageEditorModal } from './ProductImageEditorModal';
-import { getDefaultPiecesPerCarton } from '../utils/variantStock';
+import { getDefaultPiecesPerCarton, normSize } from '../utils/variantStock';
 import {
   parseCatalogFileLocally,
   ParsedProductDraft,
@@ -242,7 +242,48 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   );
   const [skuTouched, setSkuTouched] = useState(Boolean(initialProduct.sku));
   const [barcode, setBarcode] = useState(initialProduct.barcode || '');
-  const [variants, setVariants] = useState<ProductVariant[]>(initialProduct.variants || []);
+  const [variants, setVariants] = useState<ProductVariant[]>(() => {
+    const existing = Array.isArray(initialProduct.variants)
+      ? initialProduct.variants.map((v, idx) => ({
+          ...v,
+          id: v.id || `var-init-${idx}-${Date.now()}`,
+          size: (v.size || '').trim() || initialProduct.size || '5L',
+          price: Math.max(0, Number(v.price) || 0),
+          purchasePrice:
+            v.purchasePrice !== undefined ? Math.max(0, Number(v.purchasePrice) || 0) : undefined,
+          stock: Math.max(0, Math.floor(Number(v.stock) || 0)),
+          barcode: v.barcode || '',
+          sku: v.sku || '',
+          piecesPerCarton:
+            v.piecesPerCarton && v.piecesPerCarton > 0
+              ? Math.floor(v.piecesPerCarton)
+              : getDefaultPiecesPerCarton(v.size || initialProduct.size || '5L'),
+        }))
+      : [];
+    // If editing a product that has variants but its main size was missing from the array, recover it
+    if (existing.length > 0 && initialProduct.size) {
+      const mainKey = normSize(initialProduct.size);
+      const hasMain = existing.some((v) => normSize(v.size) === mainKey);
+      if (!hasMain) {
+        const sumVarStock = existing.reduce((s, v) => s + Math.max(0, Number(v.stock) || 0), 0);
+        const parentTotal = Math.max(0, (initialProduct.stockShop || 0) + (initialProduct.stockWarehouse || 0));
+        existing.unshift({
+          id: `var-main-${initialProduct.id || Date.now()}`,
+          size: initialProduct.size,
+          price: Math.max(0, Number(initialProduct.salePrice) || 0),
+          purchasePrice: Math.max(0, Number(initialProduct.purchasePrice) || 0),
+          stock: Math.max(0, parentTotal - sumVarStock),
+          barcode: initialProduct.barcode || '',
+          sku: initialProduct.sku || '',
+          piecesPerCarton:
+            initialProduct.piecesPerCarton && initialProduct.piecesPerCarton > 0
+              ? Math.floor(initialProduct.piecesPerCarton)
+              : getDefaultPiecesPerCarton(initialProduct.size),
+        });
+      }
+    }
+    return existing;
+  });
 
   // Tech specs
   const [oilType, setOilType] = useState<string>(initialProduct.gradeType || 'SYNTHETIC');
@@ -868,20 +909,35 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
 
   // ---- Variants ----
   const addVariant = () => {
-    const usedSizes = new Set(variants.map((v) => v.size));
-    const nextSize = (['1L', '4L', '5L', '20L', '200L'].find((s) => !usedSizes.has(s)) || '1L');
-    setVariants((prev) => [
-      ...prev,
-      {
-        id: `var-${Date.now()}-${prev.length}`,
+    setVariants((prev) => {
+      const nextList = [...prev];
+      // When adding the first variant row, preserve the current main size as its own row so both sizes stay visible and editable
+      if (nextList.length === 0) {
+        nextList.push({
+          id: `var-main-${Date.now()}`,
+          size,
+          price: Math.max(0, Number(salePrice) || 0),
+          purchasePrice: Math.max(0, Number(purchasePrice) || 0),
+          stock: Math.max(0, Math.floor(Number(initialStock) || 0)),
+          barcode: barcode.trim(),
+          sku: sku.trim() || generateSku(brand, viscosityGrade, size),
+          piecesPerCarton: Math.max(1, Math.floor(Number(piecesPerCarton) || getDefaultPiecesPerCarton(size))),
+        });
+      }
+      const usedKeys = new Set(nextList.map((v) => normSize(v.size)));
+      const nextSize = (['1L', '5L', '4L', '20L', '200L', '1.8L'].find((s) => !usedKeys.has(normSize(s))) || '1L');
+      nextList.push({
+        id: `var-${Date.now()}-${nextList.length}`,
         size: nextSize,
-        price: salePrice || 0,
-        purchasePrice: purchasePrice || 0,
+        price: 0,
+        purchasePrice: 0,
         stock: 0,
         barcode: '',
+        sku: generateSku(brand, viscosityGrade, nextSize),
         piecesPerCarton: getDefaultPiecesPerCarton(nextSize),
-      },
-    ]);
+      });
+      return nextList;
+    });
   };
 
   const updateVariant = (id: string, patch: Partial<ProductVariant>) => {
@@ -894,12 +950,14 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
             ? getDefaultPiecesPerCarton(patch.size)
             : v.piecesPerCarton;
         const next = { ...v, ...patch, size: nextSize, piecesPerCarton: patch.piecesPerCarton ?? autoPpc };
-        if (next.size.trim().toUpperCase() === size.trim().toUpperCase()) {
-          if (patch.price !== undefined) setSalePrice(Math.max(0, Number(patch.price) || 0));
-          if (patch.purchasePrice !== undefined)
+        if (normSize(next.size) === normSize(size)) {
+          if (patch.price !== undefined && canEditPrices) setSalePrice(Math.max(0, Number(patch.price) || 0));
+          if (patch.purchasePrice !== undefined && canEditPrices)
             setPurchasePrice(Math.max(0, Number(patch.purchasePrice) || 0));
           if (patch.piecesPerCarton !== undefined)
             setPiecesPerCarton(Math.max(1, Math.floor(Number(patch.piecesPerCarton) || 1)));
+          if (patch.sku !== undefined) setSku(patch.sku);
+          if (patch.barcode !== undefined) setBarcode(patch.barcode);
         }
         return next;
       })
@@ -907,7 +965,18 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   };
 
   const removeVariant = (id: string) => {
-    setVariants((prev) => prev.filter((v) => v.id !== id));
+    setVariants((prev) => {
+      const next = prev.filter((v) => v.id !== id);
+      if (next.length > 0 && !next.some((v) => normSize(v.size) === normSize(size))) {
+        const first = next[0];
+        setSize(mapToProductSize(first.size));
+        if (canEditPrices) {
+          setSalePrice(Math.max(0, Number(first.price) || 0));
+          setPurchasePrice(Math.max(0, Number(first.purchasePrice) || 0));
+        }
+      }
+      return next;
+    });
   };
 
   // ---- Quick Add Brand / Supplier ----
@@ -965,14 +1034,45 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
     }
 
     const rawStockToSave = Math.max(0, Math.floor(Number(initialStock) || 0));
-    const sumVariantStock = variants.reduce(
+    const cleanedVariantsInput = variants
+      .filter((v) => Boolean(v.size && v.size.trim()))
+      .map((v) => ({
+        ...v,
+        size: v.size.trim(),
+        price: Math.max(0, Number(v.price) || 0),
+        purchasePrice:
+          v.purchasePrice !== undefined ? Math.max(0, Number(v.purchasePrice) || 0) : 0,
+        stock: Math.max(0, Math.floor(Number(v.stock) || 0)),
+        barcode: (v.barcode || '').trim(),
+        sku: (v.sku || '').trim() || undefined,
+        piecesPerCarton: Math.max(
+          1,
+          Math.floor(Number(v.piecesPerCarton) || getDefaultPiecesPerCarton(v.size))
+        ),
+      }));
+
+    // Respect edit_prices permission for existing variants
+    const prevVariantsList = Array.isArray(initialProduct.variants) ? initialProduct.variants : [];
+    const resolvedInputVariants = cleanedVariantsInput.map((v) => {
+      if (canEditPrices || !isEditing) return v;
+      const oldV =
+        prevVariantsList.find((pv) => pv.id === v.id) ||
+        prevVariantsList.find((pv) => normSize(pv.size) === normSize(v.size));
+      if (!oldV) return v;
+      return {
+        ...v,
+        price: Math.max(0, Number(oldV.price) || 0),
+        purchasePrice:
+          oldV.purchasePrice !== undefined ? Math.max(0, Number(oldV.purchasePrice) || 0) : v.purchasePrice,
+      };
+    });
+
+    const sumVariantStock = resolvedInputVariants.reduce(
       (sum, v) => sum + Math.max(0, Math.floor(Number(v.stock) || 0)),
       0
     );
     const totalStockToSave =
-      variants.length > 0 && rawStockToSave === 0 && sumVariantStock > 0
-        ? sumVariantStock
-        : rawStockToSave;
+      resolvedInputVariants.length > 0 ? sumVariantStock : rawStockToSave;
     const effectiveStatus: ProductStatus =
       productStatus === 'Archivé'
         ? 'Caché'
@@ -980,7 +1080,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
           ? 'Brouillon'
           : 'Affiché';
     const effectiveProductStatus =
-      Math.max(totalStockToSave, sumVariantStock) === 0 && productStatus === 'Actif'
+      totalStockToSave === 0 && productStatus === 'Actif'
         ? 'Rupture'
         : productStatus;
 
@@ -1019,36 +1119,54 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
     const ts = nowTimestamp();
 
     const resolvedPrimaryImg = images.find((i) => i.isPrimary) || images[0] || null;
-    const syncedVariants: ProductVariant[] = variants.map((v) => {
-      const matchImg = images.find(
-        (img) => img.size.trim().toUpperCase() === v.size.trim().toUpperCase()
-      );
+    const syncedVariants: ProductVariant[] = resolvedInputVariants.map((v) => {
+      const matchImg = images.find((img) => normSize(img.size) === normSize(v.size));
       return matchImg ? { ...v, image: matchImg.url } : v;
     });
 
-    const mainVariant = syncedVariants.find(
-      (v) => v.size.trim().toUpperCase() === size.trim().toUpperCase()
-    );
+    // Ensure main product size stays aligned with one of the saved variants when variants exist
+    const mainVariant =
+      syncedVariants.find((v) => normSize(v.size) === normSize(size)) ||
+      syncedVariants[0];
+    const resolvedSize: ProductSize = mainVariant
+      ? mapToProductSize(mainVariant.size)
+      : size;
     const resolvedSalePrice = mainVariant
       ? Math.max(0, Number(mainVariant.price) || 0)
       : Math.max(0, Number(salePrice) || 0);
     const resolvedPurchasePrice = mainVariant
       ? Math.max(0, Number(mainVariant.purchasePrice ?? purchasePrice) || 0)
       : Math.max(0, Number(purchasePrice) || 0);
+    const resolvedSku =
+      (mainVariant?.sku && mainVariant.sku.trim()) ||
+      sku.trim() ||
+      generateSku(brand, viscosityGrade, resolvedSize);
+    const resolvedBarcode =
+      (mainVariant?.barcode && mainVariant.barcode.trim()) || barcode.trim();
+
+    // Sync availablePacks to include all variant sizes without losing custom pack labels
+    const mergedPacks = [...packs];
+    syncedVariants.forEach((v) => {
+      if (!mergedPacks.some((pk) => normSize(pk) === normSize(v.size))) {
+        mergedPacks.push(v.size);
+      }
+    });
 
     const productPayload: Partial<Product> = {
       name: name.trim(),
-      sku: sku.trim() || generateSku(brand, viscosityGrade, size),
-      barcode: barcode.trim(),
+      sku: resolvedSku,
+      barcode: resolvedBarcode,
       brand: brand.trim(),
       category: category.trim() || 'Huile Moteur',
       subCategory,
-      size,
+      size: resolvedSize,
       unit,
-      piecesPerCarton: Math.max(1, Math.floor(Number(piecesPerCarton) || getDefaultPiecesPerCarton(size))),
+      piecesPerCarton: mainVariant?.piecesPerCarton
+        ? Math.max(1, Math.floor(mainVariant.piecesPerCarton))
+        : Math.max(1, Math.floor(Number(piecesPerCarton) || getDefaultPiecesPerCarton(resolvedSize))),
       gradeType: oilType,
       viscosityGrades: viscosityGrade,
-      availablePacks: packs.join(', '),
+      availablePacks: mergedPacks.join(', '),
       specs: normes.join(', '),
       compatibility,
       variants: syncedVariants,
@@ -1177,15 +1295,32 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
         ],
       };
 
-      setState((prev) => ({
-        ...prev,
-        products: [newProduct, ...prev.products],
-        stockMovements:
-          totalStockToSave > 0
+      const createdMovements =
+        Array.isArray(newProduct.variants) && newProduct.variants.length > 0
+          ? newProduct.variants
+              .filter((v) => v.stock > 0)
+              .map((v, idx) => ({
+                id: `sm-${Date.now()}-${idx}`,
+                type: 'IN' as const,
+                productId: newProduct.id,
+                productName: `${newProduct.name} (${v.size})`,
+                size: v.size,
+                qty: v.stock,
+                unitPrice: v.purchasePrice || v.price || newProduct.purchasePrice || newProduct.salePrice,
+                totalPrice:
+                  (v.purchasePrice || v.price || newProduct.purchasePrice || newProduct.salePrice) * v.stock,
+                who: creator,
+                party: newProduct.supplierName || 'Stock initial',
+                location,
+                timestamp: ts,
+                note: `Création produit — Lot ${batchNumber}`,
+                motif: 'Inventaire' as const,
+              }))
+          : totalStockToSave > 0
             ? [
                 {
                   id: `sm-${Date.now()}`,
-                  type: 'IN',
+                  type: 'IN' as const,
                   productId: newProduct.id,
                   productName: `${newProduct.name} (${newProduct.size})`,
                   size: newProduct.size,
@@ -1197,11 +1332,15 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                   location,
                   timestamp: ts,
                   note: `Création produit — Lot ${batchNumber}`,
-                  motif: 'Inventaire',
+                  motif: 'Inventaire' as const,
                 },
-                ...prev.stockMovements,
               ]
-            : prev.stockMovements,
+            : [];
+
+      setState((prev) => ({
+        ...prev,
+        products: [newProduct, ...prev.products],
+        stockMovements: [...createdMovements, ...prev.stockMovements],
       }));
       addSecurityLog('Création Produit', newProduct.name);
       showToast('Produit ajouté', 'success');
@@ -1710,10 +1849,10 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
 
                 {/* Variantes */}
                 <div className="pt-3 border-t border-[#EEF1F5] space-y-2.5">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-xs font-bold text-[#0F2A4A] dark:text-white">
                       <Layers className="w-4 h-4 text-[#FF7A00]" />
-                      Variantes (1L / 4L / 5L / 20L...)
+                      Variantes / Tailles ({variants.length})
                     </div>
                     <button
                       type="button"
@@ -1724,120 +1863,194 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                     </button>
                   </div>
 
-                  {variants.length > 0 && (
-                    <div className="space-y-2">
-                      <div className="hidden sm:grid sm:grid-cols-[84px_1fr_1fr_76px_76px_1.1fr_36px] gap-2 px-2.5 text-[10px] font-bold uppercase text-[#64748B]">
-                        <span>Taille</span>
-                        <span>Prix Vente</span>
-                        <span>Prix Achat</span>
-                        <span>Stock</span>
-                        <span title="Pièces par carton">Pcs/Ctn</span>
-                        <span>Code-barres</span>
-                        <span />
-                      </div>
-                      {variants.map((v) => {
+                  {variants.length === 0 ? (
+                    <div className="rounded-[12px] border border-dashed border-[#CBD5E1] bg-[#F8FAFC] px-3 py-2.5 text-[11px] text-[#64748B]">
+                      Ce produit a une seule taille (<strong className="text-[#0F2A4A]">{size}</strong>). Cliquez sur <strong className="text-[#FF7A00]">Ajouter Variante</strong> pour gérer plusieurs tailles (ex: 1L et 5L), chacune avec son propre prix, stock, code-barres EAN et SKU.
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {variants.map((v, idx) => {
                         const missingPrice = !v.price || Number(v.price) <= 0;
                         const ppcVal =
                           v.piecesPerCarton && v.piecesPerCarton > 0
                             ? v.piecesPerCarton
                             : getDefaultPiecesPerCarton(v.size);
+                        const customSizeNeeded =
+                          Boolean(v.size) && !SIZE_OPTIONS.some((s) => normSize(s) === normSize(v.size));
                         return (
                           <div
                             key={v.id}
-                            className={`rounded-[12px] p-2.5 text-xs space-y-1.5 border ${
+                            className={`rounded-[12px] p-3 text-xs space-y-2.5 border ${
                               missingPrice
                                 ? 'bg-orange-50/70 border-[#FF7A00]/50'
-                                : 'bg-[#F2F4F7] border-transparent'
+                                : 'bg-[#F2F4F7] border-[#E2E8F0]'
                             }`}
                           >
-                            <div className="grid grid-cols-2 sm:grid-cols-[84px_1fr_1fr_76px_76px_1.1fr_36px] gap-2 items-center">
-                              <select
-                                value={v.size}
-                                onChange={(e) => updateVariant(v.id, { size: e.target.value })}
-                                className="mx-input px-2 py-1.5 rounded-lg font-semibold"
-                              >
-                                {SIZE_OPTIONS.map((s) => (
-                                  <option key={s} value={s}>
-                                    {s}
-                                  </option>
-                                ))}
-                              </select>
-                              <input
-                                type="number"
-                                min={0}
-                                value={v.price || ''}
-                                onChange={(e) =>
-                                  updateVariant(v.id, { price: Number(e.target.value) || 0 })
-                                }
-                                placeholder={`Prix Vente ${v.size}`}
-                                className={`mx-input px-2.5 py-1.5 rounded-lg tabular-nums ${
-                                  missingPrice ? 'border-[#FF7A00] ring-1 ring-[#FF7A00]/30' : ''
-                                }`}
-                              />
-                              <input
-                                type="number"
-                                min={0}
-                                value={v.purchasePrice || ''}
-                                onChange={(e) =>
-                                  updateVariant(v.id, { purchasePrice: Number(e.target.value) || 0 })
-                                }
-                                placeholder="Prix Achat"
-                                className="mx-input px-2.5 py-1.5 rounded-lg tabular-nums"
-                              />
-                              <input
-                                type="number"
-                                min={0}
-                                value={v.stock}
-                                onChange={(e) =>
-                                  updateVariant(v.id, { stock: Number(e.target.value) || 0 })
-                                }
-                                placeholder="Stock"
-                                className="mx-input px-2 py-1.5 rounded-lg tabular-nums"
-                              />
-                              <input
-                                type="number"
-                                min={1}
-                                value={ppcVal}
-                                onChange={(e) =>
-                                  updateVariant(v.id, {
-                                    piecesPerCarton: Math.max(1, Math.floor(Number(e.target.value) || 1)),
-                                  })
-                                }
-                                placeholder="Pcs/Ctn"
-                                title={`Pièces par carton pour ${v.size}`}
-                                className="mx-input px-2 py-1.5 rounded-lg tabular-nums"
-                              />
-                              <input
-                                value={v.barcode}
-                                onChange={(e) => updateVariant(v.id, { barcode: e.target.value })}
-                                placeholder="Code-barres"
-                                className="mx-input px-2.5 py-1.5 rounded-lg tabular-nums col-span-1"
-                              />
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="inline-flex items-center gap-1.5 font-bold text-[#0F2A4A]">
+                                <span className="w-5 h-5 rounded-full bg-[#0F2A4A] text-white text-[10px] inline-flex items-center justify-center">
+                                  {idx + 1}
+                                </span>
+                                Variante {v.size}
+                              </span>
                               <button
                                 type="button"
                                 onClick={() => removeVariant(v.id)}
-                                className="w-8 h-8 rounded-lg text-red-600 hover:bg-red-100 flex items-center justify-center cursor-pointer justify-self-end sm:justify-self-center"
+                                className="px-2 py-1 rounded-lg text-red-600 hover:bg-red-100 inline-flex items-center gap-1 text-[11px] font-semibold cursor-pointer"
                                 aria-label={`Supprimer variante ${v.size}`}
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
+                                <span className="hidden sm:inline">Supprimer</span>
                               </button>
                             </div>
-                            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+
+                            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+                              <label className="space-y-1">
+                                <span className="block text-[10px] font-bold uppercase text-[#64748B]">
+                                  Taille
+                                </span>
+                                <select
+                                  value={v.size}
+                                  onChange={(e) => updateVariant(v.id, { size: e.target.value })}
+                                  className="mx-input w-full px-2 py-1.5 rounded-lg font-semibold"
+                                >
+                                  {customSizeNeeded && <option value={v.size}>{v.size}</option>}
+                                  {SIZE_OPTIONS.map((s) => (
+                                    <option key={s} value={s}>
+                                      {s}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+
+                              <label className="space-y-1">
+                                <span className="block text-[10px] font-bold uppercase text-[#64748B]">
+                                  Prix Vente (DH)
+                                </span>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  step="0.01"
+                                  disabled={!canEditPrices}
+                                  value={v.price || ''}
+                                  onChange={(e) =>
+                                    updateVariant(v.id, { price: Number(e.target.value) || 0 })
+                                  }
+                                  placeholder={`Prix ${v.size}`}
+                                  className={`mx-input w-full px-2.5 py-1.5 rounded-lg tabular-nums disabled:opacity-60 ${
+                                    missingPrice ? 'border-[#FF7A00] ring-1 ring-[#FF7A00]/30' : ''
+                                  }`}
+                                />
+                              </label>
+
+                              <label className="space-y-1">
+                                <span className="block text-[10px] font-bold uppercase text-[#64748B]">
+                                  Prix Achat (DH)
+                                </span>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  step="0.01"
+                                  disabled={!canEditPrices}
+                                  value={v.purchasePrice || ''}
+                                  onChange={(e) =>
+                                    updateVariant(v.id, {
+                                      purchasePrice: Number(e.target.value) || 0,
+                                    })
+                                  }
+                                  placeholder="Achat"
+                                  className="mx-input w-full px-2.5 py-1.5 rounded-lg tabular-nums disabled:opacity-60"
+                                />
+                              </label>
+
+                              <label className="space-y-1">
+                                <span className="block text-[10px] font-bold uppercase text-[#64748B]">
+                                  Stock
+                                </span>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  value={v.stock}
+                                  onChange={(e) =>
+                                    updateVariant(v.id, {
+                                      stock: Math.max(0, Math.floor(Number(e.target.value) || 0)),
+                                    })
+                                  }
+                                  placeholder="0"
+                                  className="mx-input w-full px-2 py-1.5 rounded-lg tabular-nums font-bold text-[#0F2A4A]"
+                                />
+                              </label>
+
+                              <label className="space-y-1">
+                                <span className="block text-[10px] font-bold uppercase text-[#64748B]">
+                                  Code-barres EAN
+                                </span>
+                                <input
+                                  value={v.barcode}
+                                  onChange={(e) => updateVariant(v.id, { barcode: e.target.value })}
+                                  placeholder="611..."
+                                  className="mx-input w-full px-2.5 py-1.5 rounded-lg tabular-nums"
+                                />
+                              </label>
+
+                              <label className="space-y-1">
+                                <span className="block text-[10px] font-bold uppercase text-[#64748B]">
+                                  SKU
+                                </span>
+                                <input
+                                  value={v.sku || ''}
+                                  onChange={(e) => updateVariant(v.id, { sku: e.target.value })}
+                                  placeholder={generateSku(brand, viscosityGrade, v.size)}
+                                  className="mx-input w-full px-2.5 py-1.5 rounded-lg tabular-nums"
+                                />
+                              </label>
+                            </div>
+
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] pt-0.5">
                               {missingPrice ? (
                                 <span className="inline-flex items-center gap-1 font-semibold text-[#C2410C]">
                                   <AlertTriangle className="w-3.5 h-3.5 text-[#FF7A00] shrink-0" />
                                   Prix manquant pour {v.size}
                                 </span>
                               ) : (
-                                <span />
+                                <span className="text-emerald-700 font-semibold">
+                                  {v.size} · {formatMAD(v.price)} · Stock {v.stock}
+                                </span>
                               )}
-                              <span className="text-[#64748B] font-medium">
-                                1 carton {v.size} = <strong className="text-[#0F2A4A]">{ppcVal}</strong> {ppcVal > 1 ? 'pièces' : 'pièce'}
-                              </span>
+                              <div className="flex items-center gap-2 text-[#64748B] font-medium">
+                                <span>Pcs/Ctn:</span>
+                                <input
+                                  type="number"
+                                  min={1}
+                                  value={ppcVal}
+                                  onChange={(e) =>
+                                    updateVariant(v.id, {
+                                      piecesPerCarton: Math.max(
+                                        1,
+                                        Math.floor(Number(e.target.value) || 1)
+                                      ),
+                                    })
+                                  }
+                                  title={`Pièces par carton pour ${v.size}`}
+                                  className="mx-input w-14 px-1.5 py-0.5 rounded-md tabular-nums text-center text-[11px]"
+                                />
+                                <span className="hidden sm:inline">
+                                  (1 ctn = <strong className="text-[#0F2A4A]">{ppcVal}</strong>)
+                                </span>
+                              </div>
                             </div>
                           </div>
                         );
                       })}
+                      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#0F2A4A]/5 text-[11px] font-semibold text-[#0F2A4A]">
+                        <span>{variants.length} variante(s) enregistrée(s)</span>
+                        <span className="tabular-nums">
+                          Stock total combiné :{' '}
+                          <strong>
+                            {variants.reduce((s, v) => s + Math.max(0, Number(v.stock) || 0), 0)}
+                          </strong>
+                        </span>
+                      </div>
                     </div>
                   )}
                 </div>
@@ -2035,15 +2248,30 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 text-xs">
                   <div className="space-y-1">
                     <label className="font-bold text-[#0F2A4A] dark:text-white">
-                      {isEditing ? 'Stock Actuel' : 'Stock Initial'} <span className="text-red-500">*</span>
+                      {variants.length > 0
+                        ? 'Stock Total (auto)'
+                        : isEditing
+                          ? 'Stock Actuel'
+                          : 'Stock Initial'}{' '}
+                      <span className="text-red-500">*</span>
                     </label>
                     <input
                       type="number"
                       min={0}
-                      value={initialStock}
+                      disabled={variants.length > 0}
+                      value={
+                        variants.length > 0
+                          ? variants.reduce((s, v) => s + Math.max(0, Number(v.stock) || 0), 0)
+                          : initialStock
+                      }
                       onChange={(e) => setInitialStock(Math.max(0, Number(e.target.value) || 0))}
-                      className="mx-input w-full px-3 py-2 text-sm rounded-[12px] tabular-nums"
+                      className="mx-input w-full px-3 py-2 text-sm rounded-[12px] tabular-nums disabled:bg-[#F2F4F7] disabled:text-[#0F2A4A] disabled:font-bold"
                     />
+                    {variants.length > 0 && (
+                      <p className="text-[10px] text-[#64748B]">
+                        Somme auto des variantes ({variants.map((v) => `${v.size}: ${v.stock}`).join(' · ')})
+                      </p>
+                    )}
                   </div>
                   <div className="space-y-1">
                     <label className="font-bold text-[#0F2A4A] dark:text-white">Seuil Alerte</label>
@@ -2216,19 +2444,20 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                       type="number"
                       min={0}
                       step="0.01"
+                      disabled={!canEditPrices}
                       value={purchasePrice || ''}
                       onChange={(e) => {
                         const nextPurchase = Number(e.target.value) || 0;
                         setPurchasePrice(nextPurchase);
                         setVariants((prev) =>
                           prev.map((v) =>
-                            v.size.trim().toUpperCase() === size.trim().toUpperCase()
+                            normSize(v.size) === normSize(size)
                               ? { ...v, purchasePrice: nextPurchase }
                               : v
                           )
                         );
                       }}
-                      className="mx-input w-full px-3 py-2 text-sm rounded-[12px] tabular-nums"
+                      className="mx-input w-full px-3 py-2 text-sm rounded-[12px] tabular-nums disabled:opacity-60"
                     />
                   </div>
                   <div className="space-y-1">
@@ -2251,6 +2480,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                       type="number"
                       min={0}
                       step="0.01"
+                      disabled={!canEditPrices}
                       placeholder="Prix à compléter"
                       value={salePrice || ''}
                       onChange={(e) => {
@@ -2258,14 +2488,14 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                         setSalePrice(nextSale);
                         setVariants((prev) =>
                           prev.map((v) =>
-                            v.size.trim().toUpperCase() === size.trim().toUpperCase()
+                            normSize(v.size) === normSize(size)
                               ? { ...v, price: nextSale }
                               : v
                           )
                         );
                         setErrors((prev) => ({ ...prev, salePrice: '' }));
                       }}
-                      className={`mx-input w-full px-3 py-2 text-sm rounded-[12px] tabular-nums ${
+                      className={`mx-input w-full px-3 py-2 text-sm rounded-[12px] tabular-nums disabled:opacity-60 ${
                         errors.salePrice
                           ? 'border-red-400 ring-2 ring-red-100'
                           : !salePrice || salePrice <= 0

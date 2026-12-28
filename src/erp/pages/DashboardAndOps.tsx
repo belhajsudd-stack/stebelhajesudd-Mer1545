@@ -41,6 +41,7 @@ import {
   Product,
   ProductSize,
   ProductStatus,
+  ProductVariant,
   SaleItem,
   StockLocation,
 } from '../types';
@@ -52,7 +53,7 @@ import { ModalCloseButton, ModalPortal } from '../components/ModalPortal';
 import { ParsedProductDraft } from '../utils/localCatalogParser';
 import { StockDetailModal } from '../components/StockDetailModal';
 import { BreakdownRow, FinanceBreakdownModal } from '../components/FinanceBreakdownModal';
-import { buildStockTotalsBreakdown } from '../utils/variantStock';
+import { buildStockTotalsBreakdown, normSize } from '../utils/variantStock';
 
 /* ---------------- 1. DASHBOARD ---------------- */
 export const DashboardPage: React.FC = () => {
@@ -518,16 +519,61 @@ export const ProductsPage: React.FC = () => {
     return `${(bytes / (1024 * 1024)).toFixed(2)} Mo`;
   };
 
-  const normSize = (s?: string) => (s || '').trim().toUpperCase();
+  const getProductVariantRows = (p: Product): ProductVariant[] => {
+    const rawVars = Array.isArray(p.variants) ? p.variants : [];
+    const totalParentStock = Math.max(0, (p.stockShop || 0) + (p.stockWarehouse || 0));
+    if (rawVars.length === 0) {
+      return [
+        {
+          id: `${p.id}-main`,
+          size: p.size,
+          price: Math.max(0, Number(p.salePrice) || 0),
+          purchasePrice: Math.max(0, Number(p.purchasePrice) || 0),
+          stock: totalParentStock,
+          barcode: p.barcode || '',
+          sku: p.sku || '',
+          piecesPerCarton: p.piecesPerCarton,
+          image: p.image,
+        },
+      ];
+    }
+    const list: ProductVariant[] = rawVars.map((v, idx) => ({
+      ...v,
+      id: v.id || `${p.id}-v-${idx}`,
+      size: (v.size || '').trim() || p.size,
+      price: Math.max(0, Number(v.price) || 0),
+      purchasePrice:
+        v.purchasePrice !== undefined ? Math.max(0, Number(v.purchasePrice) || 0) : undefined,
+      stock: Math.max(0, Number(v.stock) || 0),
+      barcode: v.barcode || '',
+      sku: v.sku || '',
+    }));
+    // Also recover main product size if missing from legacy variants array
+    if (p.size && !list.some((v) => normSize(v.size) === normSize(p.size))) {
+      const sumVar = list.reduce((acc, v) => acc + Math.max(0, Number(v.stock) || 0), 0);
+      list.unshift({
+        id: `${p.id}-main`,
+        size: p.size,
+        price: Math.max(0, Number(p.salePrice) || 0),
+        purchasePrice: Math.max(0, Number(p.purchasePrice) || 0),
+        stock: Math.max(0, totalParentStock - sumVar),
+        barcode: p.barcode || '',
+        sku: p.sku || '',
+        piecesPerCarton: p.piecesPerCarton,
+        image: p.image,
+      });
+    }
+    return list;
+  };
 
   const getProductSizes = (p: Product): string[] => {
     const raw: string[] = [];
-    if (p.size) raw.push(p.size);
     if (Array.isArray(p.variants)) {
       p.variants.forEach((v) => {
         if (v.size?.trim()) raw.push(v.size.trim());
       });
     }
+    if (p.size) raw.push(p.size);
     if (Array.isArray(p.images)) {
       p.images.forEach((img) => {
         if (img.size?.trim()) raw.push(img.size.trim());
@@ -546,13 +592,19 @@ export const ProductsPage: React.FC = () => {
 
   const filtered = state.products
     .filter((p) => {
-      const q = search.toLowerCase();
+      const q = search.trim().toLowerCase();
       const matchQ =
         !q ||
         p.name.toLowerCase().includes(q) ||
-        p.barcode.includes(q) ||
+        p.barcode.toLowerCase().includes(q) ||
         p.sku.toLowerCase().includes(q) ||
-        (Array.isArray(p.variants) && p.variants.some((v) => v.barcode?.includes(q)));
+        (Array.isArray(p.variants) &&
+          p.variants.some(
+            (v) =>
+              v.barcode?.toLowerCase().includes(q) ||
+              v.sku?.toLowerCase().includes(q) ||
+              v.size?.toLowerCase().includes(q)
+          ));
       const productSizes = getProductSizes(p);
       const matchSize =
         sizeFilter === 'ALL' ||
@@ -749,16 +801,17 @@ export const ProductsPage: React.FC = () => {
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
           {filtered.map((p) => {
-            const cardVariants = Array.isArray(p.variants) ? p.variants : [];
+            const variantRows = getProductVariantRows(p);
             const cardImages = Array.isArray(p.images) ? p.images : [];
-            const sizeChoices = getProductSizes(p);
             const manualSz = activeCardSize[p.id];
             const effectiveSize =
-              (manualSz && sizeChoices.find((sz) => normSize(sz) === normSize(manualSz))) ||
-              (sizeFilter !== 'ALL' && sizeChoices.find((sz) => normSize(sz) === normSize(sizeFilter))) ||
+              (manualSz && variantRows.find((v) => normSize(v.size) === normSize(manualSz))?.size) ||
+              (sizeFilter !== 'ALL' &&
+                variantRows.find((v) => normSize(v.size) === normSize(sizeFilter))?.size) ||
+              variantRows[0]?.size ||
               p.size;
 
-            const activeVariant = cardVariants.find(
+            const activeVariant = variantRows.find(
               (v) => normSize(v.size) === normSize(effectiveSize)
             );
             const activeImgObj =
@@ -767,40 +820,38 @@ export const ProductsPage: React.FC = () => {
               cardImages[0];
             const displayImage = activeImgObj?.url || activeVariant?.image || p.image;
 
-            const lvl = getStockLevel(p);
-            const displayStock = activeVariant
-              ? Math.max(0, Number(activeVariant.stock) || 0)
-              : normSize(effectiveSize) === normSize(p.size)
-                ? lvl.total
-                : 0;
-            const displaySalePrice = activeVariant
-              ? Math.max(0, Number(activeVariant.price) || 0)
-              : normSize(effectiveSize) === normSize(p.size)
-                ? Math.max(0, Number(p.salePrice) || 0)
-                : 0;
-            const displayPurchasePrice = activeVariant
-              ? Math.max(0, Number(activeVariant.purchasePrice) || 0)
-              : normSize(effectiveSize) === normSize(p.size)
-                ? Math.max(0, Number(p.purchasePrice) || 0)
-                : 0;
+            const totalAllVariantsStock = variantRows.reduce(
+              (sum, v) => sum + Math.max(0, Number(v.stock) || 0),
+              0
+            );
+            const filteredVariant =
+              sizeFilter !== 'ALL'
+                ? variantRows.find((v) => normSize(v.size) === normSize(sizeFilter))
+                : undefined;
+            const badgeStock = filteredVariant
+              ? Math.max(0, Number(filteredVariant.stock) || 0)
+              : totalAllVariantsStock;
 
             const stockBadge =
-              displayStock === 0
+              badgeStock === 0
                 ? {
                     label: t('Rupture', 'نفد المخزون', 'Out of stock'),
                     cls: 'bg-red-50 text-red-700 border border-red-200',
                   }
-                : displayStock > 10
-                ? {
-                    label: t('En Stock', 'متوفر', 'In Stock'),
-                    cls: 'bg-emerald-50 text-emerald-700 border border-emerald-200',
-                  }
-                : {
-                    label: t('Stock Faible', 'مخزون منخفض', 'Low Stock'),
-                    cls: 'bg-orange-50 text-[#FF7A00] border border-orange-200',
-                  };
+                : badgeStock > 10
+                  ? {
+                      label: t('En Stock', 'متوفر', 'In Stock'),
+                      cls: 'bg-emerald-50 text-emerald-700 border border-emerald-200',
+                    }
+                  : {
+                      label: t('Stock Faible', 'مخزون منخفض', 'Low Stock'),
+                      cls: 'bg-orange-50 text-[#FF7A00] border border-orange-200',
+                    };
             const viscosity = extractViscosity(p);
-            const infoLine = buildInfoLine(p, effectiveSize);
+            const infoLine =
+              variantRows.length > 1
+                ? `${variantRows.map((v) => v.size).join(' / ')} • ${p.gradeType || p.category}`
+                : buildInfoLine(p, effectiveSize);
 
             return (
               <div
@@ -808,7 +859,7 @@ export const ProductsPage: React.FC = () => {
                 className="group min-w-0 bg-white rounded-[18px] border border-[#E8ECF1] overflow-hidden flex flex-col shadow-[0_4px_20px_-8px_rgba(15,42,74,0.08),0_1px_4px_rgba(15,42,74,0.04)] hover:-translate-y-1 hover:shadow-[0_14px_30px_-10px_rgba(15,42,74,0.16),0_4px_10px_rgba(15,42,74,0.06)] transition-all duration-200 ease-out"
               >
                 {/* Top image area */}
-                <div className="relative h-[170px] w-full bg-[#F7F8FA] p-4 flex items-center justify-center">
+                <div className="relative h-[165px] w-full bg-[#F7F8FA] p-4 flex items-center justify-center">
                   <button
                     type="button"
                     onClick={() => {
@@ -825,34 +876,15 @@ export const ProductsPage: React.FC = () => {
                   <span className={`absolute top-3 end-3 px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap pointer-events-none ${stockBadge.cls}`}>
                     {stockBadge.label}
                   </span>
-                  {sizeChoices.length > 1 && (
-                    <div className="absolute bottom-2 start-1/2 -translate-x-1/2 flex items-center gap-1 bg-white/95 backdrop-blur-xs border border-[#E2E8F0] rounded-full px-1.5 py-0.5 shadow-sm max-w-[92%] overflow-x-auto">
-                      {sizeChoices.map((sz) => {
-                        const isActiveSz = normSize(effectiveSize) === normSize(sz);
-                        return (
-                          <button
-                            key={sz}
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setActiveCardSize((prev) => ({ ...prev, [p.id]: sz }));
-                            }}
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap cursor-pointer transition-colors ${
-                              isActiveSz
-                                ? 'bg-[#FF7A00] text-white'
-                                : 'text-[#0F2A4A] hover:bg-[#0F2A4A]/10'
-                            }`}
-                          >
-                            {sz}
-                          </button>
-                        );
-                      })}
-                    </div>
+                  {variantRows.length > 1 && (
+                    <span className="absolute bottom-2 start-3 px-2 py-0.5 rounded-full bg-[#0F2A4A]/85 text-white text-[10px] font-bold pointer-events-none">
+                      {variantRows.length} {t('tailles', 'أحجام', 'sizes')}
+                    </span>
                   )}
                 </div>
 
                 {/* Body */}
-                <div className="p-5 flex-1 flex flex-col">
+                <div className="p-4 sm:p-5 flex-1 flex flex-col">
                   <button
                     type="button"
                     onClick={() => {
@@ -864,42 +896,78 @@ export const ProductsPage: React.FC = () => {
                     <h3 className="text-[16px] font-bold text-[#0F2A4A] truncate leading-snug" title={p.name}>
                       {p.name}
                     </h3>
-                    <div className="text-[18px] font-bold text-[#0F2A4A] mt-1">
+                    <div className="text-[15px] font-bold text-[#0F2A4A]/80 mt-0.5">
                       {viscosity}
                     </div>
-                    <div className="text-[13px] text-[#64748B] truncate mt-1" title={infoLine}>
+                    <div className="text-[12px] text-[#64748B] truncate mt-0.5" title={infoLine}>
                       {infoLine}
                     </div>
                   </button>
 
-                  <div className="border-t border-[#E8ECF1] my-4" />
+                  <div className="border-t border-[#E8ECF1] my-3" />
 
-                  {/* Price & Stock Row */}
-                  <div className="flex flex-wrap items-start justify-between gap-2 sm:gap-3">
-                    <div className="min-w-0">
-                      {displaySalePrice > 0 ? (
-                        <div className="text-[17px] sm:text-[18px] font-bold text-[#FF7A00] tabular-nums leading-tight break-words">
-                          {formatMAD(displaySalePrice)}
-                        </div>
-                      ) : (
-                        <div className="text-[18px] font-bold text-[#94A3B8] tabular-nums leading-tight">
-                          —
-                        </div>
-                      )}
-                      {canSeeFinance && displayPurchasePrice > 0 && (
-                        <div className="text-[11px] text-[#64748B] tabular-nums mt-0.5 break-words">
-                          {t('Prix Achat', 'سعر الشراء', 'Cost')}: {formatMAD(displayPurchasePrice)}
-                        </div>
-                      )}
-                    </div>
-                    <div className="text-end shrink-0">
-                      <div className="text-[18px] font-bold text-[#0F2A4A] tabular-nums leading-tight">
-                        {displayStock}
+                  {/* ALL Variants list (visible simultaneously on card) */}
+                  <div className="space-y-1.5 flex-1">
+                    {variantRows.map((v) => {
+                      const isMatchFilter =
+                        sizeFilter !== 'ALL' && normSize(v.size) === normSize(sizeFilter);
+                      const isSelected = normSize(effectiveSize) === normSize(v.size);
+                      const vStock = Math.max(0, Number(v.stock) || 0);
+                      const vPrice = Math.max(0, Number(v.price) || 0);
+                      const vStockCls =
+                        vStock === 0
+                          ? 'text-red-600 bg-red-50 border-red-200'
+                          : vStock > 10
+                            ? 'text-emerald-700 bg-emerald-50 border-emerald-200'
+                            : 'text-[#C2410C] bg-orange-50 border-orange-200';
+
+                      return (
+                        <button
+                          key={v.id}
+                          type="button"
+                          onClick={() => setActiveCardSize((prev) => ({ ...prev, [p.id]: v.size }))}
+                          className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border text-start transition-colors cursor-pointer ${
+                            isMatchFilter || (variantRows.length > 1 && isSelected)
+                              ? 'bg-[#FF7A00]/[0.07] border-[#FF7A00]/60'
+                              : 'bg-[#F8FAFD] border-[#E8ECF1] hover:border-[#0F2A4A]/30'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className={`px-2 py-0.5 rounded-lg text-[11px] font-bold shrink-0 ${
+                                isMatchFilter || (variantRows.length > 1 && isSelected)
+                                  ? 'bg-[#FF7A00] text-white'
+                                  : 'bg-[#0F2A4A] text-white'
+                              }`}
+                            >
+                              {v.size}
+                            </span>
+                            <span className="text-[13px] font-bold text-[#FF7A00] tabular-nums truncate">
+                              {vPrice > 0 ? formatMAD(vPrice) : '—'}
+                            </span>
+                          </div>
+                          <span
+                            className={`px-2 py-0.5 rounded-lg border text-[11px] font-bold tabular-nums shrink-0 ${vStockCls}`}
+                          >
+                            {t('Stock', 'مخزون', 'Stock')} {vStock}
+                          </span>
+                        </button>
+                      );
+                    })}
+                    {variantRows.length > 1 && (
+                      <div className="flex items-center justify-between px-1 pt-0.5 text-[11px] text-[#64748B]">
+                        <span>{t('Stock total', 'المخزون الإجمالي', 'Total stock')}</span>
+                        <span className="font-bold text-[#0F2A4A] tabular-nums">
+                          {totalAllVariantsStock} {unitShort}
+                        </span>
                       </div>
-                      <div className="text-[11px] text-[#64748B] mt-0.5">
-                        {t('en stock', 'في المخزون', 'in stock')}
+                    )}
+                    {canSeeFinance && activeVariant && (activeVariant.purchasePrice || 0) > 0 && (
+                      <div className="px-1 text-[11px] text-[#64748B] tabular-nums">
+                        {t('Prix Achat', 'سعر الشراء', 'Cost')} ({activeVariant.size}):{' '}
+                        {formatMAD(activeVariant.purchasePrice || 0)}
                       </div>
-                    </div>
+                    )}
                   </div>
 
                   {/* Buttons Row */}
@@ -941,7 +1009,7 @@ export const ProductsPage: React.FC = () => {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="mx-card w-full max-w-lg max-h-[calc(100dvh-16px)] sm:max-h-[90vh] flex flex-col overflow-hidden text-xs shadow-2xl"
+            className="mx-card w-full max-w-xl max-h-[calc(100dvh-16px)] sm:max-h-[90vh] flex flex-col overflow-hidden text-xs shadow-2xl"
           >
             {/* Sticky Top Header with always-visible 40x40px X button */}
             <div className="sticky top-0 z-10 shrink-0 px-5 sm:px-6 py-4 bg-white dark:bg-[#163063] border-b border-[#E8ECF1] dark:border-white/10 flex items-start justify-between gap-3">
@@ -963,12 +1031,13 @@ export const ProductsPage: React.FC = () => {
 
             {(() => {
               const dImgs = Array.isArray(detailProduct.images) ? detailProduct.images : [];
-              const dVariants = Array.isArray(detailProduct.variants) ? detailProduct.variants : [];
-              const dSizes = getProductSizes(detailProduct);
+              const dVariantRows = getProductVariantRows(detailProduct);
+              const dSizes = dVariantRows.map((v) => v.size);
               const dActiveSize =
                 (detailSize && dSizes.find((sz) => normSize(sz) === normSize(detailSize))) ||
+                dSizes[0] ||
                 detailProduct.size;
-              const dVariant = dVariants.find(
+              const dVariant = dVariantRows.find(
                 (v) => normSize(v.size) === normSize(dActiveSize)
               );
               const dActive =
@@ -976,18 +1045,15 @@ export const ProductsPage: React.FC = () => {
                 dImgs.find((i) => i.isPrimary) ||
                 dImgs[0];
               const dSrc = dActive?.url || dVariant?.image || detailProduct.image;
-              const dSalePrice = dVariant
-                ? Math.max(0, Number(dVariant.price) || 0)
-                : normSize(dActiveSize) === normSize(detailProduct.size)
-                  ? Math.max(0, Number(detailProduct.salePrice) || 0)
-                  : 0;
-              const dBarcode = dVariant?.barcode || detailProduct.barcode;
-              const dStock = dVariant ? Math.max(0, Number(dVariant.stock) || 0) : null;
+              const dTotalStock = dVariantRows.reduce(
+                (sum, v) => sum + Math.max(0, Number(v.stock) || 0),
+                0
+              );
 
               return (
                 <>
                   <div className="space-y-2">
-                    <div className="h-[190px] rounded-2xl bg-[#F7F8FA] p-4 flex items-center justify-center relative">
+                    <div className="h-[180px] rounded-2xl bg-[#F7F8FA] p-4 flex items-center justify-center relative">
                       <ProductImage src={dSrc} alt={detailProduct.name} className="w-auto h-auto max-h-full max-w-full object-contain" />
                       {dActiveSize && (
                         <span className="absolute top-2.5 end-2.5 px-2.5 py-0.5 rounded-full bg-[#0F2A4A]/10 text-[#0F2A4A] text-[10px] font-bold">
@@ -1018,35 +1084,121 @@ export const ProductsPage: React.FC = () => {
                     )}
                   </div>
 
+                  {/* ALL Variants Section */}
+                  <div className="rounded-xl border border-[#E8ECF1] bg-[#F8FAFD] overflow-hidden">
+                    <div className="px-3.5 py-2.5 bg-[#0F2A4A]/[0.05] border-b border-[#E8ECF1] flex items-center justify-between gap-2">
+                      <span className="font-bold text-[#0F2A4A] text-xs">
+                        {t('Variantes & Tailles', 'الأحجام والمتغيرات', 'Variants & Sizes')} ({dVariantRows.length})
+                      </span>
+                      <span className="text-[11px] font-bold text-[#0F2A4A] tabular-nums">
+                        {t('Total stock', 'إجمالي المخزون', 'Total stock')}: {dTotalStock} {unitShort}
+                      </span>
+                    </div>
+
+                    {/* Desktop table */}
+                    <div className="hidden sm:block overflow-x-auto">
+                      <table className="w-full text-[11px]">
+                        <thead>
+                          <tr className="border-b border-[#E8ECF1] text-[#64748B]">
+                            <th className="px-3 py-2 text-start font-bold">{t('Taille', 'الحجم', 'Size')}</th>
+                            <th className="px-3 py-2 text-start font-bold">SKU</th>
+                            <th className="px-3 py-2 text-start font-bold">EAN</th>
+                            <th className="px-3 py-2 text-end font-bold">{t('Prix Vente', 'سعر البيع', 'Price')}</th>
+                            <th className="px-3 py-2 text-end font-bold">{t('Stock', 'المخزون', 'Stock')}</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {dVariantRows.map((v) => {
+                            const isSel = normSize(dActiveSize) === normSize(v.size);
+                            const vStock = Math.max(0, Number(v.stock) || 0);
+                            return (
+                              <tr
+                                key={v.id}
+                                onClick={() => setDetailSize(v.size)}
+                                className={`border-b border-[#EEF2F6] last:border-0 cursor-pointer transition-colors ${
+                                  isSel ? 'bg-[#FF7A00]/[0.07]' : 'hover:bg-white'
+                                }`}
+                              >
+                                <td className="px-3 py-2.5">
+                                  <span className="px-2 py-0.5 rounded-md bg-[#0F2A4A] text-white font-bold">
+                                    {v.size}
+                                  </span>
+                                </td>
+                                <td className="px-3 py-2.5 font-medium text-[#0F2A4A] tabular-nums">
+                                  {v.sku || detailProduct.sku || '—'}
+                                </td>
+                                <td className="px-3 py-2.5 text-[#475569] tabular-nums">
+                                  {v.barcode || detailProduct.barcode || toComplete}
+                                </td>
+                                <td className="px-3 py-2.5 text-end font-bold text-[#FF7A00] tabular-nums">
+                                  {v.price > 0 ? formatMAD(v.price) : '—'}
+                                </td>
+                                <td className="px-3 py-2.5 text-end tabular-nums">
+                                  <span
+                                    className={`px-2 py-0.5 rounded-md font-bold ${
+                                      vStock === 0
+                                        ? 'bg-red-50 text-red-600'
+                                        : vStock > 10
+                                          ? 'bg-emerald-50 text-emerald-700'
+                                          : 'bg-orange-50 text-[#C2410C]'
+                                    }`}
+                                  >
+                                    {vStock} {unitShort}
+                                  </span>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {/* Mobile cards */}
+                    <div className="sm:hidden divide-y divide-[#E8ECF1]">
+                      {dVariantRows.map((v) => {
+                        const isSel = normSize(dActiveSize) === normSize(v.size);
+                        const vStock = Math.max(0, Number(v.stock) || 0);
+                        return (
+                          <button
+                            key={v.id}
+                            type="button"
+                            onClick={() => setDetailSize(v.size)}
+                            className={`w-full p-3 text-start space-y-1.5 ${
+                              isSel ? 'bg-[#FF7A00]/[0.07]' : 'bg-white'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2">
+                                <span className="px-2 py-0.5 rounded-md bg-[#0F2A4A] text-white font-bold">
+                                  {v.size}
+                                </span>
+                                <span className="font-bold text-[#FF7A00] tabular-nums">
+                                  {v.price > 0 ? formatMAD(v.price) : '—'}
+                                </span>
+                              </div>
+                              <span
+                                className={`px-2 py-0.5 rounded-md font-bold tabular-nums ${
+                                  vStock === 0
+                                    ? 'bg-red-50 text-red-600'
+                                    : vStock > 10
+                                      ? 'bg-emerald-50 text-emerald-700'
+                                      : 'bg-orange-50 text-[#C2410C]'
+                                }`}
+                              >
+                                {vStock} {unitShort}
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-[10px] text-[#64748B] tabular-nums">
+                              <span>SKU: <strong className="text-[#0F2A4A]">{v.sku || detailProduct.sku || '—'}</strong></span>
+                              <span>EAN: <strong className="text-[#0F2A4A]">{v.barcode || detailProduct.barcode || toComplete}</strong></span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
                   <div className="grid grid-cols-2 gap-2.5 bg-[#F8FAFD] border border-[#E8ECF1] rounded-xl p-3.5">
-                    <div>
-                      <div className="text-[#64748B] font-medium">SKU</div>
-                      <div className="font-semibold text-[#0F2A4A] tabular-nums">{detailProduct.sku}</div>
-                    </div>
-                    <div>
-                      <div className="text-[#64748B] font-medium">EAN</div>
-                      <div className="font-semibold text-[#0F2A4A] tabular-nums">{dBarcode || toComplete}</div>
-                    </div>
-                    <div>
-                      <div className="text-[#64748B] font-medium">
-                        {t('Prix Vente', 'سعر البيع', 'Sale Price')} ({dActiveSize})
-                      </div>
-                      <div className={`font-bold tabular-nums ${dSalePrice > 0 ? 'text-[#FF7A00]' : 'text-[#94A3B8]'}`}>
-                        {dSalePrice > 0 ? formatMAD(dSalePrice) : '—'}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-[#64748B] font-medium">
-                        {dStock !== null
-                          ? `${t('Stock', 'المخزون', 'Stock')} (${dActiveSize})`
-                          : t('Stock Magasin / Dépôt', 'المخزون متجر / مستودع', 'Shop / Depot Stock')}
-                      </div>
-                      <div className="font-semibold text-[#0F2A4A] tabular-nums">
-                        {dStock !== null
-                          ? `${dStock} ${unitShort}`
-                          : `${detailProduct.stockShop} / ${detailProduct.stockWarehouse} ${unitShort}`}
-                      </div>
-                    </div>
                     {detailProduct.availablePacks && (
                       <div className="col-span-2">
                         <div className="text-[#64748B] font-medium">{t('Packs', 'العبوات', 'Packs')}</div>
@@ -1065,6 +1217,12 @@ export const ProductsPage: React.FC = () => {
                         <div className="font-semibold text-[#0F2A4A]">{detailProduct.specs}</div>
                       </div>
                     )}
+                    <div>
+                      <div className="text-[#64748B] font-medium">{t('Stock Magasin / Dépôt', 'المخزون متجر / مستودع', 'Shop / Depot Stock')}</div>
+                      <div className="font-semibold text-[#0F2A4A] tabular-nums">
+                        {detailProduct.stockShop} / {detailProduct.stockWarehouse} {unitShort}
+                      </div>
+                    </div>
                     <div>
                       <div className="text-[#64748B] font-medium">{t('Statut', 'الحالة', 'Status')}</div>
                       <div className="font-semibold text-[#0F2A4A]">
@@ -1424,28 +1582,139 @@ export const SalesPage: React.FC = () => {
   const unitShort = t('u.', 'وحدة', 'u.');
   const toComplete = t('à compléter', 'قيد الاستكمال', 'to complete');
 
-  const addProductToCart = (p: Product) => {
-    if (p.stockShop + p.stockWarehouse <= 0) {
-      showToast(t(`${p.name} est en rupture de stock`, `${p.name} غير متوفر بالمخزون`, `${p.name} is out of stock`), 'error');
+  const getSaleVariants = (p: Product): ProductVariant[] => {
+    const rawVars = Array.isArray(p.variants) ? p.variants : [];
+    const totalParentStock = Math.max(0, (p.stockShop || 0) + (p.stockWarehouse || 0));
+    if (rawVars.length === 0) return [];
+    const list: ProductVariant[] = rawVars.map((v, idx) => ({
+      ...v,
+      id: v.id || `${p.id}-sv-${idx}`,
+      size: (v.size || '').trim() || p.size,
+      price: Math.max(0, Number(v.price) || 0),
+      purchasePrice:
+        v.purchasePrice !== undefined ? Math.max(0, Number(v.purchasePrice) || 0) : p.purchasePrice,
+      stock: Math.max(0, Number(v.stock) || 0),
+      barcode: v.barcode || '',
+      sku: v.sku || '',
+    }));
+    if (p.size && !list.some((v) => normSize(v.size) === normSize(p.size))) {
+      const sumVar = list.reduce((acc, v) => acc + Math.max(0, Number(v.stock) || 0), 0);
+      list.unshift({
+        id: `${p.id}-sv-main`,
+        size: p.size,
+        price: Math.max(0, Number(p.salePrice) || 0),
+        purchasePrice: Math.max(0, Number(p.purchasePrice) || 0),
+        stock: Math.max(0, totalParentStock - sumVar),
+        barcode: p.barcode || '',
+        sku: p.sku || '',
+      });
+    }
+    return list;
+  };
+
+  const getCartKey = (productId: string, size: string) => `${productId}::${normSize(size)}`;
+
+  const getVariantAvailStock = (p: Product, size: string): number => {
+    const sv = getSaleVariants(p);
+    if (sv.length > 0) {
+      const matched = sv.find((v) => normSize(v.size) === normSize(size));
+      return matched ? Math.max(0, Number(matched.stock) || 0) : 0;
+    }
+    return Math.max(0, (p.stockShop || 0) + (p.stockWarehouse || 0));
+  };
+
+  const addProductToCart = (p: Product, variant?: ProductVariant) => {
+    const targetSize = variant?.size || p.size;
+    const unitSalePrice = variant ? Math.max(0, Number(variant.price) || 0) : p.salePrice;
+    const unitPurchasePrice = variant
+      ? Math.max(0, Number(variant.purchasePrice ?? p.purchasePrice) || 0)
+      : p.purchasePrice;
+    const availStock = variant
+      ? Math.max(0, Number(variant.stock) || 0)
+      : getVariantAvailStock(p, targetSize);
+
+    if (availStock <= 0) {
+      showToast(
+        t(
+          `${p.name} (${targetSize}) est en rupture de stock`,
+          `${p.name} (${targetSize}) غير متوفر بالمخزون`,
+          `${p.name} (${targetSize}) is out of stock`
+        ),
+        'error'
+      );
       return;
     }
+
+    const key = getCartKey(p.id, targetSize);
+    const existing = cart.find((i) => getCartKey(i.productId, i.size) === key);
+    if (existing && existing.qty >= availStock) {
+      showToast(
+        t(
+          `Stock maximum atteint pour ${p.name} (${targetSize}) : ${availStock} ${unitShort}`,
+          `تم بلوغ الحد الأقصى للمخزون لـ ${p.name} (${targetSize}): ${availStock}`,
+          `Maximum stock reached for ${p.name} (${targetSize}): ${availStock}`
+        ),
+        'info'
+      );
+      return;
+    }
+
     setPlafondBlock(null);
     setCart((prev) => {
-      const ex = prev.find((i) => i.productId === p.id);
+      const ex = prev.find((i) => getCartKey(i.productId, i.size) === key);
       if (ex) {
-        return prev.map((i) => (i.productId === p.id ? { ...i, qty: i.qty + 1 } : i));
+        return prev.map((i) =>
+          getCartKey(i.productId, i.size) === key ? { ...i, qty: i.qty + 1 } : i
+        );
       }
-      return [...prev, { productId: p.id, name: p.name, size: p.size, qty: 1, unitSalePrice: p.salePrice, unitPurchasePrice: p.purchasePrice }];
+      return [
+        ...prev,
+        {
+          productId: p.id,
+          name: p.name,
+          size: targetSize as ProductSize,
+          qty: 1,
+          unitSalePrice,
+          unitPurchasePrice,
+        },
+      ];
     });
   };
 
   const handleScanEnter = (e: React.FormEvent) => {
     e.preventDefault();
-    const p = state.products.find((x) => x.barcode === scanCode.trim() || x.sku.toLowerCase() === scanCode.trim().toLowerCase());
+    const code = scanCode.trim();
+    if (!code) return;
+    const codeLower = code.toLowerCase();
+
+    // Check variant barcode / SKU first so scanning 1L vs 5L adds the exact variant
+    for (const p of state.products) {
+      const sv = getSaleVariants(p);
+      const matchedVar = sv.find(
+        (v) =>
+          (v.barcode && v.barcode.trim() === code) ||
+          (v.sku && v.sku.trim().toLowerCase() === codeLower)
+      );
+      if (matchedVar) {
+        addProductToCart(p, matchedVar);
+        setScanCode('');
+        showToast(`${t('Ajouté', 'تمت الإضافة', 'Added')} : ${p.name} (${matchedVar.size})`, 'success');
+        return;
+      }
+    }
+
+    const p = state.products.find(
+      (x) => x.barcode === code || x.sku.toLowerCase() === codeLower
+    );
     if (p) {
-      addProductToCart(p);
+      const sv = getSaleVariants(p);
+      const defaultVar = sv.find((v) => normSize(v.size) === normSize(p.size)) || sv[0];
+      addProductToCart(p, defaultVar);
       setScanCode('');
-      showToast(`${t('Ajouté', 'تمت الإضافة', 'Added')} : ${p.name}`, 'success');
+      showToast(
+        `${t('Ajouté', 'تمت الإضافة', 'Added')} : ${p.name} (${defaultVar?.size || p.size})`,
+        'success'
+      );
     } else {
       showToast(t('Code-barres introuvable', 'الباركود غير موجود', 'Barcode not found'), 'error');
     }
@@ -1525,15 +1794,33 @@ export const SalesPage: React.FC = () => {
       sales: [saleObj, ...prev.sales],
       documents: [doc, ...prev.documents],
       products: prev.products.map((p) => {
-        const it = cart.find((c) => c.productId === p.id);
-        if (!it) return p;
-        const fromShop = Math.min(p.stockShop, it.qty);
-        const rem = it.qty - fromShop;
+        const lines = cart.filter((c) => c.productId === p.id);
+        if (lines.length === 0) return p;
+
+        const totalQtySold = lines.reduce((sum, l) => sum + l.qty, 0);
+        const fromShop = Math.min(p.stockShop, totalQtySold);
+        const rem = totalQtySold - fromShop;
+
+        let nextVariants = p.variants;
+        if (Array.isArray(p.variants) && p.variants.length > 0) {
+          nextVariants = p.variants.map((v) => {
+            const qtyForVariant = lines
+              .filter((l) => normSize(l.size) === normSize(v.size))
+              .reduce((sum, l) => sum + l.qty, 0);
+            if (qtyForVariant <= 0) return v;
+            return {
+              ...v,
+              stock: Math.max(0, (Number(v.stock) || 0) - qtyForVariant),
+            };
+          });
+        }
+
         return {
           ...p,
-          stockShop: p.stockShop - fromShop,
+          variants: nextVariants,
+          stockShop: Math.max(0, p.stockShop - fromShop),
           stockWarehouse: Math.max(0, p.stockWarehouse - rem),
-          soldThisMonth: p.soldThisMonth + it.qty,
+          soldThisMonth: p.soldThisMonth + totalQtySold,
         };
       }),
       clients: prev.clients.map((c) =>
@@ -1550,11 +1837,12 @@ export const SalesPage: React.FC = () => {
           : c
       ),
       stockMovements: [
-        ...cart.map((it) => ({
-          id: `sm-${Date.now()}-${it.productId}`,
+        ...cart.map((it, idx) => ({
+          id: `sm-${Date.now()}-${idx}-${it.productId}`,
           type: 'OUT' as const,
           productId: it.productId,
           productName: `${it.name} (${it.size})`,
+          size: it.size,
           qty: it.qty,
           unitPrice: it.unitSalePrice,
           totalPrice: it.qty * it.unitSalePrice,
@@ -1613,15 +1901,72 @@ export const SalesPage: React.FC = () => {
             <button type="submit" className="mx-btn-primary px-4 py-1.5 text-xs font-semibold">{t('Ajouter', 'إضافة', 'Add')}</button>
           </form>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {state.products.map((p) => {
-              const totalStock = p.stockShop + p.stockWarehouse;
+              const saleVariants = getSaleVariants(p);
+              const totalStock =
+                saleVariants.length > 0
+                  ? saleVariants.reduce((sum, v) => sum + Math.max(0, Number(v.stock) || 0), 0)
+                  : p.stockShop + p.stockWarehouse;
+
+              if (saleVariants.length > 0) {
+                return (
+                  <div
+                    key={p.id}
+                    className={`mx-card p-3 text-start flex flex-col justify-between gap-2 ${
+                      totalStock <= 0 ? 'opacity-60' : ''
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-14 h-14 bg-[#F8FAFD] rounded-xl p-1 flex items-center justify-center shrink-0">
+                        <ProductImage src={p.image} alt={p.name} className="h-full w-full object-contain" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="font-semibold text-xs text-[#000000] dark:text-white line-clamp-2 leading-snug">
+                          {p.name}
+                        </div>
+                        <div className="text-[10px] text-[#64748B] mt-0.5 tabular-nums">
+                          {saleVariants.length} {t('tailles', 'أحجام', 'sizes')} · {totalStock} {unitShort}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="space-y-1.5">
+                      {saleVariants.map((v) => {
+                        const vStock = Math.max(0, Number(v.stock) || 0);
+                        return (
+                          <button
+                            key={v.id}
+                            type="button"
+                            disabled={vStock <= 0}
+                            onClick={() => addProductToCart(p, v)}
+                            className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-[#F8FAFD] border border-[#E2EAF4] hover:border-[#FF7A00] hover:bg-[#FF7A00]/[0.06] disabled:opacity-45 disabled:cursor-not-allowed transition-colors cursor-pointer text-xs"
+                          >
+                            <span className="inline-flex items-center gap-1.5 min-w-0">
+                              <span className="px-1.5 py-0.5 rounded-md bg-[#0F2A4A] text-white text-[10px] font-bold shrink-0">
+                                {v.size}
+                              </span>
+                              <span className="font-bold text-[#1A3A7A] tabular-nums truncate">
+                                {v.price > 0 ? formatMAD(v.price) : '—'}
+                              </span>
+                            </span>
+                            <span className="text-[10px] font-semibold text-[#64748B] tabular-nums shrink-0">
+                              {vStock} {unitShort}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              }
+
               return (
                 <button
                   key={p.id}
+                  type="button"
                   onClick={() => addProductToCart(p)}
                   disabled={totalStock <= 0}
-                  className="mx-card p-3 text-start hover:border-[#1A3A7A] disabled:opacity-50 transition-all flex flex-col justify-between"
+                  className="mx-card p-3 text-start hover:border-[#1A3A7A] disabled:opacity-50 transition-all flex flex-col justify-between cursor-pointer"
                 >
                   <div className="h-24 bg-[#F8FAFD] rounded-xl p-1.5 mb-2 flex items-center justify-center">
                     <ProductImage src={p.image} alt={p.name} className="h-full w-full object-contain" />
@@ -1656,19 +2001,67 @@ export const SalesPage: React.FC = () => {
             </div>
           ) : (
             <div className="space-y-2 max-h-56 overflow-y-auto">
-              {cart.map((it) => (
-                <div key={it.productId} className="flex items-center justify-between gap-2 text-xs pb-2 border-b border-[#F2F6FC]">
-                  <div className="min-w-0">
-                    <div className="font-semibold text-[#000000] truncate">{it.name} ({it.size})</div>
-                    <div className="text-[#64748B] tabular-nums">{formatMAD(it.unitSalePrice)} / {unitShort}</div>
+              {cart.map((it) => {
+                const key = getCartKey(it.productId, it.size);
+                const prod = state.products.find((pr) => pr.id === it.productId);
+                const maxAvail = prod ? getVariantAvailStock(prod, it.size) : it.qty;
+                return (
+                  <div key={key} className="flex items-center justify-between gap-2 text-xs pb-2 border-b border-[#F2F6FC]">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-[#000000] truncate">
+                        {it.name} <span className="text-[#FF7A00]">({it.size})</span>
+                      </div>
+                      <div className="text-[#64748B] tabular-nums">{formatMAD(it.unitSalePrice)} / {unitShort}</div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCart((prev) =>
+                            prev
+                              .map((x) =>
+                                getCartKey(x.productId, x.size) === key
+                                  ? { ...x, qty: Math.max(0, x.qty - 1) }
+                                  : x
+                              )
+                              .filter((x) => x.qty > 0)
+                          )
+                        }
+                        className="w-6 h-6 rounded-full bg-[#F2F6FC] text-[#000000] font-bold cursor-pointer"
+                      >
+                        −
+                      </button>
+                      <span className="w-5 text-center font-bold tabular-nums">{it.qty}</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (it.qty >= maxAvail) {
+                            showToast(
+                              t(
+                                `Stock max atteint (${maxAvail})`,
+                                `الحد الأقصى للمخزون (${maxAvail})`,
+                                `Max stock reached (${maxAvail})`
+                              ),
+                              'info'
+                            );
+                            return;
+                          }
+                          setCart((prev) =>
+                            prev.map((x) =>
+                              getCartKey(x.productId, x.size) === key
+                                ? { ...x, qty: x.qty + 1 }
+                                : x
+                            )
+                          );
+                        }}
+                        className="w-6 h-6 rounded-full bg-[#F2F6FC] text-[#000000] font-bold cursor-pointer"
+                      >
+                        +
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button onClick={() => setCart((prev) => prev.map((x) => x.productId === it.productId ? { ...x, qty: Math.max(0, x.qty - 1) } : x).filter((x) => x.qty > 0))} className="w-6 h-6 rounded-full bg-[#F2F6FC] text-[#000000] font-bold">−</button>
-                    <span className="w-5 text-center font-bold tabular-nums">{it.qty}</span>
-                    <button onClick={() => setCart((prev) => prev.map((x) => x.productId === it.productId ? { ...x, qty: x.qty + 1 } : x))} className="w-6 h-6 rounded-full bg-[#F2F6FC] text-[#000000] font-bold">+</button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
 
