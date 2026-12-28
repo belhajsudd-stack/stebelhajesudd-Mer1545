@@ -33,10 +33,13 @@ import {
   Search,
   Sparkles,
   MessageSquare,
+  CalendarCheck2,
+  Lock,
 } from 'lucide-react';
 import { AppProvider, useApp } from './erp/store';
 import { PageId } from './erp/types';
 import { getRoleLabel, getRoleShortLabel } from './erp/i18n';
+import { getFirstTaskPage } from './erp/utils/permissions';
 import { LoginScreen } from './erp/components/LoginScreen';
 import { LanguageSwitcher } from './erp/components/LanguageSwitcher';
 import { MoroccanSidePattern } from './erp/components/Brand';
@@ -44,6 +47,7 @@ import { PrintModal } from './erp/components/PrintModal';
 import { ProfileModal } from './erp/components/ProfileModal';
 import { DashboardPage, ProductsPage, StockPage, SalesPage } from './erp/pages/DashboardAndOps';
 import { OrdersPage, ClientsPage, WorkersPage, SuppliersPage, DistributorsPage } from './erp/pages/OrdersClientsPeople';
+import { AttendancePage } from './erp/pages/AttendancePage';
 import { DocumentsPage, CaissePage, ReturnsPage, ExpensesPage, DebtsPage } from './erp/pages/DocumentsAndFinance';
 import { DeliveryPage, ContractsPage, OffersPage, TargetsPage, ReportsPage, PriceReviewPage } from './erp/pages/CommercialAndGrowth';
 import { NotificationsPage, NotesPage, BackupPage, PrintingPage, SecurityPage, SettingsPage, AdvicePage } from './erp/pages/SystemAndSettings';
@@ -74,6 +78,7 @@ const ALL_NAV_ITEMS: NavEntry[] = [
   { id: 'stock', fr: 'Stock (IN / OUT)', ar: 'المخزون (دخول/خروج)', en: 'Stock (IN / OUT)', icon: Boxes, group: 'Opérations' },
 
   { id: 'clients', fr: 'Clients', ar: 'العملاء', en: 'Clients', icon: Users, group: 'Relations' },
+  { id: 'attendance', fr: 'Présence / Absence', ar: 'الحضور والغياب', en: 'Attendance', icon: CalendarCheck2, group: 'Relations' },
   { id: 'workers', fr: 'Employés / Paie', ar: 'الموظفون والرواتب', en: 'Employees / Payroll', icon: UserCheck, group: 'Relations' },
   { id: 'suppliers', fr: 'Fournisseurs', ar: 'المورّدون', en: 'Suppliers', icon: Building2, group: 'Relations' },
   { id: 'distributors', fr: 'Distributeurs', ar: 'الموزّعون', en: 'Distributors', icon: Truck, group: 'Relations' },
@@ -109,6 +114,7 @@ const PageRenderer: React.FC<{ page: PageId }> = ({ page }) => {
     case 'sales': return <SalesPage />;
     case 'orders': return <OrdersPage />;
     case 'clients': return <ClientsPage />;
+    case 'attendance': return <AttendancePage />;
     case 'workers': return <WorkersPage />;
     case 'suppliers': return <SuppliersPage />;
     case 'distributors': return <DistributorsPage />;
@@ -140,6 +146,7 @@ const ErpShell: React.FC = () => {
     activePage,
     setActivePage,
     canAccessPage,
+    taskPermissions,
     logout,
     state,
     language,
@@ -227,6 +234,17 @@ const ErpShell: React.FC = () => {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [drawerOpen]);
+
+  // Immediately redirect if the Gérant revokes access to the current page
+  useEffect(() => {
+    if (!currentUser) return;
+    if (!canAccessPage(activePage)) {
+      const next = getFirstTaskPage(currentUser, taskPermissions) || 'notifications';
+      if (next !== activePage) {
+        setActivePage(next);
+      }
+    }
+  }, [currentUser, activePage, taskPermissions, canAccessPage, setActivePage]);
 
   if (!currentUser) {
     return (
@@ -530,7 +548,39 @@ const ErpShell: React.FC = () => {
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0 w-full max-w-full overflow-x-hidden relative z-10 pt-[64px] lg:pt-[72px]">
         {/* Active Page Viewport */}
-        <main className="flex-1 w-full max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 pb-24 lg:pb-10 min-w-0">
+        <main className="flex-1 w-full max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 pb-24 lg:pb-10 min-w-0 space-y-4">
+          {currentUser.role !== 'owner' && !getFirstTaskPage(currentUser, taskPermissions) && (
+            <div className="mx-card p-5 border-2 border-[#FF7A00]/35 bg-[#FFF4E8]/70 dark:bg-[#FF7A00]/10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-[#FF7A00] text-white flex items-center justify-center shrink-0">
+                  <Lock className="w-5 h-5" />
+                </div>
+                <div className="space-y-0.5">
+                  <div className="font-bold text-sm text-[#0F2A4A] dark:text-white">
+                    {t(
+                      'Aucune tâche attribuée à votre rôle pour le moment',
+                      'لم يتم إسناد أي مهمة لدورك بعد',
+                      'No tasks assigned to your role yet'
+                    )}
+                  </div>
+                  <p className="text-xs text-[#475569] dark:text-slate-300">
+                    {t(
+                      'Demandez au Gérant de cocher vos tâches dans Paramètres → Rôles & Permissions.',
+                      'اطلب من المدير تفعيل مهامك من الإعدادات ← الأدوار والصلاحيات.',
+                      'Ask the Manager to enable your tasks in Settings → Roles & Permissions.'
+                    )}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={logout}
+                className="mx-btn-outline px-3.5 py-2 text-xs font-semibold shrink-0 cursor-pointer"
+              >
+                {t('Changer de compte', 'تغيير الحساب', 'Switch Account')}
+              </button>
+            </div>
+          )}
           <PageRenderer page={activePage} />
         </main>
       </div>

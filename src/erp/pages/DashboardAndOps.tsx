@@ -475,7 +475,9 @@ export const DashboardPage: React.FC = () => {
 
 /* ---------------- 2. PRODUCTS ---------------- */
 export const ProductsPage: React.FC = () => {
-  const { state, setState, canSeeFinance, isOwner, currentUser, showToast, triggerBackup, addSecurityLog, getStockLevel, setActivePage, focusTarget, clearFocusTarget, language, t } = useApp();
+  const { state, setState, canSeeFinance, isOwner, canDo, logTaskActivity, currentUser, showToast, triggerBackup, addSecurityLog, getStockLevel, setActivePage, focusTarget, clearFocusTarget, language, t } = useApp();
+  const canDeleteProduct = canDo('delete_records');
+  const canEditPrices = canDo('edit_prices');
   const [search, setSearch] = useState('');
   const [sizeFilter, setSizeFilter] = useState<'ALL' | ProductSize>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | ProductStatus>('ALL');
@@ -625,13 +627,13 @@ export const ProductsPage: React.FC = () => {
   };
 
   const deleteProduct = (p: Product) => {
-    if (!isOwner) {
-      showToast(t('Seul le propriétaire peut supprimer un produit', 'يمكن للمالك فقط حذف المنتج', 'Only the owner can delete a product'), 'error');
+    if (!canDeleteProduct) {
+      showToast(t('Seul le Gérant (ou rôle autorisé) peut supprimer un produit', 'يمكن للمالك فقط حذف المنتج', 'Only Manager (or authorized role) can delete a product'), 'error');
       return;
     }
     triggerBackup('Cloud Auto', 'Avant modification');
     setState((prev) => ({ ...prev, products: prev.products.filter((x) => x.id !== p.id) }));
-    addSecurityLog('Suppression Produit', p.name);
+    logTaskActivity('Suppression Produit', `${currentUser?.name || 'Utilisateur'} a supprimé ${p.name}`);
     showToast(t(`${p.name} supprimé (backup sauvegardé)`, `تم حذف ${p.name} (تم حفظ نسخة احتياطية)`, `${p.name} deleted (backup saved)`), 'info');
   };
 
@@ -905,8 +907,8 @@ export const ProductsPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => {
-                        if (!isOwner) {
-                          showToast(t('Accès refusé - Propriétaire seul', 'تم رفض الوصول - المالك فقط', 'Access denied - Owner only'), 'error');
+                        if (!isOwner && !canEditPrices) {
+                          showToast(t('Accès refusé — tâche Modifier Prix non attribuée', 'تم رفض الوصول — تعديل الأسعار غير مسند', 'Access denied — Edit Prices not assigned'), 'error');
                           return;
                         }
                         setEditing(p);
@@ -1157,23 +1159,23 @@ export const ProductsPage: React.FC = () => {
               >
                 <History className="w-3.5 h-3.5" /> {t('Historique', 'السجل', 'History')}
               </button>
-              {isOwner && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => { setEditing(detailProduct); setDetailProduct(null); }}
-                    className="mx-btn-outline px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-1"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" /> {t('Modifier', 'تعديل', 'Edit')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { deleteProduct(detailProduct); setDetailProduct(null); }}
-                    className="ms-auto px-3.5 py-2 rounded-xl border border-red-200 text-red-600 hover:bg-red-50 text-xs font-semibold inline-flex items-center gap-1"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" /> {t('Supprimer', 'حذف', 'Delete')}
-                  </button>
-                </>
+              {(isOwner || canEditPrices) && (
+                <button
+                  type="button"
+                  onClick={() => { setEditing(detailProduct); setDetailProduct(null); }}
+                  className="mx-btn-outline px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-1"
+                >
+                  <Edit3 className="w-3.5 h-3.5" /> {t('Modifier', 'تعديل', 'Edit')}
+                </button>
+              )}
+              {canDeleteProduct && (
+                <button
+                  type="button"
+                  onClick={() => { deleteProduct(detailProduct); setDetailProduct(null); }}
+                  className="ms-auto px-3.5 py-2 rounded-xl border border-red-200 text-red-600 hover:bg-red-50 text-xs font-semibold inline-flex items-center gap-1"
+                >
+                  <Trash2 className="w-3.5 h-3.5" /> {t('Supprimer', 'حذف', 'Delete')}
+                </button>
               )}
             </div>
             </div>

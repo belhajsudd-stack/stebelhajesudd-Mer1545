@@ -1,4 +1,5 @@
 import { AppState } from './types';
+import { DEFAULT_TASK_PERMISSIONS } from './utils/permissions';
 
 export const IMG_SAE40_1L = '/src/assets/images/motorxia_sae40_1l_light_1797937269350.jpg';
 export const IMG_10W40_5L = '/src/assets/images/motorxia_10w40_5l_light_1797937268709.jpg';
@@ -6,6 +7,7 @@ export const IMG_5W30_4L = '/src/assets/images/motorxia_5w30_4l_light_1797937267
 export const IMG_200L_DRUM = '/src/assets/images/motorxia_200l_drum_light_1797937270635.jpg';
 
 export const INITIAL_STATE: AppState = {
+  taskPermissions: DEFAULT_TASK_PERMISSIONS,
   users: [
     {
       id: 'u-owner',

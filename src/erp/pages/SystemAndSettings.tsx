@@ -30,6 +30,9 @@ import { AppState, NotificationItem, PageId, PermissionMatrix, UserAccount, User
 import { nowTimestamp, todayDate } from '../components/Brand';
 import { DiscardConfirmDialog, ModalCloseButton, ModalPortal } from '../components/ModalPortal';
 import { LANGUAGE_OPTIONS, getRoleLabel, translateTerm } from '../i18n';
+import { RolesPermissionsSection } from '../components/RolesPermissionsSection';
+import { DataTransferPanel } from '../components/DataTransferPanel';
+import { getAssignedTasksForRole, getLegacyMatrixForRole } from '../utils/permissions';
 
 const normalizeSearch = (value: string): string =>
   value
@@ -778,8 +781,9 @@ export const SecurityPage: React.FC = () => {
 
 /* ---------------- 26. SETTINGS (OWNER ONLY) ---------------- */
 export const SettingsPage: React.FC = () => {
-  const { state, setState, language, setLanguage, isOwner, triggerBackup, addSecurityLog, showToast, resetDemoData, t } = useApp();
+  const { state, setState, language, setLanguage, isOwner, taskPermissions, triggerBackup, addSecurityLog, showToast, resetDemoData, t } = useApp();
   const s = state.settings;
+  const [settingsTab, setSettingsTab] = useState<'roles' | 'company'>('roles');
   const [newPins, setNewPins] = useState<Record<string, string>>({});
   const [editingUser, setEditingUser] = useState<UserAccount | null>(null);
   const [editDraft, setEditDraft] = useState<{
@@ -942,18 +946,10 @@ export const SettingsPage: React.FC = () => {
               city: editDraft.city.trim() || u.city,
               photo: editDraft.photo,
               blocked: isTargetOwner ? false : editDraft.blocked,
-              permissions: isTargetOwner
-                ? {
-                    dashboard: true,
-                    products: true,
-                    stock: true,
-                    orders: true,
-                    clients: true,
-                    money: true,
-                    salary: true,
-                    settings: true,
-                  }
-                : { ...editDraft.permissions, settings: false },
+              permissions: getLegacyMatrixForRole(
+                isTargetOwner ? 'owner' : editDraft.role,
+                taskPermissions
+              ),
             }
           : u
       ),
@@ -1004,14 +1000,44 @@ export const SettingsPage: React.FC = () => {
         </h1>
         <p className="text-xs sm:text-sm text-[#777777]">
           {t(
-            'Infos société, droits ✅ / ❌, codes PIN, blocage utilisateurs, seuils et TVA',
-            'بيانات الشركة، الصلاحيات ✅ / ❌، رموز PIN، حظر المستخدمين، الحدود والضريبة',
-            'Company info, permissions ✅ / ❌, PIN codes, user blocking, thresholds & VAT'
+            'Rôles & Permissions par tâche, utilisateurs, codes PIN, infos société, seuils et TVA',
+            'الأدوار والصلاحيات حسب المهمة، المستخدمون، رموز PIN، بيانات الشركة والضريبة',
+            'Task-based Roles & Permissions, users, PIN codes, company info, thresholds & VAT'
           )}
         </p>
       </div>
 
+      {/* Export / Import / Copy all localStorage data */}
+      <DataTransferPanel />
+
+      {/* Tabs */}
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={() => setSettingsTab('roles')}
+          className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition-all cursor-pointer ${
+            settingsTab === 'roles' ? 'mx-btn-primary' : 'mx-btn-outline'
+          }`}
+        >
+          <Shield className="w-4 h-4" />
+          <span>{t('Rôles & Permissions', 'الأدوار والصلاحيات', 'Roles & Permissions')}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setSettingsTab('company')}
+          className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition-all cursor-pointer ${
+            settingsTab === 'company' ? 'mx-btn-primary' : 'mx-btn-outline'
+          }`}
+        >
+          <Globe className="w-4 h-4" />
+          <span>{t('Entreprise & Config', 'الشركة والإعدادات', 'Company & Config')}</span>
+        </button>
+      </div>
+
+      {settingsTab === 'roles' && <RolesPermissionsSection />}
+
       {/* Company Info */}
+      {settingsTab === 'company' && (
       <div className="mx-card p-5 space-y-3">
         <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
           {t('Identité Société (auto sur tous les documents)', 'هوية الشركة (تظهر تلقائيًا على جميع الوثائق)', 'Company Identity (auto on all documents)')}
@@ -1030,8 +1056,10 @@ export const SettingsPage: React.FC = () => {
           <label className="space-y-1 sm:col-span-2 lg:col-span-2"><span className="font-semibold text-[#000000]">RIB</span><input placeholder={toComplete} value={s.rib} onChange={(e) => updateSetting('rib', e.target.value)} className="mx-input w-full px-3 py-2 tabular-nums" /></label>
         </div>
       </div>
+      )}
 
       {/* Thresholds, TVA, Notifications & Display */}
+      {settingsTab === 'company' && (
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="mx-card p-5 space-y-3 text-xs">
           <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
@@ -1107,13 +1135,24 @@ export const SettingsPage: React.FC = () => {
           </div>
         </div>
       </div>
+      )}
 
-      {/* Users & Permissions Matrix — Cards on mobile, Table on desktop */}
+      {/* Users & Accounts — always shown in Rôles & Permissions tab */}
+      {settingsTab === 'roles' && (
       <div className="mx-card p-4 sm:p-5 space-y-3 min-w-0">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
-            {t('Utilisateurs & Permissions (cliquez ✅ / ❌ pour modifier)', 'المستخدمون والصلاحيات (اضغط ✅ / ❌ للتعديل)', 'Users & Permissions (click ✅ / ❌ to edit)')}
-          </h2>
+          <div>
+            <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
+              {t('Comptes Utilisateurs & Codes PIN', 'حسابات المستخدمين ورموز PIN', 'User Accounts & PIN Codes')}
+            </h2>
+            <p className="text-[11px] text-[#64748B]">
+              {t(
+                'Modifiez les noms, rôles, PINs ou bloquez un compte. Les tâches affichées suivent la grille ci-dessus.',
+                'عدّل الأسماء والأدوار ورموز PIN أو احظر حسابًا. المهام تتبع الجدول أعلاه.',
+                'Edit names, roles, PINs or block an account. Displayed tasks follow the matrix above.'
+              )}
+            </p>
+          </div>
           <button onClick={saveAllSettings} className="mx-btn-primary py-2 px-5 text-xs font-semibold">
             {t('Sauvegarder', 'حفظ', 'Save')}
           </button>
@@ -1158,18 +1197,29 @@ export const SettingsPage: React.FC = () => {
                   <span className="text-[11px] font-semibold text-[#1A3A7A] shrink-0">{t('Maître', 'الرئيسي', 'Master')}</span>
                 )}
               </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                {permKeys.map((k) => (
-                  <button
-                    key={k}
-                    disabled={u.role === 'owner' || k === 'settings'}
-                    onClick={() => togglePerm(u, k)}
-                    className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-white dark:bg-white/10 border border-[#E2EAF4] dark:border-white/10 text-[11px] disabled:opacity-70"
-                  >
-                    <span className="truncate">{translateTerm(k, language)}</span>
-                    <span>{u.role === 'owner' ? '✅' : k === 'settings' ? '❌' : u.permissions[k] ? '✅' : '❌'}</span>
-                  </button>
-                ))}
+              <div className="flex flex-wrap gap-1.5">
+                {u.role === 'owner' ? (
+                  <span className="px-2.5 py-1 rounded-full bg-[#0F2A4A] text-white text-[10px] font-semibold">
+                    {t('Toutes les tâches (Maître)', 'كل المهام (المدير)', 'All tasks (Master)')}
+                  </span>
+                ) : (() => {
+                  const assigned = getAssignedTasksForRole(u.role, taskPermissions);
+                  if (assigned.length === 0) {
+                    return (
+                      <span className="px-2.5 py-1 rounded-full bg-[#E2EAF4]/70 text-[#64748B] text-[10px] font-semibold">
+                        {t('Aucune tâche attribuée', 'بدون مهام مسندة', 'No tasks assigned')}
+                      </span>
+                    );
+                  }
+                  return assigned.map((def) => (
+                    <span
+                      key={def.key}
+                      className="px-2.5 py-1 rounded-full bg-[#FF7A00]/15 text-[#C2410C] dark:text-[#FF9B3D] border border-[#FF7A00]/30 text-[10px] font-semibold"
+                    >
+                      {t(def.label, def.arLabel, def.enLabel)}
+                    </span>
+                  ));
+                })()}
               </div>
               <div className="flex items-center gap-2 pt-2 border-t border-[#E2EAF4] dark:border-white/10">
                 <span className="text-[#64748B] shrink-0">{t('Nouveau PIN', 'رمز PIN جديد', 'New PIN')}:</span>
@@ -1191,13 +1241,15 @@ export const SettingsPage: React.FC = () => {
             <thead>
               <tr className="border-b border-[#E2EAF4] text-[#777777]">
                 <th className="py-2 pe-3 text-start">{t('Utilisateur / Rôle', 'المستخدم / الدور', 'User / Role')}</th>
-                {permKeys.map((k) => <th key={k} className="py-2 px-1.5 text-center">{translateTerm(k, language)}</th>)}
+                <th className="py-2 px-2 text-start">{t('Tâches actives', 'المهام المفعّلة', 'Active tasks')}</th>
                 <th className="py-2 px-2 text-start">{t('Nouveau PIN', 'رمز PIN جديد', 'New PIN')}</th>
                 <th className="py-2 ps-2 text-end">{t('Statut', 'الحالة', 'Status')}</th>
               </tr>
             </thead>
             <tbody>
-              {state.users.map((u) => (
+              {state.users.map((u) => {
+                const assigned = u.role === 'owner' ? [] : getAssignedTasksForRole(u.role, taskPermissions);
+                return (
                 <tr key={u.id} className="border-b border-[#F2F6FC] last:border-0">
                   <td className="py-3 pe-3">
                     <div className="flex items-center gap-2.5">
@@ -1215,7 +1267,7 @@ export const SettingsPage: React.FC = () => {
                             type="button"
                             onClick={() => openProfileEditor(u)}
                             title={t('Modifier le profil', 'تعديل الملف', 'Edit profile')}
-                            className="w-6 h-6 rounded-full bg-[#F2F6FC] hover:bg-[#E2EAF4] text-[#1A3A7A] inline-flex items-center justify-center shrink-0"
+                            className="w-6 h-6 rounded-full bg-[#F2F6FC] hover:bg-[#E2EAF4] text-[#1A3A7A] inline-flex items-center justify-center shrink-0 cursor-pointer"
                           >
                             <Pencil className="w-3 h-3" />
                           </button>
@@ -1224,22 +1276,28 @@ export const SettingsPage: React.FC = () => {
                       </div>
                     </div>
                   </td>
-                  {permKeys.map((k) => (
-                    <td key={k} className="py-3 px-1.5 text-center">
-                      <button
-                        disabled={u.role === 'owner' || k === 'settings'}
-                        onClick={() => togglePerm(u, k)}
-                        className="text-sm disabled:opacity-70 hover:scale-110 transition-transform"
-                        title={
-                          u.role !== 'owner' && k === 'settings'
-                            ? t('Accès refusé - Propriétaire seul', 'تم رفض الوصول - المالك فقط', 'Access denied - Owner only')
-                            : t(`Basculer ${k}`, `تبديل ${translateTerm(k, language)}`, `Toggle ${translateTerm(k, language)}`)
-                        }
-                      >
-                        {u.role === 'owner' ? '✅' : k === 'settings' ? '❌' : u.permissions[k] ? '✅' : '❌'}
-                      </button>
-                    </td>
-                  ))}
+                  <td className="py-3 px-2">
+                    <div className="flex flex-wrap gap-1">
+                      {u.role === 'owner' ? (
+                        <span className="px-2.5 py-0.5 rounded-full bg-[#0F2A4A] text-white text-[10px] font-semibold">
+                          {t('Toutes les tâches (Maître)', 'كل المهام (المدير)', 'All tasks (Master)')}
+                        </span>
+                      ) : assigned.length === 0 ? (
+                        <span className="px-2.5 py-0.5 rounded-full bg-[#F2F6FC] text-[#64748B] text-[10px] font-semibold">
+                          {t('Aucune tâche', 'بدون مهام', 'No tasks')}
+                        </span>
+                      ) : (
+                        assigned.map((def) => (
+                          <span
+                            key={def.key}
+                            className="px-2 py-0.5 rounded-full bg-[#FF7A00]/15 text-[#C2410C] dark:text-[#FF9B3D] border border-[#FF7A00]/25 text-[10px] font-semibold"
+                          >
+                            {t(def.label, def.arLabel, def.enLabel)}
+                          </span>
+                        ))
+                      )}
+                    </div>
+                  </td>
                   <td className="py-3 px-2">
                     <div className="flex items-center gap-1">
                       <input
@@ -1266,17 +1324,21 @@ export const SettingsPage: React.FC = () => {
                     )}
                   </td>
                 </tr>
-              ))}
+              );
+              })}
             </tbody>
           </table>
         </div>
       </div>
+      )}
 
+      {settingsTab === 'company' && (
       <div className="flex justify-end">
         <button onClick={resetDemoData} className="mx-btn-outline px-4 py-2 text-xs font-semibold text-[#FF7A00] border-[#C7D6EA]">
           {t('Réinitialiser données démo', 'إعادة تعيين البيانات التجريبية', 'Reset Demo Data')}
         </button>
       </div>
+      )}
 
       {/* Owner-only User / Employee Profile Editor Modal */}
       {editingUser && editDraft && (
@@ -1409,27 +1471,12 @@ export const SettingsPage: React.FC = () => {
             </div>
 
             {editingUser.role !== 'owner' && (
-              <div className="space-y-2 pt-1">
-                <div className="font-semibold text-[#000000] dark:text-white">{t('Permissions', 'الصلاحيات', 'Permissions')}</div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                  {permKeys.map((k) => (
-                    <button
-                      key={k}
-                      type="button"
-                      disabled={k === 'settings'}
-                      onClick={() =>
-                        setEditDraft({
-                          ...editDraft,
-                          permissions: { ...editDraft.permissions, [k]: !editDraft.permissions[k] },
-                        })
-                      }
-                      className="px-2 py-1.5 rounded-lg bg-[#F8FAFD] border border-[#E2EAF4] flex items-center justify-between text-[11px] disabled:opacity-60"
-                    >
-                      <span className="truncate">{translateTerm(k, language)}</span>
-                      <span>{k === 'settings' ? '❌' : editDraft.permissions[k] ? '✅' : '❌'}</span>
-                    </button>
-                  ))}
-                </div>
+              <div className="p-3 rounded-xl bg-[#F8FAFD] border border-[#E2EAF4] text-[11px] text-[#475569]">
+                {t(
+                  'Les tâches accessibles à cet utilisateur dépendent de son rôle dans la grille Rôles & Permissions.',
+                  'المهام المتاحة لهذا المستخدم تعتمد على دوره في جدول الأدوار والصلاحيات.',
+                  'Accessible tasks follow this user’s role in the Roles & Permissions matrix.'
+                )}
               </div>
             )}
 

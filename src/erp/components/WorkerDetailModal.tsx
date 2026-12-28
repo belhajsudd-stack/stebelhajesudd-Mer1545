@@ -36,6 +36,7 @@ import {
 interface WorkerDetailModalProps {
   worker: Worker;
   isOwner: boolean;
+  canMarkAttendance?: boolean;
   canSeeSalaries: boolean;
   isWorkerSelf: boolean;
   onClose: () => void;
@@ -52,6 +53,7 @@ interface WorkerDetailModalProps {
 export const WorkerDetailModal: React.FC<WorkerDetailModalProps> = ({
   worker,
   isOwner,
+  canMarkAttendance,
   canSeeSalaries,
   isWorkerSelf,
   onClose,
@@ -453,7 +455,7 @@ export const WorkerDetailModal: React.FC<WorkerDetailModalProps> = ({
                   </div>
                 )}
 
-                {isOwner && (
+                {(canMarkAttendance ?? isOwner) && (
                   <div className="space-y-1.5 pt-1">
                     <div className="text-[10px] font-bold text-[#64748B] dark:text-slate-300">
                       Statut aujourd&apos;hui

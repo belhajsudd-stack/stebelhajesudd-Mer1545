@@ -8,11 +8,25 @@ import {
   PageId,
   PermissionMatrix,
   Product,
+  TaskPermissionKey,
+  TaskPermissionsMap,
   UserAccount,
   UserRole,
 } from './types';
 import { INITIAL_STATE } from './seedData';
 import { nowTimestamp } from './components/Brand';
+import {
+  DEFAULT_TASK_PERMISSIONS,
+  buildActorLabel,
+  canRoleAccessPageWithTasks,
+  formatShortTime,
+  getFirstTaskPage,
+  getLegacyMatrixForRole,
+  getRoleShortTitle,
+  getTaskDef,
+  hasTaskPermission,
+  normalizeTaskPermissions,
+} from './utils/permissions';
 import {
   getSavedLanguage,
   isRtlLanguage,
@@ -51,6 +65,11 @@ interface AppContextValue {
   loginWithPin: (pin: string, method?: 'PIN' | 'Empreinte') => { ok: boolean; error?: string };
   logout: () => void;
   canAccessPage: (page: PageId, user?: UserAccount | null) => boolean;
+  canDo: (task: TaskPermissionKey, user?: UserAccount | null) => boolean;
+  taskPermissions: TaskPermissionsMap;
+  toggleTaskPermission: (task: TaskPermissionKey, role: UserRole) => void;
+  resetTaskPermissionsToOwnerOnly: () => void;
+  logTaskActivity: (action: string, details: string) => void;
   canSeeFinance: boolean; // Profit, purchase prices, expenses, net profit
   canSeeSalaries: boolean;
   isOwner: boolean;
@@ -75,61 +94,20 @@ interface AppContextValue {
 
 const AppContext = createContext<AppContextValue | null>(null);
 
-export const canUserAccessPage = (user: UserAccount | null, page: PageId): boolean => {
-  if (!user || user.blocked) return false;
-  if (user.role === 'owner') return true;
-  if (page === 'settings' || page === 'advice' || page === 'growth-2027' || page === 'backup') {
-    return false;
-  }
+export const canUserAccessPage = (
+  user: UserAccount | null,
+  page: PageId,
+  taskPermissions: TaskPermissionsMap = DEFAULT_TASK_PERMISSIONS
+): boolean => canRoleAccessPageWithTasks(user, page, taskPermissions);
 
-  // Strictly enforce explicit permission flags for controlled areas
-  if (page === 'dashboard') return Boolean(user.permissions.dashboard);
-  if (page === 'products') return Boolean(user.permissions.products);
-  if (page === 'stock') return Boolean(user.permissions.stock);
-  if (page === 'orders') return Boolean(user.permissions.orders);
-  if (page === 'clients') return Boolean(user.permissions.clients);
-  if (page === 'caisse' || page === 'expenses' || page === 'debts' || page === 'reports') {
-    return Boolean(user.permissions.money);
-  }
-  if (page === 'workers') {
-    // Workers can open their own read-only profile sheet; salary figures are gated separately
-    return user.role === 'worker' || Boolean(user.permissions.salary);
-  }
-
-  switch (user.role) {
-    case 'driver':
-      return ['delivery', 'notifications', 'notes', 'security'].includes(page);
-    case 'warehouse':
-      return ['notifications', 'notes', 'security'].includes(page);
-    case 'worker':
-      return ['notifications', 'notes', 'security'].includes(page);
-    case 'commercial':
-      return ['sales', 'targets', 'delivery', 'notifications', 'notes', 'security'].includes(page);
-    case 'secretary':
-      return [
-        'sales',
-        'documents',
-        'returns',
-        'delivery',
-        'printing',
-        'notifications',
-        'notes',
-        'security',
-      ].includes(page);
-    default:
-      return false;
-  }
-};
-
-export const defaultLandingPage = (role: UserRole): PageId => {
-  switch (role) {
-    case 'owner': return 'dashboard';
-    case 'secretary': return 'orders';
-    case 'commercial': return 'targets';
-    case 'driver': return 'delivery';
-    case 'warehouse': return 'stock';
-    case 'worker': return 'workers';
-  }
+export const defaultLandingPage = (
+  role: UserRole,
+  taskPermissions: TaskPermissionsMap = DEFAULT_TASK_PERMISSIONS,
+  user?: UserAccount | null
+): PageId => {
+  if (role === 'owner') return 'dashboard';
+  const dummyUser = user || ({ role, blocked: false } as UserAccount);
+  return getFirstTaskPage(dummyUser, taskPermissions) || 'notifications';
 };
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -155,32 +133,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               ? 'STE BELHAJ SUD - Backup'
               : rawSettings.driveFolder,
         };
+        const taskPermissions = normalizeTaskPermissions(parsed.taskPermissions);
         const rawUsers = Array.isArray(parsed.users) && parsed.users.length > 0 ? parsed.users : INITIAL_STATE.users;
-        const normalizedUsers: UserAccount[] = rawUsers.map((u) => {
-          if (u.role === 'owner') {
-            return {
-              ...u,
-              blocked: false,
-              permissions: {
-                dashboard: true,
-                products: true,
-                stock: true,
-                orders: true,
-                clients: true,
-                money: true,
-                salary: true,
-                settings: true,
-              },
-            };
-          }
-          return {
-            ...u,
-            permissions: {
-              ...u.permissions,
-              settings: false,
-            },
-          };
-        });
+        const normalizedUsers: UserAccount[] = rawUsers.map((u) => ({
+          ...u,
+          blocked: u.role === 'owner' ? false : Boolean(u.blocked),
+          permissions: getLegacyMatrixForRole(u.role, taskPermissions),
+        }));
         const rawProducts = Array.isArray(parsed.products) ? parsed.products : INITIAL_STATE.products;
         // Always purge corrupted OCR products like "MOTORXIA W-40 CH-4/5J"
         const removedBadIds = new Set<string>();
@@ -252,6 +211,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return {
           ...INITIAL_STATE,
           ...parsed,
+          taskPermissions,
           products: cleanedProducts,
           stockMovements: cleanedMovements,
           users: normalizedUsers,
@@ -286,6 +246,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const language: Language = normalizeLanguage(state.settings.language);
   const currentUser = state.users.find((u) => u.id === currentUserId) || null;
+  const taskPermissions = normalizeTaskPermissions(state.taskPermissions);
 
   useEffect(() => {
     try {
@@ -329,6 +290,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Global History API navigation + double-back-to-exit refs
   const activePageRef = useRef<PageId>(activePage);
   const currentUserRef = useRef<UserAccount | null>(currentUser);
+  const taskPermissionsRef = useRef<TaskPermissionsMap>(taskPermissions);
   const languageRef = useRef<Language>(language);
   const depthRef = useRef<number>(1);
   const lastBackPressRef = useRef<number>(0);
@@ -338,6 +300,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   activePageRef.current = activePage;
   currentUserRef.current = currentUser;
+  taskPermissionsRef.current = taskPermissions;
   languageRef.current = language;
 
   const registerBackInterceptor = useCallback((fn: () => boolean) => {
@@ -399,7 +362,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // 2) Normal in-app back/forward navigation between pages
       if (nextState?.__sbsNav && !nextState.isSentinel && nextState.page) {
         const user = currentUserRef.current;
-        if (user && canUserAccessPage(user, nextState.page)) {
+        if (user && canUserAccessPage(user, nextState.page, taskPermissionsRef.current)) {
           resetExitAttempt();
           depthRef.current = Math.max(1, nextState.depth ?? 1);
           setActivePageRaw(nextState.page);
@@ -411,7 +374,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // 3) Reached the root sentinel — if logged in on a non-home page, return home first
       const user = currentUserRef.current;
       if (user) {
-        const home = defaultLandingPage(user.role);
+        const home = defaultLandingPage(user.role, taskPermissionsRef.current, user);
         if (activePageRef.current !== home) {
           resetExitAttempt();
           depthRef.current = 1;
@@ -477,9 +440,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [resetExitAttempt, showToast]);
 
   const setActivePage = (page: PageId) => {
-    if (currentUser && !canUserAccessPage(currentUser, page)) {
+    if (currentUser && !canUserAccessPage(currentUser, page, taskPermissions)) {
       showToast(
-        tr(language, 'Accès refusé - Propriétaire seul', 'تم رفض الوصول - المالك فقط', 'Access denied - Owner only'),
+        tr(language, 'Accès refusé — tâche non attribuée', 'تم رفض الوصول — المهمة غير مسندة', 'Access denied — task not assigned'),
         'error'
       );
       return;
@@ -517,7 +480,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
     }
     const ts = nowTimestamp();
-    const landing = defaultLandingPage(user.role);
+    const landing = defaultLandingPage(user.role, taskPermissions, user);
     resetExitAttempt();
     allowExitRef.current = false;
     setCurrentUserId(user.id);
@@ -580,14 +543,140 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         {
           id: `sl-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
           timestamp: nowTimestamp(),
-          user: currentUser.name,
+          user: buildActorLabel(currentUser),
           role: currentUser.role,
           action,
           details,
         },
-        ...prev.securityLogs.slice(0, 99),
+        ...prev.securityLogs.slice(0, 149),
       ],
     }));
+  };
+
+  const logTaskActivity = (action: string, details: string) => {
+    if (!currentUser) return;
+    const actor = buildActorLabel(currentUser);
+    const shortTime = formatShortTime();
+    setState((prev) => ({
+      ...prev,
+      securityLogs: [
+        {
+          id: `sl-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          timestamp: nowTimestamp(),
+          user: actor,
+          role: currentUser.role,
+          action,
+          details: details.includes('à ') ? details : `${details} à ${shortTime}`,
+        },
+        ...prev.securityLogs.slice(0, 149),
+      ],
+    }));
+  };
+
+  const toggleTaskPermission = (task: TaskPermissionKey, role: UserRole) => {
+    if (currentUser?.role !== 'owner') {
+      showToast(
+        tr(language, 'Accès refusé - Propriétaire seul', 'تم رفض الوصول - المالك فقط', 'Access denied - Owner only'),
+        'error'
+      );
+      return;
+    }
+    if (role === 'owner') return;
+    const def = getTaskDef(task);
+    const roleShort = getRoleShortTitle(role);
+    const actor = buildActorLabel(currentUser);
+    const shortTime = formatShortTime();
+    let added = false;
+    setState((prev) => {
+      const currentMap = normalizeTaskPermissions(prev.taskPermissions);
+      const list = new Set<UserRole>(currentMap[task]);
+      if (list.has(role)) {
+        list.delete(role);
+        added = false;
+      } else {
+        list.add(role);
+        added = true;
+      }
+      list.add('owner');
+      const nextMap: TaskPermissionsMap = {
+        ...currentMap,
+        [task]: Array.from(list),
+      };
+      return {
+        ...prev,
+        taskPermissions: nextMap,
+        users: prev.users.map((u) => ({
+          ...u,
+          permissions: getLegacyMatrixForRole(u.role, nextMap),
+        })),
+        securityLogs: [
+          {
+            id: `sl-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+            timestamp: nowTimestamp(),
+            user: actor,
+            role: currentUser.role,
+            action: 'Rôles & Permissions',
+            details: added
+              ? `${actor} a donné « ${def.label} » à ${roleShort} à ${shortTime}`
+              : `${actor} a retiré « ${def.label} » à ${roleShort} à ${shortTime}`,
+          },
+          ...prev.securityLogs.slice(0, 149),
+        ],
+      };
+    });
+    showToast(
+      added
+        ? t(
+            `${roleShort} peut maintenant faire : ${def.label}`,
+            `يمكن لـ ${roleShort} الآن تنفيذ: ${def.arLabel}`,
+            `${roleShort} can now do: ${def.enLabel}`
+          )
+        : t(
+            `Tâche retirée de ${roleShort} : ${def.label}`,
+            `تم سحب المهمة من ${roleShort}: ${def.arLabel}`,
+            `Task removed from ${roleShort}: ${def.enLabel}`
+          ),
+      'info'
+    );
+  };
+
+  const resetTaskPermissionsToOwnerOnly = () => {
+    if (currentUser?.role !== 'owner') {
+      showToast(
+        tr(language, 'Accès refusé - Propriétaire seul', 'تم رفض الوصول - المالك فقط', 'Access denied - Owner only'),
+        'error'
+      );
+      return;
+    }
+    const actor = buildActorLabel(currentUser);
+    const shortTime = formatShortTime();
+    setState((prev) => ({
+      ...prev,
+      taskPermissions: DEFAULT_TASK_PERMISSIONS,
+      users: prev.users.map((u) => ({
+        ...u,
+        permissions: getLegacyMatrixForRole(u.role, DEFAULT_TASK_PERMISSIONS),
+      })),
+      securityLogs: [
+        {
+          id: `sl-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          timestamp: nowTimestamp(),
+          user: actor,
+          role: currentUser.role,
+          action: 'Rôles & Permissions',
+          details: `${actor} a réinitialisé toutes les tâches (Gérant seul) à ${shortTime}`,
+        },
+        ...prev.securityLogs.slice(0, 149),
+      ],
+    }));
+    showToast(
+      t(
+        'Toutes les tâches sont réservées au Gérant seul',
+        'تم قصر جميع المهام على المدير فقط',
+        'All tasks reset to Manager only'
+      ),
+      'success'
+    );
   };
 
   const triggerBackup = (destination: BackupEntry['destination'], trigger: BackupEntry['trigger']) => {
@@ -767,8 +856,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
     return false;
   };
+  const canDo = (task: TaskPermissionKey, u: UserAccount | null = currentUser) =>
+    hasTaskPermission(u, taskPermissions, task);
   const canSeeFinance = Boolean(isOwner || currentUser?.permissions.money);
-  const canSeeSalaries = Boolean(isOwner || currentUser?.permissions.salary);
+  const canSeeSalaries = hasTaskPermission(currentUser, taskPermissions, 'salary');
 
   return (
     <AppContext.Provider
@@ -783,7 +874,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         clearFocusTarget,
         loginWithPin,
         logout,
-        canAccessPage: (page, u = currentUser) => canUserAccessPage(u, page),
+        canAccessPage: (page, u = currentUser) => canUserAccessPage(u, page, taskPermissions),
+        canDo,
+        taskPermissions,
+        toggleTaskPermission,
+        resetTaskPermissionsToOwnerOnly,
+        logTaskActivity,
         canSeeFinance,
         canSeeSalaries,
         isOwner,

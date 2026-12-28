@@ -4,6 +4,7 @@ import { useApp } from '../store';
 import { PermissionMatrix, UserAccount } from '../types';
 import { getRoleLabel, translateTerm } from '../i18n';
 import { DiscardConfirmDialog, ModalCloseButton, ModalPortal } from './ModalPortal';
+import { DataTransferPanel } from './DataTransferPanel';
 
 interface ProfileModalProps {
   open: boolean;
@@ -113,7 +114,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ open, onClose }) => 
       <form
         onSubmit={handleSave}
         onClick={(e) => e.stopPropagation()}
-        className="mx-card w-full max-w-md max-h-[calc(100dvh-16px)] sm:max-h-[90vh] flex flex-col overflow-hidden text-xs shadow-2xl"
+        className="mx-card w-full max-w-xl max-h-[calc(100dvh-16px)] sm:max-h-[90vh] flex flex-col overflow-hidden text-xs shadow-2xl"
       >
         <div className="sticky top-0 z-10 shrink-0 px-5 sm:px-6 py-4 bg-white dark:bg-[#163063] border-b border-[#E8ECF1] flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
@@ -130,6 +131,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ open, onClose }) => 
           />
         </div>
         <div className="flex-1 min-h-0 overflow-y-auto p-5 sm:p-6 space-y-4">
+
+        {isOwner && <DataTransferPanel compact />}
 
         {isOwner && (
           <div className="p-3 rounded-xl bg-[#FFF4E8] border border-[#FF7A00]/35 text-[#0F2A4A] font-semibold flex items-center gap-2">

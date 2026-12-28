@@ -77,6 +77,7 @@ interface ClientDetailModalProps {
   returns: ReturnRecord[];
   onClose: () => void;
   onEdit: (client: Client) => void;
+  canDelete?: boolean;
   onDelete: (client: Client) => void;
   onNewSale: (client: Client) => void;
   onRecordPayment: (
@@ -95,6 +96,7 @@ export const ClientDetailModal: React.FC<ClientDetailModalProps> = ({
   returns,
   onClose,
   onEdit,
+  canDelete = true,
   onDelete,
   onNewSale,
   onRecordPayment,
@@ -301,13 +303,15 @@ export const ClientDetailModal: React.FC<ClientDetailModalProps> = ({
                 <History className="w-3.5 h-3.5" /> Historique complet
               </button>
 
-              <button
-                type="button"
-                onClick={() => onDelete(client)}
-                className="px-3 py-2.5 rounded-[12px] bg-red-50 hover:bg-red-600 text-red-600 hover:text-white border border-red-200 dark:bg-red-500/15 dark:border-red-400/30 dark:text-red-300 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" /> Supprimer
-              </button>
+              {canDelete && (
+                <button
+                  type="button"
+                  onClick={() => onDelete(client)}
+                  className="px-3 py-2.5 rounded-[12px] bg-red-50 hover:bg-red-600 text-red-600 hover:text-white border border-red-200 dark:bg-red-500/15 dark:border-red-400/30 dark:text-red-300 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" /> Supprimer
+                </button>
+              )}
             </div>
 
             {/* Debt / Plafond Progress Card */}

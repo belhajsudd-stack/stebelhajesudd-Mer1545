@@ -283,6 +283,8 @@ export const ClientsPage: React.FC = () => {
     state,
     setState,
     currentUser,
+    canDo,
+    logTaskActivity,
     focusTarget,
     setFocusTarget,
     clearFocusTarget,
@@ -293,6 +295,7 @@ export const ClientsPage: React.FC = () => {
     t,
     language,
   } = useApp();
+  const canDeleteClients = canDo('delete_records');
 
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<'ALL' | ClientType>('ALL');
@@ -364,14 +367,18 @@ export const ClientsPage: React.FC = () => {
   };
 
   const handleConfirmDeleteClient = (target: Client) => {
+    if (!canDeleteClients) {
+      showToast(t('Seul le Gérant (ou rôle autorisé) peut supprimer un client', 'المدير فقط يمكنه حذف العميل', 'Only Manager (or authorized role) can delete a client'), 'error');
+      return;
+    }
     setState((prev) => ({
       ...prev,
       clients: prev.clients.filter((c) => c.id !== target.id),
     }));
     if (detailClientId === target.id) setDetailClientId(null);
-    addSecurityLog(
+    logTaskActivity(
       'Suppression Client',
-      `${target.name} (${target.purchasesCount} achats, dette ${formatMAD(target.debt)})`
+      `${currentUser?.name || 'Utilisateur'} a supprimé le client ${target.name} (dette ${formatMAD(target.debt)})`
     );
     triggerBackup('Cloud Auto', 'Vente / Stock');
     setDeleteTarget(null);
@@ -633,18 +640,20 @@ export const ClientsPage: React.FC = () => {
                     >
                       <Edit3 className="w-3.5 h-3.5" />
                     </button>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setDeleteTarget(c);
-                      }}
-                      title="Supprimer"
-                      aria-label={`Supprimer ${c.name}`}
-                      className="p-1.5 rounded-[9px] bg-red-50 hover:bg-red-600 text-red-600 hover:text-white transition-colors cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    {canDeleteClients && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setDeleteTarget(c);
+                        }}
+                        title="Supprimer"
+                        aria-label={`Supprimer ${c.name}`}
+                        className="p-1.5 rounded-[9px] bg-red-50 hover:bg-red-600 text-red-600 hover:text-white transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -674,6 +683,7 @@ export const ClientsPage: React.FC = () => {
           returns={state.returns}
           onClose={() => setDetailClientId(null)}
           onEdit={(c) => setFormModal({ mode: 'edit', client: c })}
+          canDelete={canDeleteClients}
           onDelete={(c) => setDeleteTarget(c)}
           onNewSale={handleNewSaleForClient}
           onRecordPayment={handleRecordPayment}
@@ -707,16 +717,19 @@ export const WorkersPage: React.FC = () => {
     setState,
     currentUser,
     isOwner,
+    canDo,
     canSeeSalaries,
     requireOwner,
     focusTarget,
     clearFocusTarget,
     addSecurityLog,
+    logTaskActivity,
     triggerBackup,
     showToast,
     t,
     language,
   } = useApp();
+  const canMarkAttendance = canDo('attendance');
 
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<'ALL' | WorkerType>('ALL');
@@ -819,8 +832,14 @@ export const WorkersPage: React.FC = () => {
   };
 
   const setWorkerStatus = (worker: Worker, nextStatus: WorkerStatus) => {
-    if (!requireOwner()) return;
+    if (!canMarkAttendance) {
+      showToast(t('Accès refusé — tâche Présence / Absence non attribuée', 'تم رفض الوصول — مهمة الحضور غير مسندة', 'Access denied — Attendance task not assigned'), 'error');
+      return;
+    }
     const today = todayDate();
+    const now = new Date();
+    const shortTime = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    const actor = currentUser ? `${currentUser.roleLabel} ${currentUser.name}` : 'Utilisateur';
     setState((prev) => ({
       ...prev,
       workers: prev.workers.map((w) => {
@@ -838,11 +857,22 @@ export const WorkersPage: React.FC = () => {
           status: nextStatus,
           presentToday: nextStatus === 'Présent',
           daysWorked: Math.max(0, (w.daysWorked || 0) + daysDelta),
-          attendanceLog: [{ date: today, status: nextStatus }, ...prevLog],
+          attendanceLog: [
+            {
+              date: today,
+              status: nextStatus,
+              time: shortTime,
+              markedBy: currentUser?.name,
+              markedByRole: currentUser?.roleLabel,
+            },
+            ...prevLog,
+          ],
         };
       }),
     }));
-    showToast(`Statut de ${worker.name} : ${nextStatus}`, 'info');
+    const logMsg = `${actor} a marqué ${worker.name} ${nextStatus} à ${shortTime}`;
+    logTaskActivity('Présence / Absence', logMsg);
+    showToast(logMsg, 'info');
   };
 
   const commitAdvance = () => {
@@ -1113,7 +1143,7 @@ export const WorkersPage: React.FC = () => {
                     </div>
                   </div>
                 </div>
-                {isOwner ? (
+                {canMarkAttendance ? (
                   <button
                     type="button"
                     onClick={(e) => {
@@ -1292,6 +1322,7 @@ export const WorkersPage: React.FC = () => {
         <WorkerDetailModal
           worker={detailWorker}
           isOwner={isOwner}
+          canMarkAttendance={canMarkAttendance}
           canSeeSalaries={canSeeSalaries}
           isWorkerSelf={isWorkerRole && detailWorker.id === currentUser?.workerId}
           onClose={() => setDetailWorkerId(null)}

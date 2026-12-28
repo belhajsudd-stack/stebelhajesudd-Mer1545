@@ -452,12 +452,13 @@ export const ReportsPage: React.FC = () => {
 
 /* ---------------- 20. PRICE REVIEW ---------------- */
 export const PriceReviewPage: React.FC = () => {
-  const { state, setState, isOwner, currentUser, triggerBackup, addSecurityLog, showToast, t, language } = useApp();
+  const { state, setState, canDo, logTaskActivity, currentUser, triggerBackup, showToast, t, language } = useApp();
+  const canEditPrices = canDo('edit_prices');
   const [draftSale, setDraftSale] = useState<Record<string, number>>({});
 
   const applyPrice = (id: string) => {
-    if (!isOwner) {
-      showToast(t('Seul le propriétaire peut modifier les prix', 'المالك فقط يمكنه تعديل الأسعار', 'Only the owner can modify prices'), 'error');
+    if (!canEditPrices) {
+      showToast(t('Seul le Gérant (ou rôle autorisé) peut modifier les prix', 'المالك فقط يمكنه تعديل الأسعار', 'Only Manager (or authorized role) can modify prices'), 'error');
       return;
     }
     const p = state.products.find((x) => x.id === id);
@@ -485,7 +486,7 @@ export const PriceReviewPage: React.FC = () => {
       ],
       settings: { ...prev.settings, site1SyncedAt: ts },
     }));
-    addSecurityLog('Changement Prix', `${p.name} : ${p.salePrice} → ${nextSale} DH`);
+    logTaskActivity('Changement Prix', `${currentUser?.name || 'Utilisateur'} a changé le prix de ${p.name} : ${p.salePrice} → ${nextSale} DH`);
     showToast(
       t(
         `Prix mis à jour & synchronisé avec Site 1 (${formatMAD(nextSale)})`,

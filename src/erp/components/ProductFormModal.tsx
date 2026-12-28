@@ -196,7 +196,8 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   onSaveDraft,
   onBulkExtracted,
 }) => {
-  const { state, setState, currentUser, isOwner, showToast, triggerBackup, addSecurityLog, registerBackInterceptor } = useApp();
+  const { state, setState, currentUser, isOwner, canDo, showToast, triggerBackup, addSecurityLog, registerBackInterceptor } = useApp();
+  const canEditPrices = canDo('edit_prices');
   const isEditing = Boolean(initialProduct.id);
 
   // Refs
@@ -1056,8 +1057,8 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       techSheetMime: techSheetMime || undefined,
       techSheetSize: techSheetUrl && techSheetSize ? techSheetSize : undefined,
       techSheetVisibility: techSheetUrl ? techSheetVisibility : undefined,
-      purchasePrice: isOwner ? resolvedPurchasePrice : initialProduct.purchasePrice || 0,
-      salePrice: resolvedSalePrice,
+      purchasePrice: canEditPrices ? resolvedPurchasePrice : initialProduct.purchasePrice || 0,
+      salePrice: canEditPrices ? resolvedSalePrice : initialProduct.salePrice || 0,
       tvaRate: isOwner ? tvaRate : initialProduct.tvaRate ?? 20,
       promoPrice: isOwner && promoPrice ? Number(promoPrice) : undefined,
       promoStart: isOwner && promoStart ? promoStart : undefined,
@@ -1367,11 +1368,13 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                     step="0.01"
                     placeholder="Prix à compléter"
                     value={salePrice || ''}
+                    disabled={!canEditPrices && Boolean(initialProduct.id)}
                     onChange={(e) => {
+                      if (!canEditPrices && initialProduct.id) return;
                       setSalePrice(Number(e.target.value) || 0);
                       setErrors((prev) => ({ ...prev, salePrice: '' }));
                     }}
-                    className="mx-input w-full px-3 py-2.5 text-sm rounded-[12px] tabular-nums"
+                    className="mx-input w-full px-3 py-2.5 text-sm rounded-[12px] tabular-nums disabled:opacity-60 disabled:cursor-not-allowed"
                   />
                   {!errors.salePrice && (!salePrice || salePrice <= 0) && (
                     <p className="text-[11px] text-[#FF7A00] font-semibold">Prix à compléter</p>

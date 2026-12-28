@@ -29,6 +29,7 @@ export type PageId =
   | 'sales'
   | 'orders'
   | 'clients'
+  | 'attendance'
   | 'workers'
   | 'suppliers'
   | 'distributors'
@@ -62,6 +63,21 @@ export interface PermissionMatrix {
   salary: boolean;
   settings: boolean;
 }
+
+export type TaskPermissionKey =
+  | 'attendance'
+  | 'stock_io'
+  | 'sales_caisse'
+  | 'clients'
+  | 'orders'
+  | 'products_view'
+  | 'delivery'
+  | 'documents'
+  | 'salary'
+  | 'delete_records'
+  | 'edit_prices';
+
+export type TaskPermissionsMap = Record<TaskPermissionKey, UserRole[]>;
 
 export interface UserAccount {
   id: string;
@@ -351,6 +367,9 @@ export interface WorkerPayrollEntry {
 export interface WorkerAttendanceEntry {
   date: string;
   status: WorkerStatus;
+  time?: string;
+  markedBy?: string;
+  markedByRole?: string;
 }
 
 export interface Worker {
@@ -790,4 +809,5 @@ export interface AppState {
   backups: BackupEntry[];
   securityLogs: SecurityLog[];
   settings: CompanySettings;
+  taskPermissions: TaskPermissionsMap;
 }
