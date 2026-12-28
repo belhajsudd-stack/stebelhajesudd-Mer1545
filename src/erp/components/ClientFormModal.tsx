@@ -819,10 +819,13 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
                 </div>
                 <div className="min-w-0">
                   <h3 className="text-base font-bold text-[#0F2A4A] dark:text-white leading-snug">
-                    Enregistrer les modifications pour {pendingClient.name} ?
+                    Modifier le client ?
                   </h3>
-                  <p className="text-xs text-[#64748B] dark:text-slate-300 mt-1">
-                    La fiche client sera mise à jour immédiatement.
+                  <p className="text-xs text-[#0F2A4A] dark:text-slate-100 mt-1.5 font-medium">
+                    Es-tu sûr de vouloir modifier le client <strong>{pendingClient.name}</strong> ?
+                  </p>
+                  <p className="text-[11px] text-[#64748B] dark:text-slate-300 mt-1">
+                    Si tu cliques Annuler, aucune modification ne sera enregistrée.
                   </p>
                 </div>
               </div>
@@ -831,7 +834,7 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
                   setConfirmEditOpen(false);
                   setPendingClient(null);
                 }}
-                label="Non"
+                label="Annuler"
               />
             </div>
 
@@ -844,7 +847,7 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
                 }}
                 className="px-4 py-2 rounded-[10px] border border-[#CBD5E1] text-[#0F2A4A] dark:text-white text-xs font-bold hover:bg-[#F2F4F7] cursor-pointer"
               >
-                Non
+                Annuler
               </button>
               <button
                 type="button"
@@ -856,7 +859,7 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
                 }}
                 className="px-5 py-2 rounded-[10px] bg-[#FF7A00] hover:bg-[#E86E00] text-white text-xs font-bold cursor-pointer"
               >
-                Oui
+                Oui, Modifier
               </button>
             </div>
           </div>

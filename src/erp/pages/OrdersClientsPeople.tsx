@@ -612,7 +612,7 @@ export const ClientsPage: React.FC = () => {
                       }}
                       className="px-2.5 py-1.5 rounded-[9px] bg-[#0F2A4A]/[0.07] hover:bg-[#0F2A4A] text-[#0F2A4A] dark:text-white hover:text-white text-[11px] font-bold inline-flex items-center gap-1 transition-colors cursor-pointer"
                     >
-                      <Eye className="w-3 h-3" /> Détail
+                      <Eye className="w-3 h-3" /> Voir Détails
                     </button>
                     {waHref && (
                       <a

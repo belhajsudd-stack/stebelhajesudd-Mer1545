@@ -42,6 +42,7 @@ import {
   ProductSize,
   ProductStatus,
   ProductVariant,
+  Sale,
   SaleItem,
   StockLocation,
 } from '../types';
@@ -50,10 +51,12 @@ import { AiInsightsPanel } from '../components/AiInsightsPanel';
 import { ProductFormModal } from '../components/ProductFormModal';
 import { BulkImportModal } from '../components/BulkImportModal';
 import { ModalCloseButton, ModalPortal } from '../components/ModalPortal';
+import { ConfirmActionModal } from '../components/ConfirmActionModal';
 import { ParsedProductDraft } from '../utils/localCatalogParser';
 import { StockDetailModal } from '../components/StockDetailModal';
 import { BreakdownRow, FinanceBreakdownModal } from '../components/FinanceBreakdownModal';
 import { buildStockTotalsBreakdown, normSize } from '../utils/variantStock';
+import { MISSING_PRICE_MESSAGE, parseNumericValue } from '../utils/documentTotals';
 
 /* ---------------- 1. DASHBOARD ---------------- */
 export const DashboardPage: React.FC = () => {
@@ -494,6 +497,7 @@ export const ProductsPage: React.FC = () => {
   } | null>(null);
   const [activeCardSize, setActiveCardSize] = useState<Record<string, string>>({});
   const [detailSize, setDetailSize] = useState<string | null>(null);
+  const [confirmDeleteProd, setConfirmDeleteProd] = useState<Product | null>(null);
 
   // Open product detail when navigated from Stock Total detail modal or notification
   useEffect(() => {
@@ -971,27 +975,50 @@ export const ProductsPage: React.FC = () => {
                   </div>
 
                   {/* Buttons Row */}
-                  <div className="grid grid-cols-2 gap-2.5 mt-4 pt-1">
+                  <div className="space-y-2 mt-4 pt-1">
                     <button
                       type="button"
                       onClick={() => {
-                        if (!isOwner && !canEditPrices) {
-                          showToast(t('Accès refusé — tâche Modifier Prix non attribuée', 'تم رفض الوصول — تعديل الأسعار غير مسند', 'Access denied — Edit Prices not assigned'), 'error');
-                          return;
-                        }
-                        setEditing(p);
+                        setDetailSize(effectiveSize);
+                        setDetailProduct(p);
                       }}
-                      className="w-full py-2.5 rounded-[12px] bg-white border border-[#0F2A4A] text-[#0F2A4A] hover:bg-[#0F2A4A]/5 text-xs font-semibold transition-colors cursor-pointer"
+                      className="w-full py-2 rounded-[12px] bg-[#0F2A4A] hover:bg-[#163B66] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                     >
-                      {t('Modifier', 'تعديل', 'Edit')}
+                      <Eye className="w-3.5 h-3.5" /> {t('Voir Détails', 'عرض التفاصيل', 'View Details')}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setActivePage('sales')}
-                      className="w-full py-2.5 rounded-[12px] bg-[#FF7A00] hover:bg-[#E86E00] text-white text-xs font-semibold transition-colors cursor-pointer"
-                    >
-                      {t('Vendre', 'بيع', 'Sell')}
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!isOwner && !canEditPrices) {
+                            showToast(t('Accès refusé — tâche Modifier Prix non attribuée', 'تم رفض الوصول — تعديل الأسعار غير مسند', 'Access denied — Edit Prices not assigned'), 'error');
+                            return;
+                          }
+                          setEditing(p);
+                        }}
+                        className="flex-1 py-2 rounded-[12px] bg-white border border-[#0F2A4A] text-[#0F2A4A] hover:bg-[#0F2A4A]/5 text-xs font-semibold transition-colors cursor-pointer"
+                      >
+                        {t('Modifier', 'تعديل', 'Edit')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setActivePage('sales')}
+                        className="flex-1 py-2 rounded-[12px] bg-[#FF7A00] hover:bg-[#E86E00] text-white text-xs font-semibold transition-colors cursor-pointer"
+                      >
+                        {t('Vendre', 'بيع', 'Sell')}
+                      </button>
+                      {canDeleteProduct && (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteProd(p)}
+                          title={t('Supprimer', 'حذف', 'Delete')}
+                          aria-label={`Supprimer ${p.name}`}
+                          className="p-2 rounded-[12px] border border-red-200 bg-red-50 hover:bg-red-600 text-red-600 hover:text-white transition-colors cursor-pointer shrink-0"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1199,6 +1226,25 @@ export const ProductsPage: React.FC = () => {
                   </div>
 
                   <div className="grid grid-cols-2 gap-2.5 bg-[#F8FAFD] border border-[#E8ECF1] rounded-xl p-3.5">
+                    <div>
+                      <div className="text-[#64748B] font-medium">{t('Nom du produit', 'اسم المنتج', 'Product Name')}</div>
+                      <div className="font-bold text-[#0F2A4A]">{detailProduct.name}</div>
+                    </div>
+                    <div>
+                      <div className="text-[#64748B] font-medium">{t('Marque', 'العلامة التجارية', 'Brand')}</div>
+                      <div className="font-semibold text-[#0F2A4A]">{detailProduct.brand || 'MOTORXIA'}</div>
+                    </div>
+                    <div>
+                      <div className="text-[#64748B] font-medium">{t('Catégorie', 'الفئة', 'Category')}</div>
+                      <div className="font-semibold text-[#0F2A4A]">{detailProduct.category}</div>
+                    </div>
+                    <div>
+                      <div className="text-[#64748B] font-medium">{t('Statut', 'الحالة', 'Status')}</div>
+                      <div className="font-semibold text-[#0F2A4A]">
+                        {translateTerm(detailProduct.status, language)}
+                        {detailProduct.status === 'Programmé' && detailProduct.scheduledAt ? ` (${detailProduct.scheduledAt})` : ''}
+                      </div>
+                    </div>
                     {detailProduct.availablePacks && (
                       <div className="col-span-2">
                         <div className="text-[#64748B] font-medium">{t('Packs', 'العبوات', 'Packs')}</div>
@@ -1217,17 +1263,10 @@ export const ProductsPage: React.FC = () => {
                         <div className="font-semibold text-[#0F2A4A]">{detailProduct.specs}</div>
                       </div>
                     )}
-                    <div>
+                    <div className="col-span-2">
                       <div className="text-[#64748B] font-medium">{t('Stock Magasin / Dépôt', 'المخزون متجر / مستودع', 'Shop / Depot Stock')}</div>
                       <div className="font-semibold text-[#0F2A4A] tabular-nums">
                         {detailProduct.stockShop} / {detailProduct.stockWarehouse} {unitShort}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-[#64748B] font-medium">{t('Statut', 'الحالة', 'Status')}</div>
-                      <div className="font-semibold text-[#0F2A4A]">
-                        {translateTerm(detailProduct.status, language)}
-                        {detailProduct.status === 'Programmé' && detailProduct.scheduledAt ? ` (${detailProduct.scheduledAt})` : ''}
                       </div>
                     </div>
                   </div>
@@ -1235,11 +1274,12 @@ export const ProductsPage: React.FC = () => {
               );
             })()}
 
-            {getProductDescription(detailProduct, language) && (
-              <p className="text-xs text-[#475569] leading-relaxed">
-                {getProductDescription(detailProduct, language)}
+            <div className="rounded-xl border border-[#E8ECF1] bg-white p-3.5 space-y-1">
+              <div className="text-[11px] font-bold text-[#64748B]">{t('Description', 'الوصف', 'Description')}</div>
+              <p className="text-xs text-[#334155] leading-relaxed whitespace-pre-wrap">
+                {getProductDescription(detailProduct, language) || '—'}
               </p>
-            )}
+            </div>
 
             {/* Dedicated Fiche Technique section inside Admin Product Detail */}
             {detailProduct.techSheetUrl && (isOwner || detailProduct.techSheetVisibility !== 'hidden') && (() => {
@@ -1329,8 +1369,8 @@ export const ProductsPage: React.FC = () => {
               {canDeleteProduct && (
                 <button
                   type="button"
-                  onClick={() => { deleteProduct(detailProduct); setDetailProduct(null); }}
-                  className="ms-auto px-3.5 py-2 rounded-xl border border-red-200 text-red-600 hover:bg-red-50 text-xs font-semibold inline-flex items-center gap-1"
+                  onClick={() => setConfirmDeleteProd(detailProduct)}
+                  className="ms-auto px-3.5 py-2 rounded-xl border border-red-200 text-red-600 hover:bg-red-50 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" /> {t('Supprimer', 'حذف', 'Delete')}
                 </button>
@@ -1340,6 +1380,26 @@ export const ProductsPage: React.FC = () => {
           </div>
         </ModalPortal>
       )}
+
+      {/* Mandatory Delete Confirmation for Products */}
+      <ConfirmActionModal
+        open={Boolean(confirmDeleteProd)}
+        variant="danger"
+        zIndexClass="z-[135]"
+        title="Supprimer le produit ?"
+        message={`Es-tu sûr de vouloir supprimer le produit ${confirmDeleteProd?.name || ''} ?`}
+        details={confirmDeleteProd ? `Marque : ${confirmDeleteProd.brand || 'MOTORXIA'} · Catégorie : ${confirmDeleteProd.category} · SKU : ${confirmDeleteProd.sku}` : undefined}
+        cancelLabel="Annuler"
+        confirmLabel="Oui, Supprimer"
+        onCancel={() => setConfirmDeleteProd(null)}
+        onConfirm={() => {
+          if (confirmDeleteProd) {
+            deleteProduct(confirmDeleteProd);
+            if (detailProduct?.id === confirmDeleteProd.id) setDetailProduct(null);
+          }
+          setConfirmDeleteProd(null);
+        }}
+      />
 
       {/* Full Professional Add/Edit Modal */}
       {editing && (
@@ -1546,13 +1606,41 @@ export { StockPage } from './StockPage';
 
 /* ---------------- 4. SALES + QUICK SALE ---------------- */
 export const SalesPage: React.FC = () => {
-  const { state, setState, currentUser, canSeeFinance, focusTarget, clearFocusTarget, showToast, setPrintDoc, triggerBackup, language, t } = useApp();
+  const { state, setState, currentUser, canSeeFinance, canDo, logTaskActivity, focusTarget, clearFocusTarget, showToast, setPrintDoc, triggerBackup, language, t } = useApp();
+  const canDeleteSale = canDo('delete_records');
   const [cart, setCart] = useState<SaleItem[]>([]);
   const [clientId, setClientId] = useState<string>(state.clients[0]?.id || '');
   const [payment, setPayment] = useState<PaymentMethod>('Cash');
   const [city, setCity] = useState('Marrakech Centre');
   const [scanCode, setScanCode] = useState('');
   const [plafondBlock, setPlafondBlock] = useState<string | null>(null);
+  const [detailSale, setDetailSale] = useState<Sale | null>(null);
+  const [editingSale, setEditingSale] = useState<Sale | null>(null);
+  const [confirmDeleteSale, setConfirmDeleteSale] = useState<Sale | null>(null);
+  const [confirmEditSale, setConfirmEditSale] = useState<Sale | null>(null);
+
+  const executeDeleteSale = (sale: Sale) => {
+    triggerBackup('Cloud Auto', 'Avant modification');
+    setState((prev) => ({
+      ...prev,
+      sales: prev.sales.filter((s) => s.id !== sale.id),
+    }));
+    logTaskActivity('Suppression Vente', `${currentUser?.name || 'Utilisateur'} a supprimé la vente ${sale.invoiceNumber} (${sale.clientName})`);
+    if (detailSale?.id === sale.id) setDetailSale(null);
+    showToast(`Vente ${sale.invoiceNumber} supprimée`, 'info');
+  };
+
+  const executeEditSale = (updated: Sale) => {
+    triggerBackup('Cloud Auto', 'Avant modification');
+    setState((prev) => ({
+      ...prev,
+      sales: prev.sales.map((s) => (s.id === updated.id ? updated : s)),
+    }));
+    logTaskActivity('Modification Vente', `${currentUser?.name || 'Utilisateur'} a modifié la vente ${updated.invoiceNumber} (${updated.clientName})`);
+    if (detailSale?.id === updated.id) setDetailSale(updated);
+    setEditingSale(null);
+    showToast(`Vente ${updated.invoiceNumber} mise à jour`, 'success');
+  };
 
   useEffect(() => {
     if (!focusTarget || focusTarget.page !== 'sales' || !focusTarget.id) return;
@@ -1590,20 +1678,20 @@ export const SalesPage: React.FC = () => {
       ...v,
       id: v.id || `${p.id}-sv-${idx}`,
       size: (v.size || '').trim() || p.size,
-      price: Math.max(0, Number(v.price) || 0),
+      price: Math.max(0, parseNumericValue(v.price)),
       purchasePrice:
-        v.purchasePrice !== undefined ? Math.max(0, Number(v.purchasePrice) || 0) : p.purchasePrice,
-      stock: Math.max(0, Number(v.stock) || 0),
+        v.purchasePrice !== undefined ? Math.max(0, parseNumericValue(v.purchasePrice)) : parseNumericValue(p.purchasePrice),
+      stock: Math.max(0, parseNumericValue(v.stock)),
       barcode: v.barcode || '',
       sku: v.sku || '',
     }));
     if (p.size && !list.some((v) => normSize(v.size) === normSize(p.size))) {
-      const sumVar = list.reduce((acc, v) => acc + Math.max(0, Number(v.stock) || 0), 0);
+      const sumVar = list.reduce((acc, v) => acc + Math.max(0, parseNumericValue(v.stock)), 0);
       list.unshift({
         id: `${p.id}-sv-main`,
         size: p.size,
-        price: Math.max(0, Number(p.salePrice) || 0),
-        purchasePrice: Math.max(0, Number(p.purchasePrice) || 0),
+        price: Math.max(0, parseNumericValue(p.salePrice)),
+        purchasePrice: Math.max(0, parseNumericValue(p.purchasePrice)),
         stock: Math.max(0, totalParentStock - sumVar),
         barcode: p.barcode || '',
         sku: p.sku || '',
@@ -1618,20 +1706,27 @@ export const SalesPage: React.FC = () => {
     const sv = getSaleVariants(p);
     if (sv.length > 0) {
       const matched = sv.find((v) => normSize(v.size) === normSize(size));
-      return matched ? Math.max(0, Number(matched.stock) || 0) : 0;
+      return matched ? Math.max(0, parseNumericValue(matched.stock)) : 0;
     }
     return Math.max(0, (p.stockShop || 0) + (p.stockWarehouse || 0));
   };
 
   const addProductToCart = (p: Product, variant?: ProductVariant) => {
     const targetSize = variant?.size || p.size;
-    const unitSalePrice = variant ? Math.max(0, Number(variant.price) || 0) : p.salePrice;
+    const rawVarPrice = variant ? parseNumericValue(variant.price) : 0;
+    const parentFallback =
+      !variant || normSize(variant.size) === normSize(p.size) ? parseNumericValue(p.salePrice) : 0;
+    const unitSalePrice = Math.max(0, rawVarPrice > 0 ? rawVarPrice : parentFallback);
     const unitPurchasePrice = variant
-      ? Math.max(0, Number(variant.purchasePrice ?? p.purchasePrice) || 0)
-      : p.purchasePrice;
+      ? Math.max(0, parseNumericValue(variant.purchasePrice ?? p.purchasePrice))
+      : Math.max(0, parseNumericValue(p.purchasePrice));
     const availStock = variant
-      ? Math.max(0, Number(variant.stock) || 0)
+      ? Math.max(0, parseNumericValue(variant.stock))
       : getVariantAvailStock(p, targetSize);
+
+    if (unitSalePrice <= 0) {
+      showToast(MISSING_PRICE_MESSAGE, 'error');
+    }
 
     if (availStock <= 0) {
       showToast(
@@ -2156,32 +2251,60 @@ export const SalesPage: React.FC = () => {
                 <div className="min-w-0 text-[#334155] dark:text-slate-200">
                   <span className="font-medium break-words">{s.clientName}</span> · {translateTerm(s.payment, language)}
                 </div>
-                <button
-                  onClick={() =>
-                    setPrintDoc({
-                      id: s.id,
-                      number: s.invoiceNumber,
-                      type: 'Facture',
-                      date: s.date,
-                      partyName: s.clientName,
-                      partyType: 'Client',
-                      city: s.city,
-                      address: s.city,
-                      phone: state.settings.phone,
-                      items: s.items.map((i) => ({ productId: i.productId, name: `${i.name} (${i.size})`, qty: i.qty, unitPrice: i.unitSalePrice })),
-                      subtotal: s.subtotal,
-                      deliveryFee: s.deliveryFee,
-                      tvaRate: 0,
-                      tvaAmount: s.tva,
-                      total: s.total,
-                      payment: s.payment,
-                      createdBy: s.commercialName,
-                    })
-                  }
-                  className="inline-flex items-center gap-1 text-[#1A3A7A] dark:text-white font-semibold hover:underline shrink-0"
-                >
-                  <Printer className="w-3.5 h-3.5" /> {t('Imprimer', 'طباعة', 'Print')}
-                </button>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setDetailSale(s)}
+                    className="px-2.5 py-1.5 rounded-lg bg-[#0F2A4A] text-white font-semibold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Eye className="w-3 h-3" /> {t('Voir Détails', 'عرض التفاصيل', 'View Details')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditingSale({ ...s })}
+                    className="p-1.5 rounded-lg bg-[#FF7A00]/10 text-[#FF7A00] hover:bg-[#FF7A00] hover:text-white cursor-pointer"
+                    title="Modifier"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                  </button>
+                  {canDeleteSale && (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteSale(s)}
+                      className="p-1.5 rounded-lg bg-red-50 text-red-600 hover:bg-red-600 hover:text-white cursor-pointer"
+                      title="Supprimer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPrintDoc({
+                        id: s.id,
+                        number: s.invoiceNumber,
+                        type: 'Facture',
+                        date: s.date,
+                        partyName: s.clientName,
+                        partyType: 'Client',
+                        city: s.city,
+                        address: s.city,
+                        phone: state.settings.phone,
+                        items: s.items.map((i) => ({ productId: i.productId, name: `${i.name} (${i.size})`, qty: i.qty, unitPrice: i.unitSalePrice })),
+                        subtotal: s.subtotal,
+                        deliveryFee: s.deliveryFee,
+                        tvaRate: 0,
+                        tvaAmount: s.tva,
+                        total: s.total,
+                        payment: s.payment,
+                        createdBy: s.commercialName,
+                      })
+                    }
+                    className="inline-flex items-center gap-1 text-[#1A3A7A] dark:text-white font-semibold hover:underline shrink-0 px-1 cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
             </div>
           ))}
@@ -2210,32 +2333,61 @@ export const SalesPage: React.FC = () => {
                   <td className="py-2.5 px-2 text-end tabular-nums font-bold">{formatMAD(s.total)}</td>
                   {canSeeFinance && <td className="py-2.5 px-2 text-end tabular-nums text-[#1A3A7A] font-semibold">+{formatMAD(s.profit)}</td>}
                   <td className="py-2.5 ps-2 text-end">
-                    <button
-                      onClick={() =>
-                        setPrintDoc({
-                          id: s.id,
-                          number: s.invoiceNumber,
-                          type: 'Facture',
-                          date: s.date,
-                          partyName: s.clientName,
-                          partyType: 'Client',
-                          city: s.city,
-                          address: s.city,
-                          phone: state.settings.phone,
-                          items: s.items.map((i) => ({ productId: i.productId, name: `${i.name} (${i.size})`, qty: i.qty, unitPrice: i.unitSalePrice })),
-                          subtotal: s.subtotal,
-                          deliveryFee: s.deliveryFee,
-                          tvaRate: 0,
-                          tvaAmount: s.tva,
-                          total: s.total,
-                          payment: s.payment,
-                          createdBy: s.commercialName,
-                        })
-                      }
-                      className="inline-flex items-center gap-1 text-[#1A3A7A] font-semibold hover:underline"
-                    >
-                      <Printer className="w-3.5 h-3.5" /> {t('Imprimer', 'طباعة', 'Print')}
-                    </button>
+                    <div className="inline-flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setDetailSale(s)}
+                        className="px-2.5 py-1 rounded-lg bg-[#0F2A4A] hover:bg-[#163B66] text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Eye className="w-3 h-3" /> {t('Voir Détails', 'عرض التفاصيل', 'View Details')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingSale({ ...s })}
+                        title="Modifier"
+                        className="p-1.5 rounded-lg bg-[#FF7A00]/10 hover:bg-[#FF7A00] text-[#FF7A00] hover:text-white cursor-pointer"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                      </button>
+                      {canDeleteSale && (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteSale(s)}
+                          title="Supprimer"
+                          className="p-1.5 rounded-lg bg-red-50 hover:bg-red-600 text-red-600 hover:text-white cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPrintDoc({
+                            id: s.id,
+                            number: s.invoiceNumber,
+                            type: 'Facture',
+                            date: s.date,
+                            partyName: s.clientName,
+                            partyType: 'Client',
+                            city: s.city,
+                            address: s.city,
+                            phone: state.settings.phone,
+                            items: s.items.map((i) => ({ productId: i.productId, name: `${i.name} (${i.size})`, qty: i.qty, unitPrice: i.unitSalePrice })),
+                            subtotal: s.subtotal,
+                            deliveryFee: s.deliveryFee,
+                            tvaRate: 0,
+                            tvaAmount: s.tva,
+                            total: s.total,
+                            payment: s.payment,
+                            createdBy: s.commercialName,
+                          })
+                        }
+                        title={t('Imprimer', 'طباعة', 'Print')}
+                        className="p-1.5 rounded-lg text-[#1A3A7A] hover:bg-[#F2F6FC] cursor-pointer"
+                      >
+                        <Printer className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -2243,6 +2395,252 @@ export const SalesPage: React.FC = () => {
           </table>
         </div>
       </div>
+
+      {/* Sale Detail Modal */}
+      {detailSale && (() => {
+        const totalQty = detailSale.items.reduce((acc, it) => acc + it.qty, 0);
+        const isPaid = detailSale.payment !== 'Crédit';
+        return (
+          <ModalPortal
+            onClose={() => setDetailSale(null)}
+            ariaLabel={`Détails vente ${detailSale.invoiceNumber}`}
+            zIndexClass="z-[100]"
+            overlayClassName="bg-[#0F2A4A]/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="mx-card w-full max-w-xl max-h-[calc(100dvh-16px)] sm:max-h-[90vh] flex flex-col overflow-hidden text-xs shadow-2xl"
+            >
+              <div className="sticky top-0 z-10 shrink-0 px-5 py-4 bg-white border-b border-[#E8ECF1] flex items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 flex-wrap mb-1">
+                    <span className="px-2.5 py-0.5 rounded-full bg-[#0F2A4A]/10 text-[#0F2A4A] font-bold text-[11px]">
+                      Vente · {detailSale.invoiceNumber}
+                    </span>
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full border font-bold text-[11px] ${
+                        isPaid
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          : 'bg-amber-50 text-amber-700 border-amber-200'
+                      }`}
+                    >
+                      {isPaid ? 'Payé' : 'En attente'}
+                    </span>
+                  </div>
+                  <h3 className="text-lg font-bold text-[#0F2A4A]">{detailSale.clientName}</h3>
+                  <div className="text-[11px] text-[#64748B]">
+                    Date : <strong>{detailSale.date}</strong> · Ville : <strong>{detailSale.city}</strong>
+                  </div>
+                </div>
+                <ModalCloseButton onClick={() => setDetailSale(null)} label="Fermer" />
+              </div>
+
+              <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 bg-[#F8FAFD] border border-[#E8ECF1] rounded-xl p-3.5 tabular-nums">
+                  <div>
+                    <div className="text-[#64748B]">Date</div>
+                    <div className="font-bold text-[#0F2A4A]">{detailSale.date}</div>
+                  </div>
+                  <div>
+                    <div className="text-[#64748B]">Quantité totale</div>
+                    <div className="font-bold text-[#0F2A4A]">{totalQty} {unitShort}</div>
+                  </div>
+                  <div>
+                    <div className="text-[#64748B]">Mode de paiement</div>
+                    <div className="font-bold text-[#0F2A4A]">{translateTerm(detailSale.payment, language)}</div>
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-[#E8ECF1] overflow-hidden">
+                  <div className="px-3.5 py-2.5 bg-[#0F2A4A]/[0.05] border-b border-[#E8ECF1] font-bold text-[#0F2A4A]">
+                    Produits vendus ({detailSale.items.length})
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr className="border-b border-[#E8ECF1] text-[#64748B] bg-white">
+                          <th className="px-3 py-2 text-start font-bold">Produit</th>
+                          <th className="px-3 py-2 text-start font-bold">Taille</th>
+                          <th className="px-3 py-2 text-end font-bold">Qté</th>
+                          <th className="px-3 py-2 text-end font-bold">Prix unit.</th>
+                          <th className="px-3 py-2 text-end font-bold">Total</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#EEF2F6]">
+                        {detailSale.items.map((it, idx) => (
+                          <tr key={idx} className="bg-white">
+                            <td className="px-3 py-2 font-semibold text-[#0F2A4A]">{it.name}</td>
+                            <td className="px-3 py-2">
+                              <span className="px-1.5 py-0.5 rounded bg-[#0F2A4A] text-white font-bold text-[10px]">
+                                {it.size}
+                              </span>
+                            </td>
+                            <td className="px-3 py-2 text-end tabular-nums font-bold">{it.qty}</td>
+                            <td className="px-3 py-2 text-end tabular-nums">{formatMAD(it.unitSalePrice)}</td>
+                            <td className="px-3 py-2 text-end tabular-nums font-bold text-[#FF7A00]">
+                              {formatMAD(it.qty * it.unitSalePrice)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-[#E8ECF1] bg-[#F8FAFD] p-3.5 space-y-1.5 tabular-nums">
+                  <div className="flex justify-between">
+                    <span className="text-[#64748B]">Sous-total</span>
+                    <span className="font-semibold text-[#0F2A4A]">{formatMAD(detailSale.subtotal)}</span>
+                  </div>
+                  {detailSale.deliveryFee > 0 && (
+                    <div className="flex justify-between">
+                      <span className="text-[#64748B]">Livraison</span>
+                      <span className="font-semibold text-[#0F2A4A]">{formatMAD(detailSale.deliveryFee)}</span>
+                    </div>
+                  )}
+                  {detailSale.tva > 0 && (
+                    <div className="flex justify-between">
+                      <span className="text-[#64748B]">TVA</span>
+                      <span className="font-semibold text-[#0F2A4A]">{formatMAD(detailSale.tva)}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between pt-2 border-t border-[#E2EAF4] text-sm font-bold text-[#0F2A4A]">
+                    <span>Total</span>
+                    <span className="text-[#FF7A00]">{formatMAD(detailSale.total)}</span>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#E8ECF1]">
+                  <button
+                    type="button"
+                    onClick={() => setEditingSale({ ...detailSale })}
+                    className="mx-btn-outline px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-1.5"
+                  >
+                    <Edit3 className="w-3.5 h-3.5 text-[#FF7A00]" /> Modifier
+                  </button>
+                  {canDeleteSale && (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteSale(detailSale)}
+                      className="ms-auto px-3.5 py-2 rounded-xl border border-red-200 bg-red-50 hover:bg-red-600 text-red-600 hover:text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Supprimer
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </ModalPortal>
+        );
+      })()}
+
+      {/* Edit Sale Modal */}
+      {editingSale && (
+        <ModalPortal
+          onClose={() => setEditingSale(null)}
+          ariaLabel={`Modifier vente ${editingSale.invoiceNumber}`}
+          zIndexClass="z-[110]"
+          overlayClassName="bg-[#0F2A4A]/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={(e) => {
+              e.preventDefault();
+              setConfirmEditSale(editingSale);
+            }}
+            className="mx-card w-full max-w-sm overflow-hidden text-xs shadow-2xl"
+          >
+            <div className="px-5 py-4 border-b border-[#E8ECF1] flex items-center justify-between gap-2">
+              <h3 className="text-base font-bold text-[#0F2A4A]">
+                Modifier {editingSale.invoiceNumber}
+              </h3>
+              <ModalCloseButton onClick={() => setEditingSale(null)} label="Annuler" />
+            </div>
+            <div className="p-5 space-y-3">
+              <label className="block space-y-1">
+                <span className="font-bold text-[#0F2A4A]">Client</span>
+                <input
+                  value={editingSale.clientName}
+                  onChange={(e) => setEditingSale({ ...editingSale, clientName: e.target.value })}
+                  className="mx-input w-full px-3 py-2"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="font-bold text-[#0F2A4A]">Mode de paiement</span>
+                <select
+                  value={editingSale.payment}
+                  onChange={(e) => setEditingSale({ ...editingSale, payment: e.target.value as PaymentMethod })}
+                  className="mx-input w-full px-3 py-2"
+                >
+                  <option value="Cash">Cash</option>
+                  <option value="Virement">Virement</option>
+                  <option value="Crédit">Crédit</option>
+                  <option value="CMI">CMI</option>
+                  <option value="CashPlus">CashPlus</option>
+                  <option value="Carte">Carte</option>
+                </select>
+              </label>
+              <label className="block space-y-1">
+                <span className="font-bold text-[#0F2A4A]">Ville</span>
+                <input
+                  value={editingSale.city}
+                  onChange={(e) => setEditingSale({ ...editingSale, city: e.target.value })}
+                  className="mx-input w-full px-3 py-2"
+                />
+              </label>
+            </div>
+            <div className="px-5 py-3.5 border-t border-[#E8ECF1] flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditingSale(null)}
+                className="px-4 py-2 rounded-xl border border-[#CBD5E1] text-[#0F2A4A] font-bold cursor-pointer"
+              >
+                Annuler
+              </button>
+              <button type="submit" className="mx-btn-primary px-4 py-2 font-bold">
+                Sauvegarder
+              </button>
+            </div>
+          </form>
+        </ModalPortal>
+      )}
+
+      {/* Mandatory Confirmation Modals for Sales */}
+      <ConfirmActionModal
+        open={Boolean(confirmDeleteSale)}
+        variant="danger"
+        zIndexClass="z-[135]"
+        title="Supprimer la vente ?"
+        message={`Es-tu sûr de vouloir supprimer la vente ${confirmDeleteSale?.invoiceNumber || ''} (${confirmDeleteSale?.clientName || ''}) ?`}
+        details={
+          confirmDeleteSale
+            ? `Date : ${confirmDeleteSale.date} · Total : ${formatMAD(confirmDeleteSale.total)} · Paiement : ${confirmDeleteSale.payment}`
+            : undefined
+        }
+        cancelLabel="Annuler"
+        confirmLabel="Oui, Supprimer"
+        onCancel={() => setConfirmDeleteSale(null)}
+        onConfirm={() => {
+          if (confirmDeleteSale) executeDeleteSale(confirmDeleteSale);
+          setConfirmDeleteSale(null);
+        }}
+      />
+
+      <ConfirmActionModal
+        open={Boolean(confirmEditSale)}
+        variant="primary"
+        zIndexClass="z-[135]"
+        title="Modifier la vente ?"
+        message={`Es-tu sûr de vouloir modifier la vente ${confirmEditSale?.invoiceNumber || ''} (${confirmEditSale?.clientName || ''}) ?`}
+        details="Si tu cliques Annuler, aucune modification ne sera enregistrée."
+        cancelLabel="Annuler"
+        confirmLabel="Oui, Modifier"
+        onCancel={() => setConfirmEditSale(null)}
+        onConfirm={() => {
+          if (confirmEditSale) executeEditSale(confirmEditSale);
+          setConfirmEditSale(null);
+        }}
+      />
     </div>
   );
 };

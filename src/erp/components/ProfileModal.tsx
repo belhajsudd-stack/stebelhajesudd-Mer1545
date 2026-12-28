@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Camera, Lock, ShieldCheck } from 'lucide-react';
+import { Building2, Camera, Lock, ShieldCheck } from 'lucide-react';
 import { useApp } from '../store';
 import { PermissionMatrix, UserAccount } from '../types';
 import { getRoleLabel, translateTerm } from '../i18n';
@@ -9,9 +9,10 @@ import { DataTransferPanel } from './DataTransferPanel';
 interface ProfileModalProps {
   open: boolean;
   onClose: () => void;
+  onOpenCompany?: () => void;
 }
 
-export const ProfileModal: React.FC<ProfileModalProps> = ({ open, onClose }) => {
+export const ProfileModal: React.FC<ProfileModalProps> = ({ open, onClose, onOpenCompany }) => {
   const { currentUser, isOwner, requireOwner, setState, addSecurityLog, showToast, t, language } = useApp();
 
   const [name, setName] = useState('');
@@ -131,6 +132,23 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ open, onClose }) => 
           />
         </div>
         <div className="flex-1 min-h-0 overflow-y-auto p-5 sm:p-6 space-y-4">
+
+        {isOwner && onOpenCompany && (
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onOpenCompany();
+            }}
+            className="w-full p-3 rounded-xl border border-[#0F2A4A]/20 bg-[#F8FAFD] hover:bg-[#EEF4FC] text-[#0F2A4A] font-bold flex items-center justify-between gap-2 transition-colors cursor-pointer"
+          >
+            <span className="inline-flex items-center gap-2">
+              <Building2 className="w-4 h-4 text-[#FF7A00]" />
+              <span>Mon Entreprise (Logo, Entête & Infos officielles)</span>
+            </span>
+            <span className="text-[#FF7A00]">→</span>
+          </button>
+        )}
 
         {isOwner && <DataTransferPanel compact />}
 

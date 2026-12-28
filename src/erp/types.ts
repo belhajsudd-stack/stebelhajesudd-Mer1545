@@ -50,6 +50,7 @@ export type PageId =
   | 'printing'
   | 'security'
   | 'settings'
+  | 'company'
   | 'advice'
   | 'growth-2027';
 
@@ -749,10 +750,12 @@ export interface SecurityLog {
 
 export interface CompanySettings {
   name: string;
+  subtitle?: string;
   tagline: string;
   address: string;
   city: string;
   phone: string;
+  mobilePhone?: string;
   whatsapp: string;
   email: string;
   driveFolder: string;
@@ -760,7 +763,12 @@ export interface CompanySettings {
   ice: string;
   rc: string;
   ifNumber: string;
+  patente?: string;
   rib: string;
+  bankName?: string;
+  logoDataUrl?: string;
+  useOfficialLetterhead?: boolean;
+  officialLetterheadUrl?: string;
   currency: 'DH';
   tvaEnabled: boolean;
   tvaRate: number;

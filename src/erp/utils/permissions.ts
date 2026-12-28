@@ -291,6 +291,7 @@ export function canRoleAccessPageWithTasks(
   // Owner-only management pages
   if (
     page === 'settings' ||
+    page === 'company' ||
     page === 'advice' ||
     page === 'growth-2027' ||
     page === 'backup' ||

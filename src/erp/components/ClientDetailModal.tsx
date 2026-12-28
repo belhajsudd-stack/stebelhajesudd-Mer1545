@@ -330,7 +330,7 @@ export const ClientDetailModal: React.FC<ClientDetailModalProps> = ({
 
               <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm tabular-nums">
                 <div>
-                  <span className="text-xs text-[#64748B] dark:text-slate-300">Dette actuelle : </span>
+                  <span className="text-xs text-[#64748B] dark:text-slate-300">Solde / Dette actuelle : </span>
                   <strong className={`text-lg sm:text-xl font-bold ${debtStatus.textClass}`}>
                     {formatMAD(client.debt)}
                   </strong>

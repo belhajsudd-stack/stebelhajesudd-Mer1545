@@ -781,7 +781,7 @@ export const SecurityPage: React.FC = () => {
 
 /* ---------------- 26. SETTINGS (OWNER ONLY) ---------------- */
 export const SettingsPage: React.FC = () => {
-  const { state, setState, language, setLanguage, isOwner, taskPermissions, triggerBackup, addSecurityLog, showToast, resetDemoData, t } = useApp();
+  const { state, setState, setActivePage, language, setLanguage, isOwner, taskPermissions, triggerBackup, addSecurityLog, showToast, resetDemoData, t } = useApp();
   const s = state.settings;
   const [settingsTab, setSettingsTab] = useState<'roles' | 'company'>('roles');
   const [newPins, setNewPins] = useState<Record<string, string>>({});
@@ -1039,9 +1039,18 @@ export const SettingsPage: React.FC = () => {
       {/* Company Info */}
       {settingsTab === 'company' && (
       <div className="mx-card p-5 space-y-3">
-        <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
-          {t('Identité Société (auto sur tous les documents)', 'هوية الشركة (تظهر تلقائيًا على جميع الوثائق)', 'Company Identity (auto on all documents)')}
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
+            {t('Identité Société (auto sur tous les documents)', 'هوية الشركة (تظهر تلقائيًا على جميع الوثائق)', 'Company Identity (auto on all documents)')}
+          </h2>
+          <button
+            type="button"
+            onClick={() => setActivePage('company')}
+            className="mx-btn-primary px-4 py-2 text-xs font-bold cursor-pointer"
+          >
+            Ouvrir Mon Entreprise (Aperçu & Confirmation) →
+          </button>
+        </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
           <label className="space-y-1"><span className="font-semibold text-[#000000]">{t('Nom', 'الاسم', 'Name')}</span><input value={s.name} onChange={(e) => updateSetting('name', e.target.value)} className="mx-input w-full px-3 py-2" /></label>
           <label className="space-y-1"><span className="font-semibold text-[#000000]">{t('Adresse', 'العنوان', 'Address')}</span><input value={s.address} onChange={(e) => updateSetting('address', e.target.value)} className="mx-input w-full px-3 py-2" /></label>

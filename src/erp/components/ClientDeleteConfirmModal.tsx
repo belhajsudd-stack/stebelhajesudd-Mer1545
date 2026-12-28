@@ -52,8 +52,8 @@ export const ClientDeleteConfirmModal: React.FC<ClientDeleteConfirmModalProps> =
 
         <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4 text-sm">
           <p className="text-[#0F2A4A] dark:text-slate-100 leading-relaxed font-medium">
-            Voulez-vous vraiment supprimer <strong>{client.name}</strong> ? Cette action est
-            irréversible. Il a <strong>{client.purchasesCount}</strong> achat
+            Es-tu sûr de vouloir supprimer le client <strong>{client.name}</strong> ? Cette action
+            est irréversible. Il a <strong>{client.purchasesCount}</strong> achat
             {client.purchasesCount > 1 ? 's' : ''}, Dette :{' '}
             <strong className={hasDebt ? 'text-red-600 dark:text-red-400' : ''}>
               {formatMAD(client.debt)}
@@ -119,7 +119,7 @@ export const ClientDeleteConfirmModal: React.FC<ClientDeleteConfirmModalProps> =
             className="px-5 py-2.5 rounded-[12px] bg-red-600 hover:bg-red-700 disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
           >
             <Trash2 className="w-3.5 h-3.5" />
-            Supprimer définitivement
+            Oui, Supprimer
           </button>
         </div>
       </div>

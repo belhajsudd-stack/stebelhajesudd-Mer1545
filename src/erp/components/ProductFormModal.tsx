@@ -42,6 +42,7 @@ import {
 } from '../types';
 import { formatMAD, nowTimestamp, todayDate } from './Brand';
 import { ProductImageEditorModal } from './ProductImageEditorModal';
+import { ConfirmActionModal } from './ConfirmActionModal';
 import { getDefaultPiecesPerCarton, normSize } from '../utils/variantStock';
 import {
   parseCatalogFileLocally,
@@ -415,6 +416,8 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [duplicateProduct, setDuplicateProduct] = useState<Product | null>(null);
   const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
+  const [variantToDelete, setVariantToDelete] = useState<ProductVariant | null>(null);
+  const [confirmSaveOpen, setConfirmSaveOpen] = useState(false);
 
   // Snapshot for dirty detection ("Quitter sans enregistrer ? Oui / Non")
   const currentSnapshot = useMemo(
@@ -964,7 +967,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
     );
   };
 
-  const removeVariant = (id: string) => {
+  const performRemoveVariant = (id: string) => {
     setVariants((prev) => {
       const next = prev.filter((v) => v.id !== id);
       if (next.length > 0 && !next.some((v) => normSize(v.size) === normSize(size))) {
@@ -977,6 +980,11 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       }
       return next;
     });
+  };
+
+  const removeVariant = (id: string) => {
+    const found = variants.find((v) => v.id === id) || null;
+    if (found) setVariantToDelete(found);
   };
 
   // ---- Quick Add Brand / Supplier ----
@@ -1032,6 +1040,15 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       bodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
+
+    if (isEditing && !draftMode) {
+      setConfirmSaveOpen(true);
+      return;
+    }
+    executeSave();
+  };
+
+  const executeSave = () => {
 
     const rawStockToSave = Math.max(0, Math.floor(Number(initialStock) || 0));
     const cleanedVariantsInput = variants
@@ -3439,6 +3456,46 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
           </div>
         </div>
       )}
+
+      {/* Mandatory Confirmation before deleting a variant */}
+      <ConfirmActionModal
+        open={Boolean(variantToDelete)}
+        variant="danger"
+        zIndexClass="z-[140]"
+        title="Supprimer la variante ?"
+        message={`Es-tu sûr de vouloir supprimer la variante ${variantToDelete?.size || ''} du produit ${name.trim() || initialProduct.name || ''} ?`}
+        details={
+          variantToDelete
+            ? `Taille : ${variantToDelete.size} · Prix : ${formatMAD(variantToDelete.price)} · Stock : ${variantToDelete.stock}`
+            : undefined
+        }
+        cancelLabel="Annuler"
+        confirmLabel="Oui, Supprimer"
+        onCancel={() => setVariantToDelete(null)}
+        onConfirm={() => {
+          if (variantToDelete) {
+            performRemoveVariant(variantToDelete.id);
+          }
+          setVariantToDelete(null);
+        }}
+      />
+
+      {/* Mandatory Confirmation before saving modifications to an existing product */}
+      <ConfirmActionModal
+        open={confirmSaveOpen}
+        variant="primary"
+        zIndexClass="z-[140]"
+        title="Modifier le produit ?"
+        message={`Es-tu sûr de vouloir modifier le produit ${name.trim() || initialProduct.name || ''} ?`}
+        details="Si tu cliques Annuler, aucune modification ne sera enregistrée."
+        cancelLabel="Annuler"
+        confirmLabel="Oui, Modifier"
+        onCancel={() => setConfirmSaveOpen(false)}
+        onConfirm={() => {
+          setConfirmSaveOpen(false);
+          executeSave();
+        }}
+      />
     </div>,
     document.body
   );

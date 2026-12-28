@@ -8,34 +8,86 @@ import {
   Calculator,
   FileSignature,
   CheckCircle2,
+  Eye,
+  Edit3,
+  Trash2,
 } from 'lucide-react';
 import { useApp } from '../store';
-import { BusinessDocument, DocType, ExpenseCategory } from '../types';
+import { BusinessDocument, DeliveryStatus, DocType, ExpenseCategory, PaymentMethod, Product } from '../types';
 import { formatMAD, todayDate } from '../components/Brand';
 import { SignaturePad } from '../components/SignaturePad';
 import { isRtlLanguage, translateTerm } from '../i18n';
 import { BreakdownRow, FinanceBreakdownModal } from '../components/FinanceBreakdownModal';
+import { ModalCloseButton, ModalPortal } from '../components/ModalPortal';
+import { ConfirmActionModal } from '../components/ConfirmActionModal';
+import { MISSING_PRICE_MESSAGE, computeDocumentFinancials, parseNumericValue } from '../utils/documentTotals';
+import { normSize } from '../utils/variantStock';
+
+function getSelectableVariants(prod: Product) {
+  if (Array.isArray(prod.variants) && prod.variants.length > 0) {
+    return prod.variants.map((v) => {
+      const vp = parseNumericValue(v.price);
+      const fallback = normSize(v.size) === normSize(prod.size) ? parseNumericValue(prod.salePrice) : 0;
+      return {
+        id: v.id,
+        size: v.size,
+        price: Math.max(0, vp > 0 ? vp : fallback),
+        stock: Math.max(0, parseNumericValue(v.stock)),
+      };
+    });
+  }
+  return [
+    {
+      id: `${prod.id}-${prod.size}`,
+      size: prod.size,
+      price: Math.max(0, parseNumericValue(prod.salePrice)),
+      stock: Math.max(0, (prod.stockShop || 0) + (prod.stockWarehouse || 0)),
+    },
+  ];
+}
 
 /* ---------------- 10. DOCUMENTS CHAIN ---------------- */
 export const DocumentsPage: React.FC = () => {
-  const { state, setState, currentUser, setPrintDoc, showToast, t, language } = useApp();
+  const { state, setState, currentUser, canDo, logTaskActivity, triggerBackup, setPrintDoc, showToast, t, language } = useApp();
+  const canDeleteDoc = canDo('delete_records');
   const [filter, setFilter] = useState<'ALL' | DocType>('ALL');
   const [signingDocId, setSigningDocId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [newDocType, setNewDocType] = useState<DocType>('Devis');
   const [newClientId, setNewClientId] = useState(state.clients[0]?.id || '');
   const [newProductId, setNewProductId] = useState(state.products[0]?.id || '');
+  const [newVariantId, setNewVariantId] = useState('');
   const [newQty, setNewQty] = useState(2);
+  const [detailDoc, setDetailDoc] = useState<BusinessDocument | null>(null);
+  const [editingDoc, setEditingDoc] = useState<BusinessDocument | null>(null);
+  const [confirmDeleteDoc, setConfirmDeleteDoc] = useState<BusinessDocument | null>(null);
+  const [confirmEditDoc, setConfirmEditDoc] = useState<BusinessDocument | null>(null);
+  const [confirmConvertDoc, setConfirmConvertDoc] = useState<BusinessDocument | null>(null);
 
   const chain: DocType[] = ['Devis', 'Bon Commande', 'Facture', 'Bon Sortie', 'Bon Livraison'];
+
+  const selectedNewProd = state.products.find((p) => p.id === newProductId);
+  const selectedNewVariants = selectedNewProd ? getSelectableVariants(selectedNewProd) : [];
+  const selectedNewVariant =
+    selectedNewVariants.find((v) => v.id === newVariantId) ||
+    selectedNewVariants[0] ||
+    undefined;
+  const selectedNewUnitPrice = selectedNewVariant
+    ? Math.max(0, parseNumericValue(selectedNewVariant.price))
+    : Math.max(0, parseNumericValue(selectedNewProd?.salePrice));
+  const selectedNewSizeLabel = selectedNewVariant?.size || selectedNewProd?.size || '';
+  const selectedNewLineTotal = Math.max(1, parseNumericValue(newQty) || 1) * selectedNewUnitPrice;
 
   const createDocument = (e: React.FormEvent) => {
     e.preventDefault();
     const client = state.clients.find((c) => c.id === newClientId);
     const prod = state.products.find((p) => p.id === newProductId);
     if (!client || !prod) return;
+    const qtyVal = Math.max(1, Number(newQty) || 1);
+    const unitPrice = selectedNewUnitPrice;
+    const sizeLabel = selectedNewSizeLabel || prod.size;
     const prefix = newDocType === 'Devis' ? 'DEV' : newDocType === 'Bon Commande' ? 'BC' : newDocType === 'Facture' ? 'FAC' : newDocType === 'Bon Sortie' ? 'BS' : 'BL';
-    const sub = prod.salePrice * newQty;
+    const sub = Math.round(unitPrice * qtyVal * 100) / 100;
     const created: BusinessDocument = {
       id: `doc-${Date.now()}`,
       number: `${prefix}-2026-${String(120 + state.documents.length).padStart(4, '0')}`,
@@ -46,7 +98,7 @@ export const DocumentsPage: React.FC = () => {
       city: client.city,
       address: client.address,
       phone: client.phone,
-      items: [{ productId: prod.id, name: `${prod.name} (${prod.size})`, qty: newQty, unitPrice: prod.salePrice }],
+      items: [{ productId: prod.id, name: `${prod.name} (${sizeLabel})`, qty: qtyVal, unitPrice }],
       subtotal: sub,
       deliveryFee: 0,
       tvaRate: 0,
@@ -61,7 +113,7 @@ export const DocumentsPage: React.FC = () => {
     setCreating(false);
     showToast(
       t(
-        `${created.number} (${newDocType}) créé`,
+        `${created.number} (${newDocType}) créé · ${formatMAD(sub)}`,
         `تم إنشاء ${created.number} (${translateTerm(newDocType, language)})`,
         `${created.number} (${translateTerm(newDocType, language)}) created`
       ),
@@ -77,6 +129,7 @@ export const DocumentsPage: React.FC = () => {
   const convertDoc = (doc: BusinessDocument) => {
     const next = nextInChain(doc.type);
     if (!next) return;
+    const fin = computeDocumentFinancials(doc, state.products);
     const prefix = next === 'Bon Commande' ? 'BC' : next === 'Facture' ? 'FAC' : next === 'Bon Sortie' ? 'BS' : 'BL';
     const created: BusinessDocument = {
       ...doc,
@@ -85,10 +138,22 @@ export const DocumentsPage: React.FC = () => {
       type: next,
       sourceDocNumber: doc.number,
       date: todayDate(),
+      items: fin.items.map((it) => ({
+        productId: it.productId,
+        name: it.name,
+        qty: it.qty,
+        unitPrice: it.unitPrice,
+      })),
+      subtotal: fin.subtotal,
+      deliveryFee: fin.deliveryFee,
+      tvaRate: fin.tvaRate,
+      tvaAmount: fin.tvaAmount,
+      total: fin.total,
       driverName: next === 'Bon Livraison' ? 'Hassan Amrani' : undefined,
       deliveryStatus: next === 'Bon Livraison' ? 'Sorti' : undefined,
       createdBy: currentUser?.name || 'Owner',
     };
+    triggerBackup('Cloud Auto', 'Avant modification');
     setState((prev) => ({ ...prev, documents: [created, ...prev.documents] }));
     showToast(
       t(
@@ -98,6 +163,70 @@ export const DocumentsPage: React.FC = () => {
       ),
       'success'
     );
+  };
+
+  const getDocPaymentStatus = (doc: BusinessDocument): { label: string; isPaid: boolean } => {
+    const isPaid = doc.payment !== 'Crédit';
+    return {
+      isPaid,
+      label: isPaid ? t('Payé', 'مدفوع', 'Paid') : t('En attente', 'قيد الانتظار', 'Pending'),
+    };
+  };
+
+  const openEditDocument = (doc: BusinessDocument) => {
+    const fin = computeDocumentFinancials(doc, state.products);
+    setEditingDoc({
+      ...doc,
+      items: fin.items.map((it) => ({
+        productId: it.productId,
+        name: it.name,
+        qty: it.qty,
+        unitPrice: it.unitPrice,
+      })),
+      subtotal: fin.subtotal,
+      deliveryFee: fin.deliveryFee,
+      tvaRate: fin.tvaRate,
+      tvaAmount: fin.tvaAmount,
+      total: fin.total,
+    });
+  };
+
+  const executeDeleteDoc = (doc: BusinessDocument) => {
+    triggerBackup('Cloud Auto', 'Avant modification');
+    setState((prev) => ({
+      ...prev,
+      documents: prev.documents.filter((d) => d.id !== doc.id),
+    }));
+    logTaskActivity('Suppression Document', `${currentUser?.name || 'Utilisateur'} a supprimé ${doc.number} (${doc.partyName})`);
+    if (detailDoc?.id === doc.id) setDetailDoc(null);
+    showToast(`Document ${doc.number} supprimé`, 'info');
+  };
+
+  const executeEditDoc = (updated: BusinessDocument) => {
+    const fin = computeDocumentFinancials(updated, state.products);
+    const normalized: BusinessDocument = {
+      ...updated,
+      items: fin.items.map((it) => ({
+        productId: it.productId,
+        name: it.name,
+        qty: it.qty,
+        unitPrice: it.unitPrice,
+      })),
+      subtotal: fin.subtotal,
+      deliveryFee: fin.deliveryFee,
+      tvaRate: fin.tvaRate,
+      tvaAmount: fin.tvaAmount,
+      total: fin.total,
+    };
+    triggerBackup('Cloud Auto', 'Avant modification');
+    setState((prev) => ({
+      ...prev,
+      documents: prev.documents.map((d) => (d.id === normalized.id ? normalized : d)),
+    }));
+    logTaskActivity('Modification Document', `${currentUser?.name || 'Utilisateur'} a modifié ${normalized.number} (${normalized.partyName})`);
+    if (detailDoc?.id === normalized.id) setDetailDoc(normalized);
+    setEditingDoc(null);
+    showToast(`Document ${normalized.number} mis à jour`, 'success');
   };
 
   const docs = state.documents.filter((d) => filter === 'ALL' || d.type === filter);
@@ -123,18 +252,85 @@ export const DocumentsPage: React.FC = () => {
       </div>
 
       {creating && (
-        <form onSubmit={createDocument} className="mx-card p-4 grid grid-cols-1 sm:grid-cols-5 gap-2.5 text-xs items-center">
-          <select value={newDocType} onChange={(e) => setNewDocType(e.target.value as DocType)} className="mx-input px-3 py-2">
-            {chain.map((dt) => <option key={dt} value={dt}>{translateTerm(dt, language)}</option>)}
-          </select>
-          <select value={newClientId} onChange={(e) => setNewClientId(e.target.value)} className="mx-input px-3 py-2">
-            {state.clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
-          <select value={newProductId} onChange={(e) => setNewProductId(e.target.value)} className="mx-input px-3 py-2">
-            {state.products.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.size})</option>)}
-          </select>
-          <input type="number" min={1} value={newQty} onChange={(e) => setNewQty(Number(e.target.value))} className="mx-input px-3 py-2 tabular-nums" />
-          <button type="submit" className="mx-btn-primary px-4 py-2 font-semibold">{t('Créer', 'إنشاء', 'Create')}</button>
+        <form onSubmit={createDocument} className="mx-card p-4 space-y-3 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 items-end">
+            <label className="space-y-1">
+              <span className="font-bold text-[#0F2A4A] dark:text-white">Type</span>
+              <select value={newDocType} onChange={(e) => setNewDocType(e.target.value as DocType)} className="mx-input w-full px-3 py-2">
+                {chain.map((dt) => <option key={dt} value={dt}>{translateTerm(dt, language)}</option>)}
+              </select>
+            </label>
+            <label className="space-y-1">
+              <span className="font-bold text-[#0F2A4A] dark:text-white">Client</span>
+              <select value={newClientId} onChange={(e) => setNewClientId(e.target.value)} className="mx-input w-full px-3 py-2">
+                {state.clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </label>
+            <label className="space-y-1">
+              <span className="font-bold text-[#0F2A4A] dark:text-white">Produit</span>
+              <select
+                value={newProductId}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  setNewProductId(nextId);
+                  const prod = state.products.find((p) => p.id === nextId);
+                  const vs = prod ? getSelectableVariants(prod) : [];
+                  setNewVariantId(vs[0]?.id || '');
+                }}
+                className="mx-input w-full px-3 py-2"
+              >
+                {state.products.map((p) => (
+                  <option key={p.id} value={p.id}>{p.name}</option>
+                ))}
+              </select>
+            </label>
+            <label className="space-y-1">
+              <span className="font-bold text-[#0F2A4A] dark:text-white">Variante / Taille</span>
+              <select
+                value={selectedNewVariant?.id || ''}
+                onChange={(e) => setNewVariantId(e.target.value)}
+                className="mx-input w-full px-3 py-2"
+              >
+                {selectedNewVariants.length > 0 ? (
+                  selectedNewVariants.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.size} — {formatMAD(v.price)} (Stock {v.stock})
+                    </option>
+                  ))
+                ) : (
+                  <option value="">
+                    {selectedNewProd ? `${selectedNewProd.size} — ${formatMAD(selectedNewProd.salePrice)}` : '—'}
+                  </option>
+                )}
+              </select>
+            </label>
+            <label className="space-y-1">
+              <span className="font-bold text-[#0F2A4A] dark:text-white">Quantité</span>
+              <input
+                type="number"
+                min={1}
+                value={newQty}
+                onChange={(e) => setNewQty(Math.max(1, Number(e.target.value) || 1))}
+                className="mx-input w-full px-3 py-2 tabular-nums"
+              />
+            </label>
+            <button type="submit" className="mx-btn-primary px-4 py-2 font-semibold h-[38px]">
+              {t('Créer', 'إنشاء', 'Create')}
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E8ECF1] dark:border-white/10 text-[11px]">
+            <span className="text-[#64748B] dark:text-slate-300">
+              Prix unitaire variante : <strong className={selectedNewUnitPrice <= 0 ? 'text-red-600' : 'text-[#0F2A4A] dark:text-white'}>{formatMAD(selectedNewUnitPrice)}</strong>
+            </span>
+            <span className="font-bold text-sm text-[#FF7A00] tabular-nums">
+              Total calculé : {formatMAD(selectedNewLineTotal)}
+            </span>
+          </div>
+          {selectedNewProd && selectedNewUnitPrice <= 0 && (
+            <div className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-[11px] font-bold text-red-700">
+              {MISSING_PRICE_MESSAGE}
+            </div>
+          )}
         </form>
       )}
 
@@ -159,6 +355,8 @@ export const DocumentsPage: React.FC = () => {
       <div className="space-y-3">
         {docs.map((doc) => {
           const next = nextInChain(doc.type);
+          const fin = computeDocumentFinancials(doc, state.products);
+          const payStatus = getDocPaymentStatus(doc);
           return (
             <div key={doc.id} className="mx-card p-5 space-y-3">
               <div className="flex flex-wrap items-start justify-between gap-2">
@@ -174,18 +372,31 @@ export const DocumentsPage: React.FC = () => {
                   </div>
                 </div>
                 <div className="text-end">
-                  <div className="text-xl font-bold tabular-nums text-[#000000] dark:text-white">{formatMAD(doc.total)}</div>
-                  {doc.deliveryStatus && (
-                    <div className="text-[11px] font-semibold text-[#1A3A7A]">
-                      {t('Statut', 'الحالة', 'Status')}: {translateTerm(doc.deliveryStatus, language)}
-                    </div>
-                  )}
+                  <div className="text-xl font-bold tabular-nums text-[#000000] dark:text-white">{formatMAD(fin.total)}</div>
+                  <div className="flex items-center justify-end gap-1.5 mt-0.5">
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                        payStatus.isPaid
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          : 'bg-amber-50 text-amber-700 border-amber-200'
+                      }`}
+                    >
+                      {payStatus.label}
+                    </span>
+                    {doc.deliveryStatus && (
+                      <span className="text-[11px] font-semibold text-[#1A3A7A]">
+                        {translateTerm(doc.deliveryStatus, language)}
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
 
               <div className="text-xs text-[#334155] border-t border-[#F2F6FC] pt-2">
-                {doc.items.map((it, idx) => (
-                  <span key={idx}>{it.qty}× {it.name}{idx < doc.items.length - 1 ? ' · ' : ''}</span>
+                {fin.items.map((it, idx) => (
+                  <span key={idx}>
+                    {it.qty}× {it.name} ({formatMAD(it.lineTotal)}){idx < fin.items.length - 1 ? ' · ' : ''}
+                  </span>
                 ))}
               </div>
 
@@ -206,16 +417,39 @@ export const DocumentsPage: React.FC = () => {
               )}
 
               <div className="flex flex-wrap items-center gap-2 pt-1">
-                <button onClick={() => setPrintDoc(doc)} className="mx-btn-outline px-3.5 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5">
-                  <Printer className="w-3.5 h-3.5" /> {t('Imprimer / WhatsApp', 'طباعة / واتساب', 'Print / WhatsApp')}
+                <button
+                  type="button"
+                  onClick={() => setDetailDoc(doc)}
+                  className="px-3.5 py-1.5 rounded-[12px] bg-[#0F2A4A] hover:bg-[#163B66] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Eye className="w-3.5 h-3.5" /> {t('Voir Détails', 'عرض التفاصيل', 'View Details')}
                 </button>
+                <button onClick={() => setPrintDoc(doc)} className="mx-btn-outline px-3.5 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5">
+                  <Printer className="w-3.5 h-3.5" /> {t('Imprimer / PDF', 'طباعة / PDF', 'Print / PDF')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openEditDocument(doc)}
+                  className="px-3 py-1.5 rounded-[12px] border border-[#0F2A4A]/30 bg-white hover:bg-[#F2F6FC] text-[#0F2A4A] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Edit3 className="w-3.5 h-3.5 text-[#FF7A00]" /> {t('Modifier', 'تعديل', 'Edit')}
+                </button>
+                {canDeleteDoc && (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteDoc(doc)}
+                    className="px-3 py-1.5 rounded-[12px] border border-red-200 bg-red-50 hover:bg-red-600 text-red-600 hover:text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> {t('Supprimer', 'حذف', 'Delete')}
+                  </button>
+                )}
                 {doc.type === 'Bon Livraison' && (
                   <button onClick={() => setSigningDocId(signingDocId === doc.id ? null : doc.id)} className="mx-btn-outline px-3.5 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5">
                     <FileSignature className="w-3.5 h-3.5 text-[#1A3A7A]" /> {doc.signatureDataUrl ? t('Modifier signature', 'تعديل التوقيع', 'Edit Signature') : t('Signer BL', 'توقيع إذن التسليم', 'Sign Delivery Note')}
                   </button>
                 )}
                 {next && (
-                  <button onClick={() => convertDoc(doc)} className="mx-btn-primary px-4 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5 ms-auto">
+                  <button onClick={() => setConfirmConvertDoc(doc)} className="mx-btn-primary px-4 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5 ms-auto">
                     {t(`Convertir en ${next}`, `تحويل إلى ${translateTerm(next, language)}`, `Convert to ${translateTerm(next, language)}`)}
                     <ArrowRight className={`w-3.5 h-3.5 ${isRtlLanguage(language) ? 'rotate-180' : ''}`} />
                   </button>
@@ -225,6 +459,410 @@ export const DocumentsPage: React.FC = () => {
           );
         })}
       </div>
+
+      {/* Document Full Detail Modal */}
+      {detailDoc && (() => {
+        const payStatus = getDocPaymentStatus(detailDoc);
+        const fin = computeDocumentFinancials(detailDoc, state.products);
+        const matchedClient = state.clients.find(
+          (c) => c.name.trim().toLowerCase() === detailDoc.partyName.trim().toLowerCase()
+        );
+        return (
+          <ModalPortal
+            onClose={() => setDetailDoc(null)}
+            ariaLabel={`Détails document ${detailDoc.number}`}
+            zIndexClass="z-[100]"
+            overlayClassName="bg-[#0F2A4A]/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="mx-card w-full max-w-2xl max-h-[calc(100dvh-16px)] sm:max-h-[90vh] flex flex-col overflow-hidden text-xs shadow-2xl"
+            >
+              <div className="sticky top-0 z-10 shrink-0 px-5 py-4 bg-white dark:bg-[#163063] border-b border-[#E8ECF1] dark:border-white/10 flex items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 flex-wrap mb-1">
+                    <span className="px-2.5 py-0.5 rounded-full bg-[#0F2A4A]/10 text-[#0F2A4A] dark:bg-white/15 dark:text-white text-[11px] font-bold">
+                      {translateTerm(detailDoc.type, language)}
+                    </span>
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full border text-[11px] font-bold ${
+                        payStatus.isPaid
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          : 'bg-amber-50 text-amber-700 border-amber-200'
+                      }`}
+                    >
+                      {payStatus.label}
+                    </span>
+                    {detailDoc.deliveryStatus && (
+                      <span className="px-2.5 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200 text-[11px] font-bold">
+                        {translateTerm(detailDoc.deliveryStatus, language)}
+                      </span>
+                    )}
+                  </div>
+                  <h3 className="text-lg font-bold text-[#0F2A4A] dark:text-white tabular-nums">
+                    {detailDoc.number}
+                  </h3>
+                  <div className="text-[11px] text-[#64748B]">
+                    Date : <strong>{detailDoc.date}</strong>
+                    {detailDoc.sourceDocNumber ? ` · Depuis : ${detailDoc.sourceDocNumber}` : ''}
+                    {detailDoc.createdBy ? ` · Créé par : ${detailDoc.createdBy}` : ''}
+                  </div>
+                </div>
+                <ModalCloseButton onClick={() => setDetailDoc(null)} label="Fermer" />
+              </div>
+
+              <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4">
+                {/* Client Complet */}
+                <div className="rounded-xl border border-[#E8ECF1] bg-[#F8FAFD] p-3.5 space-y-1.5">
+                  <div className="text-[11px] font-bold uppercase text-[#64748B]">
+                    Client complet ({detailDoc.partyType})
+                  </div>
+                  <div className="text-sm font-bold text-[#0F2A4A]">{detailDoc.partyName}</div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs text-[#334155]">
+                    <div>Téléphone : <strong className="text-[#0F2A4A]">{detailDoc.phone || matchedClient?.phone || '—'}</strong></div>
+                    <div>Email : <strong className="text-[#0F2A4A]">{matchedClient?.email || '—'}</strong></div>
+                    <div>Ville : <strong className="text-[#0F2A4A]">{detailDoc.city || matchedClient?.city || '—'}</strong></div>
+                    <div>Adresse : <strong className="text-[#0F2A4A]">{detailDoc.address || matchedClient?.address || '—'}</strong></div>
+                  </div>
+                </div>
+
+                {/* Liste complète des produits */}
+                {fin.hasMissingPrices && (
+                  <div className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs font-bold text-red-700">
+                    {MISSING_PRICE_MESSAGE}
+                  </div>
+                )}
+                <div className="rounded-xl border border-[#E8ECF1] overflow-hidden">
+                  <div className="px-3.5 py-2.5 bg-[#0F2A4A]/[0.05] border-b border-[#E8ECF1] font-bold text-[#0F2A4A]">
+                    Liste des produits ({fin.items.length})
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr className="border-b border-[#E8ECF1] text-[#64748B] bg-white">
+                          <th className="px-3 py-2 text-start font-bold">Produit & Taille</th>
+                          <th className="px-3 py-2 text-end font-bold">Qté</th>
+                          <th className="px-3 py-2 text-end font-bold">Prix unit.</th>
+                          <th className="px-3 py-2 text-end font-bold">Total ligne</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#EEF2F6]">
+                        {fin.items.map((it, idx) => (
+                          <tr key={idx} className="bg-white">
+                            <td className="px-3 py-2.5 font-semibold text-[#0F2A4A]">{it.name}</td>
+                            <td className="px-3 py-2.5 text-end tabular-nums font-bold">{it.qty}</td>
+                            <td className="px-3 py-2.5 text-end tabular-nums">{formatMAD(it.unitPrice)}</td>
+                            <td className="px-3 py-2.5 text-end tabular-nums font-bold text-[#FF7A00]">
+                              {formatMAD(it.lineTotal)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {/* Totaux & Paiement */}
+                <div className="rounded-xl border border-[#E8ECF1] bg-[#F8FAFD] p-3.5 space-y-1.5 tabular-nums">
+                  <div className="flex justify-between">
+                    <span className="text-[#64748B]">Sous-total</span>
+                    <span className="font-semibold text-[#0F2A4A]">{formatMAD(fin.subtotal)}</span>
+                  </div>
+                  {fin.deliveryFee > 0 && (
+                    <div className="flex justify-between">
+                      <span className="text-[#64748B]">Livraison</span>
+                      <span className="font-semibold text-[#0F2A4A]">{formatMAD(fin.deliveryFee)}</span>
+                    </div>
+                  )}
+                  {fin.tvaAmount > 0 && (
+                    <div className="flex justify-between">
+                      <span className="text-[#64748B]">TVA ({fin.tvaRate}%)</span>
+                      <span className="font-semibold text-[#0F2A4A]">{formatMAD(fin.tvaAmount)}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between pt-2 border-t border-[#E2EAF4] text-sm font-bold text-[#0F2A4A]">
+                    <span>Total général</span>
+                    <span className="text-[#FF7A00]">{formatMAD(fin.total)}</span>
+                  </div>
+                  <div className="flex justify-between pt-1 text-xs">
+                    <span className="text-[#64748B]">Mode de paiement</span>
+                    <span className="font-semibold text-[#0F2A4A]">{translateTerm(detailDoc.payment, language)}</span>
+                  </div>
+                  <div className="flex justify-between text-xs">
+                    <span className="text-[#64748B]">Statut</span>
+                    <span className={`font-bold ${payStatus.isPaid ? 'text-emerald-700' : 'text-amber-700'}`}>
+                      {payStatus.label}
+                    </span>
+                  </div>
+                </div>
+
+                {detailDoc.notes && (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-[#0F2A4A]">
+                    <div className="font-bold text-amber-800 mb-0.5">Notes</div>
+                    <p className="whitespace-pre-wrap">{detailDoc.notes}</p>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#E8ECF1]">
+                  <button
+                    type="button"
+                    onClick={() => setPrintDoc(detailDoc)}
+                    className="mx-btn-outline px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-1.5"
+                  >
+                    <Printer className="w-3.5 h-3.5" /> Imprimer / PDF
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openEditDocument(detailDoc)}
+                    className="mx-btn-outline px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-1.5"
+                  >
+                    <Edit3 className="w-3.5 h-3.5 text-[#FF7A00]" /> Modifier
+                  </button>
+                  {canDeleteDoc && (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteDoc(detailDoc)}
+                      className="ms-auto px-3.5 py-2 rounded-xl border border-red-200 bg-red-50 hover:bg-red-600 text-red-600 hover:text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Supprimer
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </ModalPortal>
+        );
+      })()}
+
+      {/* Edit Document Modal */}
+      {editingDoc && (() => {
+        const editFin = computeDocumentFinancials(editingDoc, state.products);
+        return (
+          <ModalPortal
+            onClose={() => setEditingDoc(null)}
+            ariaLabel={`Modifier ${editingDoc.number}`}
+            zIndexClass="z-[110]"
+            overlayClassName="bg-[#0F2A4A]/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
+          >
+            <form
+              onClick={(e) => e.stopPropagation()}
+              onSubmit={(e) => {
+                e.preventDefault();
+                setConfirmEditDoc({
+                  ...editingDoc,
+                  subtotal: editFin.subtotal,
+                  tvaAmount: editFin.tvaAmount,
+                  total: editFin.total,
+                });
+              }}
+              className="mx-card w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden text-xs shadow-2xl"
+            >
+              <div className="px-5 py-4 border-b border-[#E8ECF1] flex items-center justify-between gap-2 shrink-0">
+                <h3 className="text-base font-bold text-[#0F2A4A]">
+                  Modifier {editingDoc.number}
+                </h3>
+                <ModalCloseButton onClick={() => setEditingDoc(null)} label="Annuler" />
+              </div>
+              <div className="p-5 space-y-3 overflow-y-auto flex-1 min-h-0">
+                <label className="block space-y-1">
+                  <span className="font-bold text-[#0F2A4A]">Client</span>
+                  <input
+                    value={editingDoc.partyName}
+                    onChange={(e) => setEditingDoc({ ...editingDoc, partyName: e.target.value })}
+                    className="mx-input w-full px-3 py-2"
+                  />
+                </label>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <label className="block space-y-1">
+                    <span className="font-bold text-[#0F2A4A]">Téléphone</span>
+                    <input
+                      value={editingDoc.phone}
+                      onChange={(e) => setEditingDoc({ ...editingDoc, phone: e.target.value })}
+                      className="mx-input w-full px-3 py-2"
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="font-bold text-[#0F2A4A]">Ville</span>
+                    <input
+                      value={editingDoc.city}
+                      onChange={(e) => setEditingDoc({ ...editingDoc, city: e.target.value })}
+                      className="mx-input w-full px-3 py-2"
+                    />
+                  </label>
+                </div>
+                <label className="block space-y-1">
+                  <span className="font-bold text-[#0F2A4A]">Adresse</span>
+                  <input
+                    value={editingDoc.address}
+                    onChange={(e) => setEditingDoc({ ...editingDoc, address: e.target.value })}
+                    className="mx-input w-full px-3 py-2"
+                  />
+                </label>
+
+                {/* Editable items with live total */}
+                <div className="rounded-xl border border-[#E2EAF4] bg-[#F8FAFD] p-3 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-[#0F2A4A]">Produits & Prix</span>
+                    <span className="font-bold text-[#FF7A00] tabular-nums">
+                      Total : {formatMAD(editFin.total)}
+                    </span>
+                  </div>
+                  {editFin.hasMissingPrices && (
+                    <div className="rounded-lg border border-red-300 bg-red-50 px-2.5 py-1.5 text-[11px] font-bold text-red-700">
+                      {MISSING_PRICE_MESSAGE}
+                    </div>
+                  )}
+                  {editingDoc.items.map((it, idx) => (
+                    <div key={idx} className="grid grid-cols-12 gap-1.5 items-center">
+                      <input
+                        value={it.name}
+                        onChange={(e) => {
+                          const nextItems = editingDoc.items.map((row, i) =>
+                            i === idx ? { ...row, name: e.target.value } : row
+                          );
+                          setEditingDoc({ ...editingDoc, items: nextItems });
+                        }}
+                        className="mx-input col-span-6 px-2 py-1.5 text-[11px]"
+                        placeholder="Produit & Taille"
+                      />
+                      <input
+                        type="number"
+                        min={1}
+                        value={it.qty}
+                        onChange={(e) => {
+                          const nextItems = editingDoc.items.map((row, i) =>
+                            i === idx ? { ...row, qty: Math.max(1, Number(e.target.value) || 1) } : row
+                          );
+                          setEditingDoc({ ...editingDoc, items: nextItems });
+                        }}
+                        className="mx-input col-span-2 px-2 py-1.5 text-end tabular-nums text-[11px]"
+                        title="Quantité"
+                      />
+                      <input
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        value={it.unitPrice}
+                        onChange={(e) => {
+                          const nextItems = editingDoc.items.map((row, i) =>
+                            i === idx ? { ...row, unitPrice: Math.max(0, Number(e.target.value) || 0) } : row
+                          );
+                          setEditingDoc({ ...editingDoc, items: nextItems });
+                        }}
+                        className="mx-input col-span-4 px-2 py-1.5 text-end tabular-nums text-[11px]"
+                        title="Prix unitaire DH"
+                      />
+                    </div>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <label className="block space-y-1">
+                    <span className="font-bold text-[#0F2A4A]">Paiement / Statut</span>
+                    <select
+                      value={editingDoc.payment}
+                      onChange={(e) => setEditingDoc({ ...editingDoc, payment: e.target.value as PaymentMethod })}
+                      className="mx-input w-full px-3 py-2"
+                    >
+                      <option value="Cash">Cash (Payé)</option>
+                      <option value="Virement">Virement (Payé)</option>
+                      <option value="Carte">Carte (Payé)</option>
+                      <option value="CMI">CMI (Payé)</option>
+                      <option value="CashPlus">CashPlus (Payé)</option>
+                      <option value="Crédit">Crédit (En attente)</option>
+                    </select>
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="font-bold text-[#0F2A4A]">Statut Livraison</span>
+                    <select
+                      value={editingDoc.deliveryStatus || ''}
+                      onChange={(e) =>
+                        setEditingDoc({
+                          ...editingDoc,
+                          deliveryStatus: (e.target.value || undefined) as DeliveryStatus | undefined,
+                        })
+                      }
+                      className="mx-input w-full px-3 py-2"
+                    >
+                      <option value="">— Aucun —</option>
+                      <option value="Sorti">Sorti</option>
+                      <option value="En Route">En Route</option>
+                      <option value="Arrivé">Arrivé</option>
+                      <option value="Livré">Livré</option>
+                    </select>
+                  </label>
+                </div>
+                <label className="block space-y-1">
+                  <span className="font-bold text-[#0F2A4A]">Notes</span>
+                  <textarea
+                    rows={2}
+                    value={editingDoc.notes || ''}
+                    onChange={(e) => setEditingDoc({ ...editingDoc, notes: e.target.value })}
+                    className="mx-input w-full px-3 py-2"
+                  />
+                </label>
+              </div>
+              <div className="px-5 py-3.5 border-t border-[#E8ECF1] flex items-center justify-end gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setEditingDoc(null)}
+                  className="px-4 py-2 rounded-xl border border-[#CBD5E1] text-[#0F2A4A] font-bold cursor-pointer"
+                >
+                  Annuler
+                </button>
+                <button type="submit" className="mx-btn-primary px-4 py-2 font-bold">
+                  Sauvegarder
+                </button>
+              </div>
+            </form>
+          </ModalPortal>
+        );
+      })()}
+
+      {/* Mandatory Confirmation Modals for Documents */}
+      <ConfirmActionModal
+        open={Boolean(confirmDeleteDoc)}
+        variant="danger"
+        title="Supprimer le document ?"
+        message={`Es-tu sûr de vouloir supprimer le document ${confirmDeleteDoc?.number || ''} (${confirmDeleteDoc?.partyName || ''}) ?`}
+        details={confirmDeleteDoc ? `Montant : ${formatMAD(computeDocumentFinancials(confirmDeleteDoc, state.products).total)} · Date : ${confirmDeleteDoc.date}` : undefined}
+        cancelLabel="Annuler"
+        confirmLabel="Oui, Supprimer"
+        onCancel={() => setConfirmDeleteDoc(null)}
+        onConfirm={() => {
+          if (confirmDeleteDoc) executeDeleteDoc(confirmDeleteDoc);
+          setConfirmDeleteDoc(null);
+        }}
+      />
+
+      <ConfirmActionModal
+        open={Boolean(confirmEditDoc)}
+        variant="primary"
+        title="Modifier le document ?"
+        message={`Es-tu sûr de vouloir modifier le document ${confirmEditDoc?.number || ''} (${confirmEditDoc?.partyName || ''}) ?`}
+        details="Si tu cliques Annuler, aucune modification ne sera enregistrée."
+        cancelLabel="Annuler"
+        confirmLabel="Oui, Modifier"
+        onCancel={() => setConfirmEditDoc(null)}
+        onConfirm={() => {
+          if (confirmEditDoc) executeEditDoc(confirmEditDoc);
+          setConfirmEditDoc(null);
+        }}
+      />
+
+      <ConfirmActionModal
+        open={Boolean(confirmConvertDoc)}
+        variant="primary"
+        title="Convertir le document ?"
+        message={`Es-tu sûr de vouloir convertir le document ${confirmConvertDoc?.number || ''} (${confirmConvertDoc?.partyName || ''}) en ${confirmConvertDoc ? nextInChain(confirmConvertDoc.type) || '' : ''} ?`}
+        cancelLabel="Annuler"
+        confirmLabel="Oui, Convertir"
+        onCancel={() => setConfirmConvertDoc(null)}
+        onConfirm={() => {
+          if (confirmConvertDoc) convertDoc(confirmConvertDoc);
+          setConfirmConvertDoc(null);
+        }}
+      />
     </div>
   );
 };
