@@ -85,12 +85,12 @@ export function amountToFrenchDH(amount: number): string {
   const intPart = Math.floor(rounded);
   const centimes = Math.round((rounded - intPart) * 100);
 
-  const main = `${integerToFrench(intPart)} DH`;
+  const intWords = integerToFrench(intPart);
   if (centimes > 0) {
     const cLabel = centimes === 1 ? 'centime' : 'centimes';
-    return `${main} et ${integerToFrench(centimes)} ${cLabel}`;
+    return `${intWords} dirhams et ${integerToFrench(centimes)} ${cLabel} TTC`;
   }
-  return main;
+  return `${intWords} dirhams TTC`;
 }
 
 function formatWithDecimals(value: number, decimals: number): string {
@@ -127,6 +127,8 @@ export function getDocumentTitleLabel(type: DocType): string {
       return 'Bon de Sortie';
     case 'Bon Retour':
       return 'Bon de Retour';
+    case 'Avoir':
+      return 'Avoir';
     default:
       return type;
   }
@@ -135,7 +137,7 @@ export function getDocumentTitleLabel(type: DocType): string {
 export function getDocumentPrefixCode(type: DocType): string {
   switch (type) {
     case 'Facture':
-      return 'FA';
+      return 'FAC';
     case 'Devis':
       return 'DEV';
     case 'Bon Livraison':
@@ -146,22 +148,26 @@ export function getDocumentPrefixCode(type: DocType): string {
       return 'BS';
     case 'Bon Retour':
       return 'BR';
+    case 'Avoir':
+      return 'AV';
     default:
       return 'DOC';
   }
 }
 
 export function formatOfficialDocNumber(doc: Pick<BusinessDocument, 'type' | 'number' | 'date'>): string {
-  const code = getDocumentPrefixCode(doc.type);
-  const yearMatch = (doc.date || '').match(/^(\d{4})/) || (doc.number || '').match(/(20\d{2})/);
-  const year = yearMatch ? yearMatch[1] : String(new Date().getFullYear());
-
-  // Already in exact format e.g. "FA 0000307 /2026"
-  if (/^[A-Z]{2,3}\s+\d{4,}\s*\/\d{4}$/.test((doc.number || '').trim())) {
-    return doc.number.trim();
+  const trimmed = (doc.number || '').trim();
+  // Preserve already-formatted separate counter numbers (e.g. "DEV 000001", "FAC 000001", "BL 000001", "AV 000001")
+  // and manual external document numbers (e.g. "FAC 00450")
+  if (/^(DEV|FAC|FA|BL|AV|BC|BS|BR)\s+\d+/i.test(trimmed)) {
+    return trimmed;
   }
 
-  const digitsParts = (doc.number || '').match(/\d+/g) || [];
+  const code = getDocumentPrefixCode(doc.type);
+  const yearMatch = (doc.date || '').match(/^(\d{4})/) || trimmed.match(/(20\d{2})/);
+  const year = yearMatch ? yearMatch[1] : String(new Date().getFullYear());
+
+  const digitsParts = trimmed.match(/\d+/g) || [];
   // Drop the year chunk if present so we pick the actual sequence number
   const seqStr: string =
     digitsParts.length >= 2 && /^20\d{2}$/.test(digitsParts[0] || '')
@@ -185,6 +191,8 @@ export function getDocumentClosingSentence(type: DocType): string {
       return 'Arrêté le présent Bon de Sortie à la somme de';
     case 'Bon Retour':
       return 'Arrêté le présent Bon de Retour à la somme de';
+    case 'Avoir':
+      return 'Arrêté le présent Avoir à la somme de';
     default:
       return `Arrêté le présent ${type} à la somme de`;
   }

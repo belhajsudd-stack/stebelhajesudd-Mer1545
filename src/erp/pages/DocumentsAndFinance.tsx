@@ -11,6 +11,10 @@ import {
   Eye,
   Edit3,
   Trash2,
+  Paperclip,
+  Upload,
+  FileText,
+  Download,
 } from 'lucide-react';
 import { useApp } from '../store';
 import { BusinessDocument, DeliveryStatus, DocType, ExpenseCategory, PaymentMethod, Product } from '../types';
@@ -22,6 +26,7 @@ import { ModalCloseButton, ModalPortal } from '../components/ModalPortal';
 import { ConfirmActionModal } from '../components/ConfirmActionModal';
 import { MISSING_PRICE_MESSAGE, computeDocumentFinancials, parseNumericValue } from '../utils/documentTotals';
 import { normSize } from '../utils/variantStock';
+import { getNextDocNumber } from '../utils/docCounters';
 
 function getSelectableVariants(prod: Product) {
   if (Array.isArray(prod.variants) && prod.variants.length > 0) {
@@ -64,7 +69,28 @@ export const DocumentsPage: React.FC = () => {
   const [confirmEditDoc, setConfirmEditDoc] = useState<BusinessDocument | null>(null);
   const [confirmConvertDoc, setConfirmConvertDoc] = useState<BusinessDocument | null>(null);
 
+  // External document modal state
+  const [externalOpen, setExternalOpen] = useState(false);
+  const [extType, setExtType] = useState<'Devis' | 'Facture' | 'Bon Livraison'>('Facture');
+  const [extNumber, setExtNumber] = useState('');
+  const [extDate, setExtDate] = useState(todayDate());
+  const [extClient, setExtClient] = useState('');
+  const [extTotal, setExtTotal] = useState('');
+  const [extFileName, setExtFileName] = useState('');
+  const [extFileDataUrl, setExtFileDataUrl] = useState('');
+  const [extFileType, setExtFileType] = useState('');
+  const [extError, setExtError] = useState('');
+  const [previewAttachmentDoc, setPreviewAttachmentDoc] = useState<BusinessDocument | null>(null);
+
   const chain: DocType[] = ['Devis', 'Bon Commande', 'Facture', 'Bon Sortie', 'Bon Livraison'];
+  const creatableTypes: DocType[] = ['Devis', 'Bon Commande', 'Facture', 'Bon Sortie', 'Bon Livraison', 'Avoir'];
+  const quickFilters: { id: 'ALL' | DocType; label: string }[] = [
+    { id: 'ALL', label: 'Tous' },
+    { id: 'Devis', label: 'Devis' },
+    { id: 'Facture', label: 'Facture' },
+    { id: 'Bon Livraison', label: 'BL' },
+    { id: 'Avoir', label: 'Avoir' },
+  ];
 
   const selectedNewProd = state.products.find((p) => p.id === newProductId);
   const selectedNewVariants = selectedNewProd ? getSelectableVariants(selectedNewProd) : [];
@@ -86,11 +112,11 @@ export const DocumentsPage: React.FC = () => {
     const qtyVal = Math.max(1, Number(newQty) || 1);
     const unitPrice = selectedNewUnitPrice;
     const sizeLabel = selectedNewSizeLabel || prod.size;
-    const prefix = newDocType === 'Devis' ? 'DEV' : newDocType === 'Bon Commande' ? 'BC' : newDocType === 'Facture' ? 'FAC' : newDocType === 'Bon Sortie' ? 'BS' : 'BL';
     const sub = Math.round(unitPrice * qtyVal * 100) / 100;
+    const generatedNumber = getNextDocNumber(newDocType);
     const created: BusinessDocument = {
       id: `doc-${Date.now()}`,
-      number: `${prefix}-2026-${String(120 + state.documents.length).padStart(4, '0')}`,
+      number: generatedNumber,
       type: newDocType,
       date: todayDate(),
       partyName: client.name,
@@ -130,11 +156,11 @@ export const DocumentsPage: React.FC = () => {
     const next = nextInChain(doc.type);
     if (!next) return;
     const fin = computeDocumentFinancials(doc, state.products);
-    const prefix = next === 'Bon Commande' ? 'BC' : next === 'Facture' ? 'FAC' : next === 'Bon Sortie' ? 'BS' : 'BL';
+    const generatedNumber = getNextDocNumber(next);
     const created: BusinessDocument = {
       ...doc,
       id: `doc-${Date.now()}`,
-      number: `${prefix}-2026-${String(100 + state.documents.length).padStart(4, '0')}`,
+      number: generatedNumber,
       type: next,
       sourceDocNumber: doc.number,
       date: todayDate(),
@@ -229,6 +255,86 @@ export const DocumentsPage: React.FC = () => {
     showToast(`Document ${normalized.number} mis à jour`, 'success');
   };
 
+  const resetExternalForm = () => {
+    setExtType('Facture');
+    setExtNumber('');
+    setExtDate(todayDate());
+    setExtClient('');
+    setExtTotal('');
+    setExtFileName('');
+    setExtFileDataUrl('');
+    setExtFileType('');
+    setExtError('');
+  };
+
+  const handleExtFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      setExtError('Fichier trop volumineux (max 2 Mo pour préserver le stockage local).');
+      return;
+    }
+    setExtError('');
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      setExtFileName(file.name);
+      setExtFileDataUrl(result);
+      setExtFileType(file.type || (file.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/*'));
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleAddExternalDocument = (e: React.FormEvent) => {
+    e.preventDefault();
+    const num = extNumber.trim();
+    const clientName = extClient.trim();
+    const totalVal = Math.max(0, Math.round((parseNumericValue(extTotal) || 0) * 100) / 100);
+    if (!num) {
+      setExtError('Veuillez saisir le numéro manuel du document (ex: FAC 00450).');
+      return;
+    }
+    if (!clientName) {
+      setExtError('Veuillez saisir le nom du client.');
+      return;
+    }
+    const matched = state.clients.find(
+      (c) => c.name.trim().toLowerCase() === clientName.toLowerCase()
+    );
+    // External documents do NOT increment automatic counters
+    const created: BusinessDocument = {
+      id: `doc-ext-${Date.now()}`,
+      number: num,
+      type: extType,
+      date: extDate || todayDate(),
+      partyName: clientName,
+      partyType: 'Client',
+      city: matched?.city || '',
+      address: matched?.address || '',
+      phone: matched?.phone || '',
+      items: [],
+      subtotal: totalVal,
+      deliveryFee: 0,
+      tvaRate: 0,
+      tvaAmount: 0,
+      total: totalVal,
+      payment: 'Cash',
+      createdBy: currentUser?.name || 'Owner',
+      isExternal: true,
+      externalAttachmentName: extFileName || undefined,
+      externalAttachmentDataUrl: extFileDataUrl || undefined,
+      externalAttachmentType: extFileType || undefined,
+    };
+    setState((prev) => ({ ...prev, documents: [created, ...prev.documents] }));
+    logTaskActivity(
+      'Document Externe',
+      `${currentUser?.name || 'Utilisateur'} a ajouté le document externe ${created.number} (${clientName})`
+    );
+    setExternalOpen(false);
+    resetExternalForm();
+    showToast(`Document externe ${created.number} ajouté`, 'success');
+  };
+
   const docs = state.documents.filter((d) => filter === 'ALL' || d.type === filter);
 
   return (
@@ -246,9 +352,21 @@ export const DocumentsPage: React.FC = () => {
             )}
           </p>
         </div>
-        <button onClick={() => setCreating(!creating)} className="mx-btn-primary px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5">
-          <Plus className="w-4 h-4" /> {t('Nouveau document', 'وثيقة جديدة', 'New Document')}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              resetExternalForm();
+              setExternalOpen(true);
+            }}
+            className="mx-btn-outline px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Upload className="w-4 h-4 text-[#FF7A00]" /> Ajouter Document Externe
+          </button>
+          <button onClick={() => setCreating(!creating)} className="mx-btn-primary px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5">
+            <Plus className="w-4 h-4" /> {t('Nouveau document', 'وثيقة جديدة', 'New Document')}
+          </button>
+        </div>
       </div>
 
       {creating && (
@@ -257,7 +375,7 @@ export const DocumentsPage: React.FC = () => {
             <label className="space-y-1">
               <span className="font-bold text-[#0F2A4A] dark:text-white">Type</span>
               <select value={newDocType} onChange={(e) => setNewDocType(e.target.value as DocType)} className="mx-input w-full px-3 py-2">
-                {chain.map((dt) => <option key={dt} value={dt}>{translateTerm(dt, language)}</option>)}
+                {creatableTypes.map((dt) => <option key={dt} value={dt}>{translateTerm(dt, language)}</option>)}
               </select>
             </label>
             <label className="space-y-1">
@@ -334,6 +452,25 @@ export const DocumentsPage: React.FC = () => {
         </form>
       )}
 
+      {/* Top filter bar: Tous / Devis / Facture / BL / Avoir */}
+      <div className="mx-card p-3 flex flex-wrap items-center gap-2 text-xs">
+        {quickFilters.map((qf) => (
+          <button
+            key={qf.id}
+            type="button"
+            onClick={() => setFilter(qf.id)}
+            className={`px-3.5 py-2 rounded-full font-semibold whitespace-nowrap cursor-pointer ${
+              filter === qf.id ? 'mx-btn-primary' : 'bg-[#F2F6FC] text-[#0F2A4A]'
+            }`}
+          >
+            {qf.label}
+          </button>
+        ))}
+        <span className="ms-auto text-[11px] font-semibold text-[#64748B]">
+          {docs.length} document{docs.length > 1 ? 's' : ''}
+        </span>
+      </div>
+
       {/* Pipeline visual */}
       <div className="mx-card p-4 flex items-center gap-2 overflow-x-auto text-xs">
         {chain.map((step, i) => (
@@ -352,6 +489,69 @@ export const DocumentsPage: React.FC = () => {
         </button>
       </div>
 
+      {/* Documents Summary Table: Type / Numéro / Date / Client / Total */}
+      <div className="mx-card overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs text-start border-collapse">
+            <thead>
+              <tr className="bg-[#F8FAFD] border-b border-[#E2EAF4] text-[#5A6B7A] uppercase">
+                <th className="px-4 py-3 text-start font-semibold">Type</th>
+                <th className="px-4 py-3 text-start font-semibold">Numéro</th>
+                <th className="px-4 py-3 text-start font-semibold">Date</th>
+                <th className="px-4 py-3 text-start font-semibold">Client</th>
+                <th className="px-4 py-3 text-end font-semibold">Total</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#EEF2F7]">
+              {docs.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="px-4 py-6 text-center text-[#64748B]">
+                    Aucun document trouvé.
+                  </td>
+                </tr>
+              ) : (
+                docs.map((doc) => {
+                  const rowFin = computeDocumentFinancials(doc, state.products);
+                  return (
+                    <tr
+                      key={`tbl-${doc.id}`}
+                      onClick={() => setDetailDoc(doc)}
+                      className="hover:bg-[#F2F6FC]/70 cursor-pointer transition-colors"
+                    >
+                      <td className="px-4 py-2.5 whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          <span className="font-semibold text-[#0F2A4A]">
+                            {doc.type === 'Bon Livraison' ? 'BL' : translateTerm(doc.type, language)}
+                          </span>
+                          {doc.isExternal && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
+                              Externe
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-4 py-2.5 font-semibold text-[#0F2A4A] tabular-nums whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          <span>{doc.number}</span>
+                          {doc.externalAttachmentDataUrl && (
+                            <Paperclip className="w-3.5 h-3.5 text-[#1A3A7A]" />
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-4 py-2.5 text-[#5A6B7A] tabular-nums whitespace-nowrap">{doc.date}</td>
+                      <td className="px-4 py-2.5 text-[#0F2A4A]">{doc.partyName}</td>
+                      <td className="px-4 py-2.5 text-end font-bold text-[#0F2A4A] tabular-nums whitespace-nowrap">
+                        {formatMAD(rowFin.total)}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
       <div className="space-y-3">
         {docs.map((doc) => {
           const next = nextInChain(doc.type);
@@ -361,14 +561,21 @@ export const DocumentsPage: React.FC = () => {
             <div key={doc.id} className="mx-card p-5 space-y-3">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
-                  <div className="text-[11px] font-semibold text-[#1A3A7A]">
-                    {translateTerm(doc.type, language)} · {doc.date}{doc.sourceDocNumber ? ` · ${t('Depuis', 'من', 'From')} ${doc.sourceDocNumber}` : ''}
+                  <div className="text-[11px] font-semibold text-[#1A3A7A] flex items-center gap-1.5 flex-wrap">
+                    <span>
+                      {translateTerm(doc.type, language)} · {doc.date}{doc.sourceDocNumber ? ` · ${t('Depuis', 'من', 'From')} ${doc.sourceDocNumber}` : ''}
+                    </span>
+                    {doc.isExternal && (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
+                        Externe
+                      </span>
+                    )}
                   </div>
                   <div className="text-[16px] font-semibold text-[#0F2A4A] dark:text-white tabular-nums">
                     {doc.number} — {doc.partyName}
                   </div>
                   <div className="text-xs text-[#64748B]">
-                    {doc.address}, {doc.city} · {t('Paiement', 'الدفع', 'Payment')} : {translateTerm(doc.payment, language)}
+                    {doc.address}{doc.city ? `, ${doc.city}` : ''} · {t('Paiement', 'الدفع', 'Payment')} : {translateTerm(doc.payment, language)}
                   </div>
                 </div>
                 <div className="text-end">
@@ -427,6 +634,15 @@ export const DocumentsPage: React.FC = () => {
                 <button onClick={() => setPrintDoc(doc)} className="mx-btn-outline px-3.5 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5">
                   <Printer className="w-3.5 h-3.5" /> {t('Imprimer / PDF', 'طباعة / PDF', 'Print / PDF')}
                 </button>
+                {doc.externalAttachmentDataUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setPreviewAttachmentDoc(doc)}
+                    className="px-3 py-1.5 rounded-[12px] border border-[#1A3A7A]/25 bg-[#F2F6FC] hover:bg-[#E2EBF8] text-[#0F2A4A] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Paperclip className="w-3.5 h-3.5 text-[#1A3A7A]" /> Pièce jointe
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => openEditDocument(doc)}
@@ -484,6 +700,11 @@ export const DocumentsPage: React.FC = () => {
                     <span className="px-2.5 py-0.5 rounded-full bg-[#0F2A4A]/10 text-[#0F2A4A] dark:bg-white/15 dark:text-white text-[11px] font-bold">
                       {translateTerm(detailDoc.type, language)}
                     </span>
+                    {detailDoc.isExternal && (
+                      <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 text-[11px] font-bold">
+                        Externe
+                      </span>
+                    )}
                     <span
                       className={`px-2.5 py-0.5 rounded-full border text-[11px] font-bold ${
                         payStatus.isPaid
@@ -611,6 +832,15 @@ export const DocumentsPage: React.FC = () => {
                   >
                     <Printer className="w-3.5 h-3.5" /> Imprimer / PDF
                   </button>
+                  {detailDoc.externalAttachmentDataUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setPreviewAttachmentDoc(detailDoc)}
+                      className="mx-btn-outline px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Paperclip className="w-3.5 h-3.5 text-[#1A3A7A]" /> Voir PDF / Photo
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => openEditDocument(detailDoc)}
@@ -863,6 +1093,205 @@ export const DocumentsPage: React.FC = () => {
           setConfirmConvertDoc(null);
         }}
       />
+      {/* Add External Document Modal */}
+      {externalOpen && (
+        <ModalPortal
+          onClose={() => setExternalOpen(false)}
+          ariaLabel="Ajouter Document Externe"
+          zIndexClass="z-[115]"
+          overlayClassName="bg-[#0F2A4A]/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleAddExternalDocument}
+            className="mx-card w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden text-xs shadow-2xl"
+          >
+            <div className="px-5 py-4 border-b border-[#E8ECF1] flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2">
+                <Upload className="w-4 h-4 text-[#FF7A00]" />
+                <h3 className="text-base font-bold text-[#0F2A4A]">Ajouter Document Externe</h3>
+              </div>
+              <ModalCloseButton onClick={() => setExternalOpen(false)} label="Fermer" />
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-3.5">
+              <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-900">
+                Ce document sera marqué <strong>Externe</strong> et ne modifie pas les compteurs automatiques.
+              </div>
+
+              {extError && (
+                <div className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-[11px] font-semibold text-red-700">
+                  {extError}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="space-y-1">
+                  <span className="font-bold text-[#0F2A4A]">Type</span>
+                  <select
+                    value={extType}
+                    onChange={(e) => setExtType(e.target.value as 'Devis' | 'Facture' | 'Bon Livraison')}
+                    className="mx-input w-full px-3 py-2"
+                  >
+                    <option value="Devis">Devis</option>
+                    <option value="Facture">Facture</option>
+                    <option value="Bon Livraison">BL</option>
+                  </select>
+                </label>
+
+                <label className="space-y-1">
+                  <span className="font-bold text-[#0F2A4A]">Numéro manuel</span>
+                  <input
+                    type="text"
+                    required
+                    value={extNumber}
+                    onChange={(e) => setExtNumber(e.target.value)}
+                    placeholder="ex: FAC 00450"
+                    className="mx-input w-full px-3 py-2 tabular-nums"
+                  />
+                </label>
+
+                <label className="space-y-1">
+                  <span className="font-bold text-[#0F2A4A]">Date</span>
+                  <input
+                    type="date"
+                    required
+                    value={extDate}
+                    onChange={(e) => setExtDate(e.target.value)}
+                    className="mx-input w-full px-3 py-2 tabular-nums"
+                  />
+                </label>
+
+                <label className="space-y-1">
+                  <span className="font-bold text-[#0F2A4A]">Total (DH)</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    required
+                    value={extTotal}
+                    onChange={(e) => setExtTotal(e.target.value)}
+                    placeholder="0.00"
+                    className="mx-input w-full px-3 py-2 tabular-nums"
+                  />
+                </label>
+              </div>
+
+              <label className="block space-y-1">
+                <span className="font-bold text-[#0F2A4A]">Client</span>
+                <input
+                  type="text"
+                  required
+                  list="ext-clients-datalist"
+                  value={extClient}
+                  onChange={(e) => setExtClient(e.target.value)}
+                  placeholder="Nom du client"
+                  className="mx-input w-full px-3 py-2"
+                />
+                <datalist id="ext-clients-datalist">
+                  {state.clients.map((c) => (
+                    <option key={c.id} value={c.name} />
+                  ))}
+                </datalist>
+              </label>
+
+              <div className="space-y-1.5">
+                <span className="font-bold text-[#0F2A4A] block">Joindre PDF / Photo</span>
+                <label className="flex items-center justify-center gap-2 w-full py-3 px-4 rounded-xl border-2 border-dashed border-[#C7D6EA] bg-[#F8FAFD] hover:bg-[#F2F6FC] text-[#0F2A4A] font-semibold cursor-pointer transition-colors">
+                  <Paperclip className="w-4 h-4 text-[#FF7A00]" />
+                  <span>{extFileName ? extFileName : 'Joindre PDF / Photo (max 2 Mo)'}</span>
+                  <input
+                    type="file"
+                    accept=".pdf,image/*"
+                    onChange={handleExtFileChange}
+                    className="sr-only"
+                  />
+                </label>
+                {extFileName && (
+                  <div className="flex items-center justify-between text-[11px] text-[#5A6B7A]">
+                    <span className="inline-flex items-center gap-1 truncate">
+                      <FileText className="w-3.5 h-3.5 text-[#1A3A7A]" /> {extFileName}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setExtFileName('');
+                        setExtFileDataUrl('');
+                        setExtFileType('');
+                      }}
+                      className="text-red-600 font-semibold cursor-pointer hover:underline"
+                    >
+                      Retirer
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="px-5 py-3 border-t border-[#E8ECF1] bg-[#F8FAFD] flex items-center justify-end gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setExternalOpen(false)}
+                className="px-4 py-2 rounded-xl border border-[#CBD5E1] bg-white text-[#0F2A4A] font-semibold cursor-pointer hover:bg-[#F2F6FC]"
+              >
+                Annuler
+              </button>
+              <button type="submit" className="mx-btn-primary px-5 py-2 font-semibold cursor-pointer">
+                Enregistrer
+              </button>
+            </div>
+          </form>
+        </ModalPortal>
+      )}
+
+      {/* External Attachment Preview Modal */}
+      {previewAttachmentDoc && previewAttachmentDoc.externalAttachmentDataUrl && (
+        <ModalPortal
+          onClose={() => setPreviewAttachmentDoc(null)}
+          ariaLabel={`Pièce jointe ${previewAttachmentDoc.number}`}
+          zIndexClass="z-[120]"
+          overlayClassName="bg-[#0F2A4A]/65 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="mx-card w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden text-xs shadow-2xl"
+          >
+            <div className="px-5 py-3.5 border-b border-[#E8ECF1] flex items-center justify-between gap-2 shrink-0">
+              <div className="min-w-0">
+                <div className="font-bold text-sm text-[#0F2A4A] truncate">
+                  {previewAttachmentDoc.number} — {previewAttachmentDoc.externalAttachmentName || 'Pièce jointe'}
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <a
+                  href={previewAttachmentDoc.externalAttachmentDataUrl}
+                  download={previewAttachmentDoc.externalAttachmentName || `${previewAttachmentDoc.number}`}
+                  className="mx-btn-outline px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1"
+                >
+                  <Download className="w-3.5 h-3.5" /> Télécharger
+                </a>
+                <ModalCloseButton onClick={() => setPreviewAttachmentDoc(null)} label="Fermer" />
+              </div>
+            </div>
+            <div className="flex-1 min-h-0 overflow-auto p-4 bg-[#F2F6FC] flex items-center justify-center">
+              {(previewAttachmentDoc.externalAttachmentType || '').startsWith('image/') ||
+              previewAttachmentDoc.externalAttachmentDataUrl.startsWith('data:image/') ? (
+                <img
+                  src={previewAttachmentDoc.externalAttachmentDataUrl}
+                  alt={previewAttachmentDoc.externalAttachmentName || previewAttachmentDoc.number}
+                  className="max-w-full max-h-[70vh] object-contain rounded-lg shadow-xs bg-white"
+                />
+              ) : (
+                <iframe
+                  title={previewAttachmentDoc.externalAttachmentName || previewAttachmentDoc.number}
+                  src={previewAttachmentDoc.externalAttachmentDataUrl}
+                  className="w-full h-[70vh] rounded-lg border border-[#D6E2F0] bg-white"
+                />
+              )}
+            </div>
+          </div>
+        </ModalPortal>
+      )}
     </div>
   );
 };

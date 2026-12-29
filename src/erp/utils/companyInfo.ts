@@ -3,10 +3,10 @@ import { OFFICIAL_LOGO_URL } from '../components/Brand';
 
 export const OFFICIAL_LETTERHEAD_URL = '/assets/letterhead-belhaj-sud.png';
 
-export const OFFICIAL_EXACT_FOOTER_LINES = [
-  'Hay Tilila Nr 1207 Tikiouine Agadir / Rib 011010000005210002915612, Bank Of Africa Agence Agadir Dchira Route Principale',
-  'Bir Anzarane Dchira Inezgane -Tél. 0528267986 R.C 65723, Patent 48706426, I.F 68698953 Ice: 003803041000056,',
-  'Tel: 0661054777, Email: belhajsudd@gmail.com',
+export const OFFICIAL_EXACT_FOOTER_LINES: [string, string, string] = [
+  'Hay TILILA N°1207, TIKIOUINE, AGADIR / Rib 011010000005210002915612, Bank Of Africa Agence Agadir Dchira Route Principale',
+  'Bir Anzarane Dchira Inezgane - Tél. 05 28 26 79 86 R.C 65723, Patent 48706426, I.F 68698953 Ice: 003803041000056,',
+  'Tel: 0661054777, Email: BELHAJSUDD@GMAIL.COM',
 ];
 
 export interface EffectiveCompanyInfo {
@@ -103,4 +103,48 @@ export function formatOfficialFooterLines(info: EffectiveCompanyInfo): [string, 
   const line1 = `${addr} / Rib ${info.rib}, ${info.bankName}`;
   const line2 = `Tél. ${info.phone} R.C ${info.rc}, Patent ${info.patente}, I.F ${info.ifNumber} Ice: ${info.ice}, Tel: ${info.mobilePhone}, Email: ${info.email}`;
   return [line1, line2];
+}
+
+function formatMoroccanLandline(raw: string): string {
+  const digits = (raw || '').replace(/\D/g, '');
+  if (digits.length === 10) {
+    return `${digits.slice(0, 2)} ${digits.slice(2, 4)} ${digits.slice(4, 6)} ${digits.slice(6, 8)} ${digits.slice(8, 10)}`;
+  }
+  return (raw || '').trim();
+}
+
+export function formatOfficialFooterThreeLines(
+  info: EffectiveCompanyInfo
+): [string, string, string] {
+  const addrRaw = (info.address || '').trim();
+  const isDefaultAddr =
+    !addrRaw ||
+    /^hay\s+tilila\s+(nr\.?|n°)\s*1207[,\s]+tikiouine[,\s]+agadir$/i.test(addrRaw);
+  const addrDisplay = isDefaultAddr
+    ? 'Hay TILILA N°1207, TIKIOUINE, AGADIR'
+    : addrRaw;
+
+  const bankRaw = (info.bankName || '').trim() || DEFAULT_COMPANY_INFO.bankName;
+  const splitMatch = bankRaw.match(/^(.*?Route Principale)\s+(.+)$/i);
+  let bankPart1 = bankRaw;
+  let bankPart2 = '';
+  if (splitMatch) {
+    bankPart1 = splitMatch[1].trim();
+    bankPart2 = splitMatch[2].trim();
+  }
+
+  const rib = (info.rib || '').trim() || DEFAULT_COMPANY_INFO.rib;
+  const phone = formatMoroccanLandline(info.phone || DEFAULT_COMPANY_INFO.phone);
+  const rc = (info.rc || '').trim() || DEFAULT_COMPANY_INFO.rc;
+  const patente = (info.patente || '').trim() || DEFAULT_COMPANY_INFO.patente;
+  const ifNumber = (info.ifNumber || '').trim() || DEFAULT_COMPANY_INFO.ifNumber;
+  const ice = (info.ice || '').trim() || DEFAULT_COMPANY_INFO.ice;
+  const mobile = (info.mobilePhone || '').trim() || DEFAULT_COMPANY_INFO.mobilePhone;
+  const emailUpper = ((info.email || '').trim() || DEFAULT_COMPANY_INFO.email).toUpperCase();
+
+  const line1 = `${addrDisplay} / Rib ${rib}, ${bankPart1}`;
+  const line2Prefix = bankPart2 ? `${bankPart2} - ` : '';
+  const line2 = `${line2Prefix}Tél. ${phone} R.C ${rc}, Patent ${patente}, I.F ${ifNumber} Ice: ${ice},`;
+  const line3 = `Tel: ${mobile}, Email: ${emailUpper}`;
+  return [line1, line2, line3];
 }

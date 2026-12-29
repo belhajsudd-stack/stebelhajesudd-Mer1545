@@ -539,7 +539,8 @@ export type DocType =
   | 'Facture'
   | 'Bon Sortie'
   | 'Bon Livraison'
-  | 'Bon Retour';
+  | 'Bon Retour'
+  | 'Avoir';
 
 export type DeliveryStatus = 'Sorti' | 'En Route' | 'Arrivé' | 'Livré';
 
@@ -568,6 +569,10 @@ export interface BusinessDocument {
   signatureDataUrl?: string;
   notes?: string;
   createdBy: string;
+  isExternal?: boolean;
+  externalAttachmentName?: string;
+  externalAttachmentDataUrl?: string;
+  externalAttachmentType?: string;
 }
 
 export interface CaisseCloseRecord {

@@ -6,9 +6,10 @@ import {
   DEFAULT_COMPANY_INFO,
   EffectiveCompanyInfo,
   OFFICIAL_LETTERHEAD_URL,
-  formatOfficialFooterLines,
+  formatOfficialFooterThreeLines,
   getCompanyInfo,
 } from '../utils/companyInfo';
+import { OfficialFooterText } from '../components/OfficialFooterText';
 import { OFFICIAL_LOGO_URL, todayDate } from '../components/Brand';
 import { OfficialDocumentSheet } from '../components/OfficialDocumentSheet';
 import { ConfirmActionModal } from '../components/ConfirmActionModal';
@@ -413,15 +414,27 @@ export const CompanyPage: React.FC = () => {
             </label>
           </div>
 
-          {/* Live Footer Preview directly at the bottom of the form */}
+          {/* Live Footer Preview directly at the bottom of the form (exact 3 lines, #0B3D91, 11px) */}
           <div className="rounded-xl border border-[#D4A017]/60 overflow-hidden bg-white">
             <div className="px-3 py-1.5 bg-[#0F2A4A]/[0.04] border-b border-[#E8ECF1] text-[11px] font-bold text-[#0F2A4A] flex items-center gap-1.5">
               <Eye className="w-3.5 h-3.5 text-[#FF7A00]" />
               <span>Aperçu en direct du pied de page (Facture / Devis / BL / BC)</span>
             </div>
-            <div className="px-3 py-3 text-center text-[#005398] font-medium bg-gradient-to-b from-[#fcd79e] via-[#ffdda4] to-[#ffe49e] text-[10px] sm:text-[10.5px] leading-snug space-y-0.5">
-              <div>{formatOfficialFooterLines(draft)[0]}</div>
-              <div>{formatOfficialFooterLines(draft)[1]}</div>
+            <div className="px-2 py-3 text-center text-[#0B3D91] font-normal bg-gradient-to-b from-[#fcd79e] via-[#ffdda4] to-[#ffe49e] text-[11px] leading-[1.35] overflow-x-auto">
+              <OfficialFooterText info={draft} />
+            </div>
+            <div className="p-2.5 border-t border-[#E8ECF1] bg-[#F8FAFD]">
+              <label className="block space-y-1">
+                <span className="text-[11px] font-bold text-[#0F2A4A]">
+                  Texte exact du pied de page (3 lignes)
+                </span>
+                <textarea
+                  readOnly
+                  rows={3}
+                  value={formatOfficialFooterThreeLines(draft).join('\n')}
+                  className="mx-input w-full px-3 py-2 text-[11px] text-[#0B3D91] leading-[1.4] resize-none"
+                />
+              </label>
             </div>
           </div>
 

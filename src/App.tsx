@@ -44,6 +44,7 @@ import { LoginScreen } from './erp/components/LoginScreen';
 import { LanguageSwitcher } from './erp/components/LanguageSwitcher';
 import { MoroccanSidePattern } from './erp/components/Brand';
 import { PrintModal } from './erp/components/PrintModal';
+import { StandalonePrintView } from './erp/components/StandalonePrintView';
 import { ProfileModal } from './erp/components/ProfileModal';
 import { DashboardPage, ProductsPage, StockPage, SalesPage } from './erp/pages/DashboardAndOps';
 import { OrdersPage, ClientsPage, WorkersPage, SuppliersPage, DistributorsPage } from './erp/pages/OrdersClientsPeople';
@@ -633,9 +634,13 @@ const ErpShell: React.FC = () => {
 };
 
 export default function App() {
+  const isStandalonePrint =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('print') === '1';
+
   return (
     <AppProvider>
-      <ErpShell />
+      {isStandalonePrint ? <StandalonePrintView /> : <ErpShell />}
     </AppProvider>
   );
 }
