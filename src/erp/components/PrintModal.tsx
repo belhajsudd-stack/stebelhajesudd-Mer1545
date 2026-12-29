@@ -10,6 +10,7 @@ import {
   getCompanyInfo,
 } from '../utils/companyInfo';
 import { computeDocumentFinancials } from '../utils/documentTotals';
+import { formatDocNumberDisplay } from '../utils/docCounters';
 import { OfficialDocumentSheet, paginateDocumentItems } from './OfficialDocumentSheet';
 
 const DEFAULT_WINDOWS_PRINTER = "Utiliser l'imprimante par défaut de Windows";
@@ -292,7 +293,7 @@ export const PrintModal: React.FC = () => {
     writeFullInvoiceToPrintWindow(
       pending.win,
       container.innerHTML,
-      `${printDoc.type} ${printDoc.number}`,
+      `${printDoc.type} ${formatDocNumberDisplay(printDoc.type, printDoc.number, printDoc.date)}`,
       pending.format,
       pending.orientation
     );
@@ -313,8 +314,10 @@ export const PrintModal: React.FC = () => {
   const toComplete = t('à compléter', 'قيد الاستكمال', 'to complete');
   const currency = getCurrencySymbol(language);
 
+  const displayDocNumber = formatDocNumberDisplay(printDoc.type, printDoc.number, printDoc.date);
+
   const whatsappText = encodeURIComponent(
-    `${company.name} - ${docTypeLabel} ${printDoc.number}\n` +
+    `${company.name} - ${docTypeLabel} ${displayDocNumber}\n` +
       `${t('Client', 'العميل', 'Client')}: ${printDoc.partyName}\n` +
       `${t('Ville', 'المدينة', 'City')}: ${printDoc.city}\n` +
       fin.items
@@ -328,7 +331,7 @@ export const PrintModal: React.FC = () => {
       `\n${t('Livraison', 'التوصيل', 'Delivery')}: ${formatMAD(fin.deliveryFee)}\n` +
       `TVA (${tvaRate}%): ${formatMAD(effTvaAmount)}\n` +
       `${t('TOTAL TTC', 'الإجمالي', 'TOTAL TTC')}: ${formatMAD(effTotal)}\n` +
-      `${t('Paiement', 'الدفع', 'Payment')}: ${paymentLabel}\n` +
+      (printDoc.type === 'Facture' ? `${t('Paiement', 'الدفع', 'Payment')}: ${paymentLabel}\n` : '') +
       `${t('Tél', 'الهاتف', 'Tel')}: ${company.phone} / ${company.mobilePhone}\n${company.address}`
   );
 
@@ -428,7 +431,7 @@ export const PrintModal: React.FC = () => {
       writeFullInvoiceToPrintWindow(
         newWindow,
         printAreaRef.current.innerHTML,
-        `${printDoc.type} ${printDoc.number}`,
+        `${printDoc.type} ${displayDocNumber}`,
         popupFormat,
         popupOrientation
       );
@@ -513,7 +516,7 @@ export const PrintModal: React.FC = () => {
               {subtitleSpaced}
             </div>
             <div className="mt-1.5 text-[10px] font-bold text-[#0F2A4A] uppercase">
-              {docTypeLabel} · {printDoc.number}
+              {docTypeLabel} · {displayDocNumber}
             </div>
             <div className="text-[9px] text-slate-500">
               {printDoc.date} · {cLabel}
@@ -582,9 +585,11 @@ export const PrintModal: React.FC = () => {
               <span>{t('TOTAL', 'الإجمالي', 'TOTAL')}</span>
               <span className="text-[#FF7A00]">{formatMAD(fin.total)}</span>
             </div>
-            <div className="text-[10px] text-slate-600 pt-0.5">
-              {t('Paiement', 'الدفع', 'Payment')} : <strong className="text-[#0F2A4A]">{paymentLabel}</strong>
-            </div>
+            {printDoc.type === 'Facture' && (
+              <div className="text-[10px] text-slate-600 pt-0.5">
+                {t('Paiement', 'الدفع', 'Payment')} : <strong className="text-[#0F2A4A]">{paymentLabel}</strong>
+              </div>
+            )}
           </div>
 
           {printDoc.signatureDataUrl && (
@@ -607,7 +612,7 @@ export const PrintModal: React.FC = () => {
       <ModalPortal
         onClose={handleModalClose}
         zIndexClass="z-[120]"
-        ariaLabel={`${t('Aperçu impression', 'معاينة الطباعة', 'Print Preview')} · ${printDoc.number}`}
+        ariaLabel={`${t('Aperçu impression', 'معاينة الطباعة', 'Print Preview')} · ${displayDocNumber}`}
         overlayClassName="mx-print-portal bg-[#E9EEF5] flex flex-col overflow-y-auto print:static print:inset-auto print:bg-white print:p-0 print:block"
       >
         <div
@@ -615,7 +620,7 @@ export const PrintModal: React.FC = () => {
           className="no-print sticky top-0 z-50 shrink-0 bg-white border-b border-[#D6E2F0] shadow-xs px-4 py-2.5 flex flex-wrap items-center justify-between gap-2"
         >
           <div className="text-xs sm:text-sm font-bold text-[#0F2A4A]">
-            Impression · {printDoc.number} (
+            Impression · {displayDocNumber} (
             {popupFormat === 'ticket'
               ? 'Ticket 80mm'
               : `A4 ${popupOrientation === 'landscape' ? 'Paysage' : 'Portrait'}`}
@@ -662,7 +667,7 @@ export const PrintModal: React.FC = () => {
   return (
     <ModalPortal
       onClose={handleModalClose}
-      ariaLabel={`${t('Aperçu impression', 'معاينة الطباعة', 'Print Preview')} · ${printDoc.number}`}
+      ariaLabel={`${t('Aperçu impression', 'معاينة الطباعة', 'Print Preview')} · ${displayDocNumber}`}
       overlayClassName="mx-print-portal bg-[#0F2A4A]/55 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto print:static print:inset-auto print:bg-white print:p-0 print:block"
     >
       <div
@@ -673,7 +678,7 @@ export const PrintModal: React.FC = () => {
           <div className="flex items-center gap-2 min-w-0 flex-1">
             <Printer className="w-5 h-5 text-[#0F2A4A] dark:text-neutral-300 shrink-0" />
             <h3 className="text-[15px] sm:text-[16px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.4] text-start truncate">
-              {t('Aperçu officiel', 'معاينة رسمية', 'Official Preview')} · {printDoc.number}
+              {t('Aperçu officiel', 'معاينة رسمية', 'Official Preview')} · {displayDocNumber}
             </h3>
           </div>
           <div className="flex items-center gap-2 flex-wrap shrink-0">

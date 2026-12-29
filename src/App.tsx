@@ -46,6 +46,7 @@ import { MoroccanSidePattern } from './erp/components/Brand';
 import { PrintModal } from './erp/components/PrintModal';
 import { StandalonePrintView } from './erp/components/StandalonePrintView';
 import { ProfileModal } from './erp/components/ProfileModal';
+import { GlobalQuickAddButton } from './erp/components/GlobalQuickAddButton';
 import { DashboardPage, ProductsPage, StockPage, SalesPage } from './erp/pages/DashboardAndOps';
 import { OrdersPage, ClientsPage, WorkersPage, SuppliersPage, DistributorsPage } from './erp/pages/OrdersClientsPeople';
 import { AttendancePage } from './erp/pages/AttendancePage';
@@ -611,6 +612,7 @@ const ErpShell: React.FC = () => {
         })}
       </nav>
 
+      <GlobalQuickAddButton />
       <PrintModal />
       <ProfileModal
         open={profileOpen}

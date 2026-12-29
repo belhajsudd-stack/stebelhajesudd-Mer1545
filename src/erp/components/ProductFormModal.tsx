@@ -61,19 +61,18 @@ const CATEGORY_OPTIONS = [
   'Autre',
 ];
 const SUB_CATEGORY_OPTIONS = ['Essence', 'Diesel', 'Moto', 'Camion'];
-const UNIT_OPTIONS = ['PIECE', 'M', 'KG', 'L', 'CARTON', 'M²', 'LOT'];
+const UNIT_OPTIONS = ['PIECE', '1L', '5L', '20L', '200L', 'KG', 'M', 'L', 'CARTON', 'LOT'];
 
 function normalizeUnitOption(raw?: string): string {
-  const up = (raw || '').trim().toUpperCase();
-  if (!up) return 'PIECE';
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return 'PIECE';
+  const up = trimmed.toUpperCase();
   if (up === 'PIÈCE' || up === 'PIECES' || up === 'PIÈCES' || up === 'PIECE') return 'PIECE';
   if (up === 'M2' || up === 'M²') return 'M²';
   if (up === 'KGS' || up === 'KG') return 'KG';
   if (up === 'LITRE' || up === 'LITRES' || up === 'L') return 'L';
   if (up === 'CARTON' || up === 'CARTONS') return 'CARTON';
-  if (up === 'M') return 'M';
-  if (up === 'LOT') return 'LOT';
-  return UNIT_OPTIONS.includes(up) ? up : 'PIECE';
+  return UNIT_OPTIONS.includes(up) ? up : trimmed;
 }
 const SIZE_OPTIONS: ProductSize[] = [
   '1L',
@@ -1839,21 +1838,23 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                       <label className="font-bold text-[#0F2A4A] dark:text-white">
                         Unité <span className="text-red-500">*</span>
                       </label>
-                      <select
+                      <input
+                        type="text"
                         required
+                        list="mx-product-unit-options"
                         value={unit}
                         onChange={(e) => {
                           setUnit(e.target.value);
                           clearAiFlag('unit');
                         }}
+                        placeholder="PIECE, 5L, 1L, KG..."
                         className={`mx-input w-full px-2 py-2 text-sm rounded-[12px] ${aiClass('unit')}`}
-                      >
+                      />
+                      <datalist id="mx-product-unit-options">
                         {UNIT_OPTIONS.map((u) => (
-                          <option key={u} value={u}>
-                            {u}
-                          </option>
+                          <option key={u} value={u} />
                         ))}
-                      </select>
+                      </datalist>
                       {errors.unit && (
                         <p className="text-[11px] font-semibold text-red-600">{errors.unit}</p>
                       )}

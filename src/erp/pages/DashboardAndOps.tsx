@@ -58,6 +58,8 @@ import { BreakdownRow, FinanceBreakdownModal } from '../components/FinanceBreakd
 import { buildStockTotalsBreakdown, normSize } from '../utils/variantStock';
 import { MISSING_PRICE_MESSAGE, parseNumericValue } from '../utils/documentTotals';
 import {
+  formatDocNumberDisplay,
+  getDocYearFromDate,
   getLastDocNumber,
   isDuplicateDocNumber,
   normalizeDocNumberInput,
@@ -123,7 +125,7 @@ export const DashboardPage: React.FC = () => {
   const saleRows = (list: typeof state.sales, field: 'total' | 'profit' = 'total'): BreakdownRow[] =>
     list.map((s) => ({
       id: s.id,
-      title: `${s.invoiceNumber} — ${s.clientName}`,
+      title: `${formatDocNumberDisplay('Facture', s.invoiceNumber, s.date)} — ${s.clientName}`,
       subtitle: `${s.date} · ${translateTerm(s.payment, language)}`,
       amount: field === 'profit' ? s.profit : s.total,
       amountClass: field === 'profit' ? 'text-emerald-700 dark:text-emerald-300' : undefined,
@@ -514,9 +516,14 @@ export const ProductsPage: React.FC = () => {
   const [detailSize, setDetailSize] = useState<string | null>(null);
   const [confirmDeleteProd, setConfirmDeleteProd] = useState<Product | null>(null);
 
-  // Open product detail when navigated from Stock Total detail modal or notification
+  // Open product detail or create modal when navigated from Stock Total detail modal, notification, or global + button
   useEffect(() => {
     if (!focusTarget || focusTarget.page !== 'products') return;
+    if (focusTarget.query === '__QUICK_ADD__') {
+      clearFocusTarget();
+      setEditing({ size: '5L', status: 'Brouillon', category: 'Huile Moteur', purchasePrice: 0, salePrice: 0 });
+      return;
+    }
     const matched = focusTarget.id
       ? state.products.find((p) => p.id === focusTarget.id)
       : focusTarget.query
@@ -1628,8 +1635,9 @@ export const SalesPage: React.FC = () => {
   const [payment, setPayment] = useState<PaymentMethod>('Espèces');
   const [paymentRef, setPaymentRef] = useState('');
   const [paymentRefError, setPaymentRefError] = useState<string | null>(null);
+  const currentSaleYear = getDocYearFromDate(todayDate());
   const [invoiceNumberInput, setInvoiceNumberInput] = useState<string>(() =>
-    peekNextDocNumber('Facture', state.documents, state.sales)
+    peekNextDocNumber('Facture', state.documents, state.sales, currentSaleYear)
   );
   const [isInvoiceDirty, setIsInvoiceDirty] = useState(false);
   const [invoiceError, setInvoiceError] = useState<string | null>(null);
@@ -1644,12 +1652,12 @@ export const SalesPage: React.FC = () => {
   const [confirmEditSale, setConfirmEditSale] = useState<Sale | null>(null);
 
   const suggestedNextInvoice = useMemo(
-    () => peekNextDocNumber('Facture', state.documents, state.sales),
-    [state.documents, state.sales]
+    () => peekNextDocNumber('Facture', state.documents, state.sales, currentSaleYear),
+    [state.documents, state.sales, currentSaleYear]
   );
   const lastInvoiceNumber = useMemo(
-    () => getLastDocNumber('Facture', state.documents, state.sales),
-    [state.documents, state.sales]
+    () => getLastDocNumber('Facture', state.documents, state.sales, currentSaleYear),
+    [state.documents, state.sales, currentSaleYear]
   );
 
   useEffect(() => {
@@ -1661,35 +1669,55 @@ export const SalesPage: React.FC = () => {
   const paymentRefCfg = getPaymentRefConfig(payment);
   const liveInvoiceCandidate = normalizeDocNumberInput(
     'Facture',
-    invoiceNumberInput.trim() || suggestedNextInvoice
+    invoiceNumberInput.trim() || suggestedNextInvoice,
+    currentSaleYear
   );
   const isInvoiceDuplicateLive = Boolean(
     invoiceNumberInput.trim() &&
-      isDuplicateDocNumber('Facture', liveInvoiceCandidate, state.documents, state.sales)
+      isDuplicateDocNumber(
+        'Facture',
+        liveInvoiceCandidate,
+        state.documents,
+        state.sales,
+        undefined,
+        undefined,
+        currentSaleYear
+      )
   );
 
   const executeDeleteSale = (sale: Sale) => {
+    const displayNum = formatDocNumberDisplay('Facture', sale.invoiceNumber, sale.date);
     triggerBackup('Cloud Auto', 'Avant modification');
     setState((prev) => ({
       ...prev,
       sales: prev.sales.filter((s) => s.id !== sale.id),
     }));
-    logTaskActivity('Suppression Vente', `${currentUser?.name || 'Utilisateur'} a supprimé la vente ${sale.invoiceNumber} (${sale.clientName})`);
+    logTaskActivity('Suppression Vente', `${currentUser?.name || 'Utilisateur'} a supprimé la vente ${displayNum} (${sale.clientName})`);
     if (detailSale?.id === sale.id) setDetailSale(null);
-    showToast(`Vente ${sale.invoiceNumber} supprimée`, 'info');
+    showToast(`Vente ${displayNum} supprimée`, 'info');
   };
 
   const executeEditSale = (updated: Sale) => {
     const oldSale = state.sales.find((s) => s.id === updated.id);
-    const normInv = normalizeDocNumberInput('Facture', updated.invoiceNumber) || updated.invoiceNumber;
+    const editYear = getDocYearFromDate(updated.date);
+    const normInv =
+      normalizeDocNumberInput('Facture', updated.invoiceNumber, editYear) || updated.invoiceNumber;
     const cleanedSale: Sale = {
       ...updated,
       invoiceNumber: normInv,
       paymentReference: cleanPaymentRef(updated.payment, updated.paymentReference),
     };
+    const oldDisplay = oldSale
+      ? formatDocNumberDisplay('Facture', oldSale.invoiceNumber, oldSale.date)
+      : '';
+    const matchesOldDoc = (d: BusinessDocument) =>
+      d.type === 'Facture' &&
+      oldSale &&
+      (d.number === oldSale.invoiceNumber ||
+        formatDocNumberDisplay('Facture', d.number, d.date) === oldDisplay);
     const nextSales = state.sales.map((s) => (s.id === cleanedSale.id ? cleanedSale : s));
     const nextDocs = state.documents.map((d) =>
-      d.type === 'Facture' && oldSale && d.number === oldSale.invoiceNumber
+      matchesOldDoc(d)
         ? {
             ...d,
             number: cleanedSale.invoiceNumber,
@@ -1700,13 +1728,13 @@ export const SalesPage: React.FC = () => {
           }
         : d
     );
-    recordDocNumber('Facture', cleanedSale.invoiceNumber, nextDocs, nextSales);
+    recordDocNumber('Facture', cleanedSale.invoiceNumber, nextDocs, nextSales, cleanedSale.date);
     triggerBackup('Cloud Auto', 'Avant modification');
     setState((prev) => ({
       ...prev,
       sales: prev.sales.map((s) => (s.id === cleanedSale.id ? cleanedSale : s)),
       documents: prev.documents.map((d) =>
-        d.type === 'Facture' && oldSale && d.number === oldSale.invoiceNumber
+        matchesOldDoc(d)
           ? {
               ...d,
               number: cleanedSale.invoiceNumber,
@@ -1927,15 +1955,18 @@ export const SalesPage: React.FC = () => {
       }
     }
 
+    const saleDateStr = todayDate();
+    const saleYear = getDocYearFromDate(saleDateStr);
     const invNum = normalizeDocNumberInput(
       'Facture',
-      invoiceNumberInput.trim() || suggestedNextInvoice
+      invoiceNumberInput.trim() || suggestedNextInvoice,
+      saleYear
     );
     if (!invNum) {
       setInvoiceError('Veuillez saisir un N° de facture');
       return;
     }
-    if (isDuplicateDocNumber('Facture', invNum, state.documents, state.sales)) {
+    if (isDuplicateDocNumber('Facture', invNum, state.documents, state.sales, undefined, undefined, saleYear)) {
       setInvoiceNumberInput(invNum);
       setInvoiceError('Ce numéro existe déjà !');
       showToast('Ce numéro existe déjà !', 'error');
@@ -1995,7 +2026,7 @@ export const SalesPage: React.FC = () => {
 
     const nextSales = [saleObj, ...state.sales];
     const nextDocs = [doc, ...state.documents];
-    recordDocNumber('Facture', invNum, nextDocs, nextSales);
+    recordDocNumber('Facture', invNum, nextDocs, nextSales, saleDateStr);
 
     setState((prev) => ({
       ...prev,
@@ -2071,7 +2102,7 @@ export const SalesPage: React.FC = () => {
     setPaymentRefError(null);
     setInvoiceError(null);
     setIsInvoiceDirty(false);
-    setInvoiceNumberInput(peekNextDocNumber('Facture', nextDocs, nextSales));
+    setInvoiceNumberInput(peekNextDocNumber('Facture', nextDocs, nextSales, saleYear));
     showToast(
       t(
         `Vente validée · Facture ${invNum} créée & stock mis à jour`,
@@ -2348,7 +2379,9 @@ export const SalesPage: React.FC = () => {
                 }}
                 onBlur={() => {
                   if (invoiceNumberInput.trim()) {
-                    setInvoiceNumberInput(normalizeDocNumberInput('Facture', invoiceNumberInput));
+                    setInvoiceNumberInput(
+                      normalizeDocNumberInput('Facture', invoiceNumberInput, currentSaleYear)
+                    );
                   } else {
                     setInvoiceNumberInput(suggestedNextInvoice);
                     setIsInvoiceDirty(false);
@@ -2433,7 +2466,7 @@ export const SalesPage: React.FC = () => {
             <div key={s.id} className="rounded-2xl border border-[#E2EAF4] dark:border-white/10 bg-[#F8FAFD] dark:bg-white/5 p-3.5 space-y-2 text-xs">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="font-bold text-[#0F2A4A] dark:text-white tabular-nums">{s.invoiceNumber}</div>
+                  <div className="font-bold text-[#0F2A4A] dark:text-white tabular-nums">{formatDocNumberDisplay('Facture', s.invoiceNumber, s.date)}</div>
                   <div className="text-[#64748B] tabular-nums">{s.date}</div>
                 </div>
                 <div className="text-end shrink-0">
@@ -2465,6 +2498,7 @@ export const SalesPage: React.FC = () => {
                       setEditSalePayRefError(null);
                       setEditingSale({
                         ...s,
+                        invoiceNumber: formatDocNumberDisplay('Facture', s.invoiceNumber, s.date),
                         payment: normalizePaymentDisplay(s.payment) as PaymentMethod,
                       });
                     }}
@@ -2488,7 +2522,7 @@ export const SalesPage: React.FC = () => {
                     onClick={() =>
                       setPrintDoc({
                         id: s.id,
-                        number: s.invoiceNumber,
+                        number: formatDocNumberDisplay('Facture', s.invoiceNumber, s.date),
                         type: 'Facture',
                         date: s.date,
                         partyName: s.clientName,
@@ -2533,7 +2567,7 @@ export const SalesPage: React.FC = () => {
             <tbody>
               {state.sales.map((s) => (
                 <tr key={s.id} className="border-b border-[#F2F6FC] last:border-0">
-                  <td className="py-2.5 pe-2 font-semibold text-[#000000] tabular-nums">{s.invoiceNumber}</td>
+                  <td className="py-2.5 pe-2 font-semibold text-[#000000] tabular-nums">{formatDocNumberDisplay('Facture', s.invoiceNumber, s.date)}</td>
                   <td className="py-2.5 px-2 tabular-nums text-[#64748B]">{s.date}</td>
                   <td className="py-2.5 px-2">{s.clientName}</td>
                   <td className="py-2.5 px-2">
@@ -2562,6 +2596,7 @@ export const SalesPage: React.FC = () => {
                           setEditSalePayRefError(null);
                           setEditingSale({
                             ...s,
+                            invoiceNumber: formatDocNumberDisplay('Facture', s.invoiceNumber, s.date),
                             payment: normalizePaymentDisplay(s.payment) as PaymentMethod,
                           });
                         }}
@@ -2585,7 +2620,7 @@ export const SalesPage: React.FC = () => {
                         onClick={() =>
                           setPrintDoc({
                             id: s.id,
-                            number: s.invoiceNumber,
+                            number: formatDocNumberDisplay('Facture', s.invoiceNumber, s.date),
                             type: 'Facture',
                             date: s.date,
                             partyName: s.clientName,
@@ -2625,7 +2660,7 @@ export const SalesPage: React.FC = () => {
         return (
           <ModalPortal
             onClose={() => setDetailSale(null)}
-            ariaLabel={`Détails vente ${detailSale.invoiceNumber}`}
+            ariaLabel={`Détails vente ${formatDocNumberDisplay('Facture', detailSale.invoiceNumber, detailSale.date)}`}
             zIndexClass="z-[100]"
             overlayClassName="bg-[#0F2A4A]/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
           >
@@ -2637,7 +2672,7 @@ export const SalesPage: React.FC = () => {
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2 flex-wrap mb-1">
                     <span className="px-2.5 py-0.5 rounded-full bg-[#0F2A4A]/10 text-[#0F2A4A] font-bold text-[11px]">
-                      Vente · {detailSale.invoiceNumber}
+                      Vente · {formatDocNumberDisplay('Facture', detailSale.invoiceNumber, detailSale.date)}
                     </span>
                     <span
                       className={`px-2.5 py-0.5 rounded-full border font-bold text-[11px] ${
@@ -2737,7 +2772,12 @@ export const SalesPage: React.FC = () => {
                 <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#E8ECF1]">
                   <button
                     type="button"
-                    onClick={() => setEditingSale({ ...detailSale })}
+                    onClick={() =>
+                      setEditingSale({
+                        ...detailSale,
+                        invoiceNumber: formatDocNumberDisplay('Facture', detailSale.invoiceNumber, detailSale.date),
+                      })
+                    }
                     className="mx-btn-outline px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-1.5"
                   >
                     <Edit3 className="w-3.5 h-3.5 text-[#FF7A00]" /> Modifier
@@ -2762,7 +2802,7 @@ export const SalesPage: React.FC = () => {
       {editingSale && (
         <ModalPortal
           onClose={() => setEditingSale(null)}
-          ariaLabel={`Modifier vente ${editingSale.invoiceNumber}`}
+          ariaLabel={`Modifier vente ${formatDocNumberDisplay('Facture', editingSale.invoiceNumber, editingSale.date)}`}
           zIndexClass="z-[110]"
           overlayClassName="bg-[#0F2A4A]/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
         >
@@ -2770,7 +2810,8 @@ export const SalesPage: React.FC = () => {
             onClick={(e) => e.stopPropagation()}
             onSubmit={(e) => {
               e.preventDefault();
-              const normNum = normalizeDocNumberInput('Facture', editingSale.invoiceNumber);
+              const editYear = getDocYearFromDate(editingSale.date);
+              const normNum = normalizeDocNumberInput('Facture', editingSale.invoiceNumber, editYear);
               if (!normNum) {
                 setEditSaleNumError('Veuillez saisir un N° de facture');
                 return;
@@ -2782,7 +2823,8 @@ export const SalesPage: React.FC = () => {
                   state.documents,
                   state.sales,
                   undefined,
-                  editingSale.id
+                  editingSale.id,
+                  editYear
                 )
               ) {
                 setEditingSale({ ...editingSale, invoiceNumber: normNum });
@@ -2802,7 +2844,7 @@ export const SalesPage: React.FC = () => {
           >
             <div className="px-5 py-4 border-b border-[#E8ECF1] flex items-center justify-between gap-2">
               <h3 className="text-base font-bold text-[#0F2A4A]">
-                Modifier {editingSale.invoiceNumber}
+                Modifier {formatDocNumberDisplay('Facture', editingSale.invoiceNumber, editingSale.date)}
               </h3>
               <ModalCloseButton onClick={() => setEditingSale(null)} label="Annuler" />
             </div>
@@ -2819,7 +2861,11 @@ export const SalesPage: React.FC = () => {
                     if (editingSale.invoiceNumber.trim()) {
                       setEditingSale({
                         ...editingSale,
-                        invoiceNumber: normalizeDocNumberInput('Facture', editingSale.invoiceNumber),
+                        invoiceNumber: normalizeDocNumberInput(
+                          'Facture',
+                          editingSale.invoiceNumber,
+                          getDocYearFromDate(editingSale.date)
+                        ),
                       });
                     }
                   }}
@@ -2828,7 +2874,7 @@ export const SalesPage: React.FC = () => {
                   }`}
                 />
                 <span className="block text-[10px] text-[#64748B] tabular-nums">
-                  Dernière : {lastInvoiceNumber || 'Aucune'}
+                  Dernière : {getLastDocNumber('Facture', state.documents, state.sales, getDocYearFromDate(editingSale.date)) || 'Aucune'}
                 </span>
                 {editSaleNumError && (
                   <span className="block text-[10px] font-bold text-red-600">{editSaleNumError}</span>
@@ -2930,7 +2976,7 @@ export const SalesPage: React.FC = () => {
         variant="danger"
         zIndexClass="z-[135]"
         title="Supprimer la vente ?"
-        message={`Es-tu sûr de vouloir supprimer la vente ${confirmDeleteSale?.invoiceNumber || ''} (${confirmDeleteSale?.clientName || ''}) ?`}
+        message={`Es-tu sûr de vouloir supprimer la vente ${confirmDeleteSale ? formatDocNumberDisplay('Facture', confirmDeleteSale.invoiceNumber, confirmDeleteSale.date) : ''} (${confirmDeleteSale?.clientName || ''}) ?`}
         details={
           confirmDeleteSale
             ? `Date : ${confirmDeleteSale.date} · Total : ${formatMAD(confirmDeleteSale.total)} · Paiement : ${confirmDeleteSale.payment}`
@@ -2950,7 +2996,7 @@ export const SalesPage: React.FC = () => {
         variant="primary"
         zIndexClass="z-[135]"
         title="Modifier la vente ?"
-        message={`Es-tu sûr de vouloir modifier la vente ${confirmEditSale?.invoiceNumber || ''} (${confirmEditSale?.clientName || ''}) ?`}
+        message={`Es-tu sûr de vouloir modifier la vente ${confirmEditSale ? formatDocNumberDisplay('Facture', confirmEditSale.invoiceNumber, confirmEditSale.date) : ''} (${confirmEditSale?.clientName || ''}) ?`}
         details="Si tu cliques Annuler, aucune modification ne sera enregistrée."
         cancelLabel="Annuler"
         confirmLabel="Oui, Modifier"

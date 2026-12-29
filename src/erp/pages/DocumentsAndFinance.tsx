@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   Printer,
@@ -15,6 +15,7 @@ import {
   Upload,
   FileText,
   Download,
+  X,
 } from 'lucide-react';
 import { useApp } from '../store';
 import { BusinessDocument, DeliveryStatus, DocType, ExpenseCategory, PaymentMethod, Product } from '../types';
@@ -24,9 +25,17 @@ import { isRtlLanguage, translateTerm } from '../i18n';
 import { BreakdownRow, FinanceBreakdownModal } from '../components/FinanceBreakdownModal';
 import { ModalCloseButton, ModalPortal } from '../components/ModalPortal';
 import { ConfirmActionModal } from '../components/ConfirmActionModal';
+import { QUICK_ADD_QUERY } from '../components/GlobalQuickAddButton';
+import { NewDocumentForm } from '../components/NewDocumentForm';
 import { MISSING_PRICE_MESSAGE, computeDocumentFinancials, parseNumericValue } from '../utils/documentTotals';
 import { normSize } from '../utils/variantStock';
 import {
+  extractDocSequence,
+  extractDocYear,
+  formatAnyDocNumberDisplay,
+  formatDocNumberDisplay,
+  formatSeqNumber,
+  getDocYearFromDate,
   getLastDocNumber,
   getNextDocNumber,
   isDuplicateDocNumber,
@@ -68,23 +77,12 @@ function getSelectableVariants(prod: Product) {
 
 /* ---------------- 10. DOCUMENTS CHAIN ---------------- */
 export const DocumentsPage: React.FC = () => {
-  const { state, setState, currentUser, canDo, logTaskActivity, triggerBackup, setPrintDoc, showToast, t, language } = useApp();
+  const { state, setState, currentUser, canDo, logTaskActivity, triggerBackup, setPrintDoc, showToast, focusTarget, clearFocusTarget, t, language } = useApp();
   const canDeleteDoc = canDo('delete_records');
   const [filter, setFilter] = useState<'ALL' | DocType>('ALL');
   const [signingDocId, setSigningDocId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [newDocType, setNewDocType] = useState<DocType>('Devis');
-  const [newDocNumber, setNewDocNumber] = useState<string>(() =>
-    peekNextDocNumber('Devis', state.documents, state.sales)
-  );
-  const [newDocError, setNewDocError] = useState<string | null>(null);
-  const [newClientId, setNewClientId] = useState(state.clients[0]?.id || '');
-  const [newProductId, setNewProductId] = useState(state.products[0]?.id || '');
-  const [newVariantId, setNewVariantId] = useState('');
-  const [newQty, setNewQty] = useState(2);
-  const [newPaymentMode, setNewPaymentMode] = useState<PaymentMethod>('Espèces');
-  const [newPaymentRef, setNewPaymentRef] = useState('');
-  const [newPaymentRefError, setNewPaymentRefError] = useState<string | null>(null);
   const [detailDoc, setDetailDoc] = useState<BusinessDocument | null>(null);
   const [editingDoc, setEditingDoc] = useState<BusinessDocument | null>(null);
   const [editDocError, setEditDocError] = useState<string | null>(null);
@@ -107,7 +105,6 @@ export const DocumentsPage: React.FC = () => {
   const [previewAttachmentDoc, setPreviewAttachmentDoc] = useState<BusinessDocument | null>(null);
 
   const chain: DocType[] = ['Devis', 'Bon Commande', 'Facture', 'Bon Sortie', 'Bon Livraison'];
-  const creatableTypes: DocType[] = ['Devis', 'Bon Commande', 'Facture', 'Bon Sortie', 'Bon Livraison', 'Avoir'];
   const quickFilters: { id: 'ALL' | DocType; label: string }[] = [
     { id: 'ALL', label: 'Tous' },
     { id: 'Devis', label: 'Devis' },
@@ -116,95 +113,23 @@ export const DocumentsPage: React.FC = () => {
     { id: 'Avoir', label: 'Avoir' },
   ];
 
-  const selectedNewProd = state.products.find((p) => p.id === newProductId);
-  const selectedNewVariants = selectedNewProd ? getSelectableVariants(selectedNewProd) : [];
-  const selectedNewVariant =
-    selectedNewVariants.find((v) => v.id === newVariantId) ||
-    selectedNewVariants[0] ||
-    undefined;
-  const selectedNewUnitPrice = selectedNewVariant
-    ? Math.max(0, parseNumericValue(selectedNewVariant.price))
-    : Math.max(0, parseNumericValue(selectedNewProd?.salePrice));
-  const selectedNewSizeLabel = selectedNewVariant?.size || selectedNewProd?.size || '';
-  const selectedNewLineTotal = Math.max(1, parseNumericValue(newQty) || 1) * selectedNewUnitPrice;
+  useEffect(() => {
+    if (!focusTarget || focusTarget.page !== 'documents' || focusTarget.query !== QUICK_ADD_QUERY) return;
+    clearFocusTarget();
+    setCreating(true);
+  }, [focusTarget, clearFocusTarget]);
 
-  const suggestedNextNumber = peekNextDocNumber(newDocType, state.documents, state.sales);
-  const lastDocNumber = getLastDocNumber(newDocType, state.documents, state.sales);
-  const newPaymentRefCfg = getPaymentRefConfig(newPaymentMode);
-  const liveCreateNumberCandidate = normalizeDocNumberInput(
-    newDocType,
-    newDocNumber.trim() || suggestedNextNumber
-  );
-  const isCreateDuplicateLive = Boolean(
-    newDocNumber.trim() &&
-      isDuplicateDocNumber(newDocType, liveCreateNumberCandidate, state.documents, state.sales)
-  );
-
-  const createDocument = (e: React.FormEvent) => {
-    e.preventDefault();
-    const chosenNumber = normalizeDocNumberInput(
-      newDocType,
-      newDocNumber.trim() || suggestedNextNumber
-    );
-    if (!chosenNumber) {
-      setNewDocError('Veuillez saisir un numéro de document');
-      return;
-    }
-    if (isDuplicateDocNumber(newDocType, chosenNumber, state.documents, state.sales)) {
-      setNewDocNumber(chosenNumber);
-      setNewDocError('Ce numéro existe déjà !');
-      showToast('Ce numéro existe déjà !', 'error');
-      return;
-    }
-    const payErr = validatePaymentRef(newPaymentMode, newPaymentRef);
-    if (payErr) {
-      setNewPaymentRefError(payErr);
-      showToast(payErr, 'error');
-      return;
-    }
-    setNewDocError(null);
-    setNewPaymentRefError(null);
-
-    const client = state.clients.find((c) => c.id === newClientId);
-    const prod = state.products.find((p) => p.id === newProductId);
-    if (!client || !prod) return;
-    const qtyVal = Math.max(1, Number(newQty) || 1);
-    const unitPrice = selectedNewUnitPrice;
-    const sizeLabel = selectedNewSizeLabel || prod.size;
-    const sub = Math.round(unitPrice * qtyVal * 100) / 100;
-    const created: BusinessDocument = {
-      id: `doc-${Date.now()}`,
-      number: chosenNumber,
-      type: newDocType,
-      date: todayDate(),
-      partyName: client.name,
-      partyType: 'Client',
-      city: client.city,
-      address: client.address,
-      phone: client.phone,
-      items: [{ productId: prod.id, name: `${prod.name} (${sizeLabel})`, qty: qtyVal, unitPrice }],
-      subtotal: sub,
-      deliveryFee: 0,
-      tvaRate: 0,
-      tvaAmount: 0,
-      total: sub,
-      payment: newPaymentMode,
-      paymentReference: cleanPaymentRef(newPaymentMode, newPaymentRef),
-      driverName: newDocType === 'Bon Livraison' ? 'Hassan Amrani' : undefined,
-      deliveryStatus: newDocType === 'Bon Livraison' ? 'Sorti' : undefined,
-      createdBy: currentUser?.name || 'Owner',
-    };
+  const handleCreatedDocument = (created: BusinessDocument, numYear: number) => {
     const nextDocs = [created, ...state.documents];
-    recordDocNumber(newDocType, chosenNumber, nextDocs, state.sales);
+    recordDocNumber(created.type, created.number, nextDocs, state.sales, numYear);
+    setNewDocType(created.type);
     setState((prev) => ({ ...prev, documents: [created, ...prev.documents] }));
     setCreating(false);
-    setNewPaymentRef('');
-    setNewDocNumber(peekNextDocNumber(newDocType, nextDocs, state.sales));
     showToast(
       t(
-        `${created.number} (${newDocType}) créé · ${formatMAD(sub)}`,
-        `تم إنشاء ${created.number} (${translateTerm(newDocType, language)})`,
-        `${created.number} (${translateTerm(newDocType, language)}) created`
+        `${created.number} (${created.type}) créé · ${formatMAD(created.total)}`,
+        `تم إنشاء ${created.number} (${translateTerm(created.type, language)})`,
+        `${created.number} (${translateTerm(created.type, language)}) created`
       ),
       'success'
     );
@@ -219,14 +144,17 @@ export const DocumentsPage: React.FC = () => {
     const next = nextInChain(doc.type);
     if (!next) return;
     const fin = computeDocumentFinancials(doc, state.products);
-    const generatedNumber = getNextDocNumber(next, state.documents, state.sales);
+    const convertDate = todayDate();
+    const convertYear = getDocYearFromDate(convertDate);
+    const generatedNumber = getNextDocNumber(next, state.documents, state.sales, convertYear);
+    const sourceDisplay = formatDocNumberDisplay(doc.type, doc.number, doc.date);
     const created: BusinessDocument = {
       ...doc,
       id: `doc-${Date.now()}`,
       number: generatedNumber,
       type: next,
-      sourceDocNumber: doc.number,
-      date: todayDate(),
+      sourceDocNumber: sourceDisplay,
+      date: convertDate,
       items: fin.items.map((it) => ({
         productId: it.productId,
         name: it.name,
@@ -246,9 +174,9 @@ export const DocumentsPage: React.FC = () => {
     setState((prev) => ({ ...prev, documents: [created, ...prev.documents] }));
     showToast(
       t(
-        `${doc.number} → ${created.number} (${next}) généré sans ressaisie`,
-        `تم تحويل ${doc.number} ← ${created.number} (${translateTerm(next, language)}) تلقائيًا`,
-        `${doc.number} → ${created.number} (${translateTerm(next, language)}) generated automatically`
+        `${sourceDisplay} → ${created.number} (${next}) généré sans ressaisie`,
+        `تم تحويل ${sourceDisplay} ← ${created.number} (${translateTerm(next, language)}) تلقائيًا`,
+        `${sourceDisplay} → ${created.number} (${translateTerm(next, language)}) generated automatically`
       ),
       'success'
     );
@@ -268,6 +196,7 @@ export const DocumentsPage: React.FC = () => {
     setEditPaymentRefError(null);
     setEditingDoc({
       ...doc,
+      number: formatDocNumberDisplay(doc.type, doc.number, doc.date),
       payment: normalizePaymentDisplay(doc.payment) as PaymentMethod,
       items: fin.items.map((it) => ({
         productId: it.productId,
@@ -284,19 +213,22 @@ export const DocumentsPage: React.FC = () => {
   };
 
   const executeDeleteDoc = (doc: BusinessDocument) => {
+    const displayNum = formatDocNumberDisplay(doc.type, doc.number, doc.date);
     triggerBackup('Cloud Auto', 'Avant modification');
     setState((prev) => ({
       ...prev,
       documents: prev.documents.filter((d) => d.id !== doc.id),
     }));
-    logTaskActivity('Suppression Document', `${currentUser?.name || 'Utilisateur'} a supprimé ${doc.number} (${doc.partyName})`);
+    logTaskActivity('Suppression Document', `${currentUser?.name || 'Utilisateur'} a supprimé ${displayNum} (${doc.partyName})`);
     if (detailDoc?.id === doc.id) setDetailDoc(null);
-    showToast(`Document ${doc.number} supprimé`, 'info');
+    showToast(`Document ${displayNum} supprimé`, 'info');
   };
 
   const executeEditDoc = (updated: BusinessDocument) => {
     const fin = computeDocumentFinancials(updated, state.products);
-    const normalizedNum = normalizeDocNumberInput(updated.type, updated.number) || updated.number;
+    const editYear = getDocYearFromDate(updated.date);
+    const normalizedNum =
+      normalizeDocNumberInput(updated.type, updated.number, editYear) || updated.number;
     const normalized: BusinessDocument = {
       ...updated,
       number: normalizedNum,
@@ -313,8 +245,10 @@ export const DocumentsPage: React.FC = () => {
       total: fin.total,
       paymentReference: cleanPaymentRef(updated.payment, updated.paymentReference),
     };
+    const oldDoc = state.documents.find((d) => d.id === normalized.id);
+    const oldDisplay = oldDoc ? formatDocNumberDisplay(oldDoc.type, oldDoc.number, oldDoc.date) : '';
     const nextDocs = state.documents.map((d) => (d.id === normalized.id ? normalized : d));
-    recordDocNumber(normalized.type, normalized.number, nextDocs, state.sales);
+    recordDocNumber(normalized.type, normalized.number, nextDocs, state.sales, normalized.date);
     triggerBackup('Cloud Auto', 'Avant modification');
     setState((prev) => ({
       ...prev,
@@ -322,8 +256,9 @@ export const DocumentsPage: React.FC = () => {
       sales:
         normalized.type === 'Facture'
           ? prev.sales.map((s) =>
-              s.invoiceNumber ===
-              (prev.documents.find((d) => d.id === normalized.id)?.number || normalized.number)
+              oldDoc &&
+              (s.invoiceNumber === oldDoc.number ||
+                formatDocNumberDisplay('Facture', s.invoiceNumber, s.date) === oldDisplay)
                 ? {
                     ...s,
                     invoiceNumber: normalized.number,
@@ -374,14 +309,16 @@ export const DocumentsPage: React.FC = () => {
 
   const handleAddExternalDocument = (e: React.FormEvent) => {
     e.preventDefault();
-    const num = normalizeDocNumberInput(extType, extNumber.trim());
+    const extDocDate = extDate || todayDate();
+    const extYear = getDocYearFromDate(extDocDate);
+    const num = normalizeDocNumberInput(extType, extNumber.trim(), extYear);
     const clientName = extClient.trim();
     const totalVal = Math.max(0, Math.round((parseNumericValue(extTotal) || 0) * 100) / 100);
     if (!num) {
-      setExtError('Veuillez saisir le numéro manuel du document (ex: FAC-2026-0200).');
+      setExtError('Veuillez saisir le numéro manuel du document (ex: FAC 0000200 / 2026).');
       return;
     }
-    if (isDuplicateDocNumber(extType, num, state.documents, state.sales)) {
+    if (isDuplicateDocNumber(extType, num, state.documents, state.sales, undefined, undefined, extYear)) {
       setExtError('Ce numéro existe déjà !');
       return;
     }
@@ -416,7 +353,7 @@ export const DocumentsPage: React.FC = () => {
       externalAttachmentType: extFileType || undefined,
     };
     const nextDocs = [created, ...state.documents];
-    recordDocNumber(extType, num, nextDocs, state.sales);
+    recordDocNumber(extType, num, nextDocs, state.sales, extDocDate);
     setState((prev) => ({ ...prev, documents: [created, ...prev.documents] }));
     logTaskActivity(
       'Document Externe',
@@ -456,16 +393,8 @@ export const DocumentsPage: React.FC = () => {
             <Upload className="w-4 h-4 text-[#FF7A00]" /> Ajouter Document Externe
           </button>
           <button
-            onClick={() => {
-              const nextOpen = !creating;
-              if (nextOpen) {
-                setNewDocNumber(peekNextDocNumber(newDocType, state.documents, state.sales));
-                setNewDocError(null);
-                setNewPaymentRefError(null);
-              }
-              setCreating(nextOpen);
-            }}
-            className="mx-btn-primary px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5"
+            onClick={() => setCreating((prev) => !prev)}
+            className="mx-btn-primary px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
           >
             <Plus className="w-4 h-4" /> {t('Nouveau document', 'وثيقة جديدة', 'New Document')}
           </button>
@@ -473,175 +402,23 @@ export const DocumentsPage: React.FC = () => {
       </div>
 
       {creating && (
-        <form onSubmit={createDocument} className="mx-card p-4 space-y-3 text-xs">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 items-end">
-            <label className="space-y-1">
-              <span className="font-bold text-[#0F2A4A] dark:text-white">Type</span>
-              <select
-                value={newDocType}
-                onChange={(e) => {
-                  const nextType = e.target.value as DocType;
-                  setNewDocType(nextType);
-                  setNewDocNumber(peekNextDocNumber(nextType, state.documents, state.sales));
-                  setNewDocError(null);
-                }}
-                className="mx-input w-full px-3 py-2"
-              >
-                {creatableTypes.map((dt) => <option key={dt} value={dt}>{translateTerm(dt, language)}</option>)}
-              </select>
-            </label>
-            <label className="space-y-1">
-              <span className="font-bold text-[#0F2A4A] dark:text-white">
-                {newDocType === 'Facture' ? 'N° Facture' : 'Numéro du document'}
-              </span>
-              <input
-                type="text"
-                value={newDocNumber}
-                onChange={(e) => {
-                  setNewDocNumber(e.target.value);
-                  setNewDocError(null);
-                }}
-                onBlur={() => {
-                  if (newDocNumber.trim()) {
-                    setNewDocNumber(normalizeDocNumberInput(newDocType, newDocNumber));
-                  }
-                }}
-                placeholder={suggestedNextNumber}
-                className={`mx-input w-full px-3 py-2 tabular-nums font-semibold ${
-                  isCreateDuplicateLive || newDocError ? 'border-red-500 ring-1 ring-red-400' : ''
-                }`}
-              />
-              <span className="block text-[10px] text-[#64748B] dark:text-slate-300 tabular-nums">
-                Dernière : {lastDocNumber || 'Aucune'}
-              </span>
-              {(isCreateDuplicateLive || newDocError) && (
-                <span className="block text-[10px] font-bold text-red-600">
-                  {newDocError || 'Ce numéro existe déjà !'}
-                </span>
-              )}
-            </label>
-            <label className="space-y-1">
-              <span className="font-bold text-[#0F2A4A] dark:text-white">Client</span>
-              <select value={newClientId} onChange={(e) => setNewClientId(e.target.value)} className="mx-input w-full px-3 py-2">
-                {state.clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
-            </label>
-            <label className="space-y-1">
-              <span className="font-bold text-[#0F2A4A] dark:text-white">Produit</span>
-              <select
-                value={newProductId}
-                onChange={(e) => {
-                  const nextId = e.target.value;
-                  setNewProductId(nextId);
-                  const prod = state.products.find((p) => p.id === nextId);
-                  const vs = prod ? getSelectableVariants(prod) : [];
-                  setNewVariantId(vs[0]?.id || '');
-                }}
-                className="mx-input w-full px-3 py-2"
-              >
-                {state.products.map((p) => (
-                  <option key={p.id} value={p.id}>{p.name}</option>
-                ))}
-              </select>
-            </label>
-            <label className="space-y-1">
-              <span className="font-bold text-[#0F2A4A] dark:text-white">Variante / Taille</span>
-              <select
-                value={selectedNewVariant?.id || ''}
-                onChange={(e) => setNewVariantId(e.target.value)}
-                className="mx-input w-full px-3 py-2"
-              >
-                {selectedNewVariants.length > 0 ? (
-                  selectedNewVariants.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.size} — {formatMAD(v.price)} (Stock {v.stock})
-                    </option>
-                  ))
-                ) : (
-                  <option value="">
-                    {selectedNewProd ? `${selectedNewProd.size} — ${formatMAD(selectedNewProd.salePrice)}` : '—'}
-                  </option>
-                )}
-              </select>
-            </label>
-            <label className="space-y-1">
-              <span className="font-bold text-[#0F2A4A] dark:text-white">Quantité</span>
-              <input
-                type="number"
-                min={1}
-                value={newQty}
-                onChange={(e) => setNewQty(Math.max(1, Number(e.target.value) || 1))}
-                className="mx-input w-full px-3 py-2 tabular-nums"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="font-bold text-[#0F2A4A] dark:text-white">Mode de paiement</span>
-              <select
-                value={normalizePaymentDisplay(newPaymentMode)}
-                onChange={(e) => {
-                  const val = e.target.value as PaymentMethod;
-                  setNewPaymentMode(val);
-                  setNewPaymentRefError(null);
-                  if (val === 'Espèces') {
-                    setNewPaymentRef('');
-                  }
-                }}
-                className="mx-input w-full px-3 py-2"
-              >
-                {UNIFIED_PAYMENT_OPTIONS.map((opt) => (
-                  <option key={opt} value={opt}>
-                    {opt}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {newPaymentRefCfg.show && (
-              <label className="space-y-1">
-                <span className="font-bold text-[#0F2A4A] dark:text-white">
-                  {newPaymentRefCfg.label}{' '}
-                  {newPaymentRefCfg.required && <span className="text-red-600">*</span>}
-                </span>
-                <input
-                  type="text"
-                  value={newPaymentRef}
-                  onChange={(e) => {
-                    setNewPaymentRef(e.target.value);
-                    setNewPaymentRefError(null);
-                  }}
-                  placeholder={newPaymentRefCfg.placeholder}
-                  className={`mx-input w-full px-3 py-2 tabular-nums ${
-                    newPaymentRefError ? 'border-red-500 ring-1 ring-red-400' : ''
-                  }`}
-                />
-                {newPaymentRefError && (
-                  <span className="block text-[10px] font-bold text-red-600">
-                    {newPaymentRefError}
-                  </span>
-                )}
-              </label>
-            )}
-            <button
-              type="submit"
-              disabled={isCreateDuplicateLive}
-              className="mx-btn-primary px-4 py-2 font-semibold h-[38px] disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              {t('Créer', 'إنشاء', 'Create')}
-            </button>
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E8ECF1] dark:border-white/10 text-[11px]">
-            <span className="text-[#64748B] dark:text-slate-300">
-              Prix unitaire variante : <strong className={selectedNewUnitPrice <= 0 ? 'text-red-600' : 'text-[#0F2A4A] dark:text-white'}>{formatMAD(selectedNewUnitPrice)}</strong>
-            </span>
-            <span className="font-bold text-sm text-[#FF7A00] tabular-nums">
-              Total calculé : {formatMAD(selectedNewLineTotal)}
-            </span>
-          </div>
-          {selectedNewProd && selectedNewUnitPrice <= 0 && (
-            <div className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-[11px] font-bold text-red-700">
-              {MISSING_PRICE_MESSAGE}
-            </div>
-          )}
-        </form>
+        <NewDocumentForm
+          initialType={newDocType}
+          documents={state.documents}
+          sales={state.sales}
+          clients={state.clients}
+          products={state.products}
+          defaultTvaRate={state.settings.tvaRate}
+          createdByName={currentUser?.name || 'Owner'}
+          onCancel={() => setCreating(false)}
+          onPreview={(draftDoc) => setPrintDoc(draftDoc)}
+          onCreate={handleCreatedDocument}
+          onQuickCreateClient={(client) => {
+            setState((prev) => ({ ...prev, clients: [client, ...prev.clients] }));
+            showToast(`Client ${client.name} ajouté`, 'success');
+          }}
+          onNotify={showToast}
+        />
       )}
 
       {/* Top filter bar: Tous / Devis / Facture / BL / Avoir */}
@@ -725,7 +502,7 @@ export const DocumentsPage: React.FC = () => {
                       </td>
                       <td className="px-4 py-2.5 font-semibold text-[#0F2A4A] tabular-nums whitespace-nowrap">
                         <div className="inline-flex items-center gap-1.5">
-                          <span>{doc.number}</span>
+                          <span>{formatDocNumberDisplay(doc.type, doc.number, doc.date)}</span>
                           {doc.externalAttachmentDataUrl && (
                             <Paperclip className="w-3.5 h-3.5 text-[#1A3A7A]" />
                           )}
@@ -734,7 +511,9 @@ export const DocumentsPage: React.FC = () => {
                       <td className="px-4 py-2.5 text-[#5A6B7A] tabular-nums whitespace-nowrap">{doc.date}</td>
                       <td className="px-4 py-2.5 text-[#0F2A4A]">{doc.partyName}</td>
                       <td className="px-4 py-2.5 text-[#0F2A4A] tabular-nums whitespace-nowrap">
-                        {formatPaymentWithRef(doc.payment, doc.paymentReference, 'list')}
+                        {doc.type === 'Facture' && doc.payment
+                          ? formatPaymentWithRef(doc.payment, doc.paymentReference, 'list')
+                          : '-'}
                       </td>
                       <td className="px-4 py-2.5 text-end font-bold text-[#0F2A4A] tabular-nums whitespace-nowrap">
                         {formatMAD(rowFin.total)}
@@ -759,7 +538,7 @@ export const DocumentsPage: React.FC = () => {
                 <div>
                   <div className="text-[11px] font-semibold text-[#1A3A7A] flex items-center gap-1.5 flex-wrap">
                     <span>
-                      {translateTerm(doc.type, language)} · {doc.date}{doc.sourceDocNumber ? ` · ${t('Depuis', 'من', 'From')} ${doc.sourceDocNumber}` : ''}
+                      {translateTerm(doc.type, language)} · {doc.date}{doc.sourceDocNumber ? ` · ${t('Depuis', 'من', 'From')} ${formatAnyDocNumberDisplay(doc.sourceDocNumber, doc.date)}` : ''}
                     </span>
                     {doc.isExternal && (
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
@@ -768,24 +547,29 @@ export const DocumentsPage: React.FC = () => {
                     )}
                   </div>
                   <div className="text-[16px] font-semibold text-[#0F2A4A] dark:text-white tabular-nums">
-                    {doc.number} — {doc.partyName}
+                    {formatDocNumberDisplay(doc.type, doc.number, doc.date)} — {doc.partyName}
                   </div>
                   <div className="text-xs text-[#64748B]">
-                    {doc.address}{doc.city ? `, ${doc.city}` : ''} · {t('Paiement', 'الدفع', 'Payment')} : {formatPaymentWithRef(doc.payment, doc.paymentReference, 'list')}
+                    {doc.address}{doc.city ? `, ${doc.city}` : ''}
+                    {doc.type === 'Facture' && doc.payment
+                      ? ` · ${t('Paiement', 'الدفع', 'Payment')} : ${formatPaymentWithRef(doc.payment, doc.paymentReference, 'list')}`
+                      : ''}
                   </div>
                 </div>
                 <div className="text-end">
                   <div className="text-xl font-bold tabular-nums text-[#000000] dark:text-white">{formatMAD(fin.total)}</div>
                   <div className="flex items-center justify-end gap-1.5 mt-0.5">
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                        payStatus.isPaid
-                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                          : 'bg-amber-50 text-amber-700 border-amber-200'
-                      }`}
-                    >
-                      {payStatus.label}
-                    </span>
+                    {doc.type === 'Facture' && (
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                          payStatus.isPaid
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : 'bg-amber-50 text-amber-700 border-amber-200'
+                        }`}
+                      >
+                        {payStatus.label}
+                      </span>
+                    )}
                     {doc.deliveryStatus && (
                       <span className="text-[11px] font-semibold text-[#1A3A7A]">
                         {translateTerm(doc.deliveryStatus, language)}
@@ -882,7 +666,7 @@ export const DocumentsPage: React.FC = () => {
         return (
           <ModalPortal
             onClose={() => setDetailDoc(null)}
-            ariaLabel={`Détails document ${detailDoc.number}`}
+            ariaLabel={`Détails document ${formatDocNumberDisplay(detailDoc.type, detailDoc.number, detailDoc.date)}`}
             zIndexClass="z-[100]"
             overlayClassName="bg-[#0F2A4A]/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
           >
@@ -901,15 +685,17 @@ export const DocumentsPage: React.FC = () => {
                         Externe
                       </span>
                     )}
-                    <span
-                      className={`px-2.5 py-0.5 rounded-full border text-[11px] font-bold ${
-                        payStatus.isPaid
-                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                          : 'bg-amber-50 text-amber-700 border-amber-200'
-                      }`}
-                    >
-                      {payStatus.label}
-                    </span>
+                    {detailDoc.type === 'Facture' && (
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full border text-[11px] font-bold ${
+                          payStatus.isPaid
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : 'bg-amber-50 text-amber-700 border-amber-200'
+                        }`}
+                      >
+                        {payStatus.label}
+                      </span>
+                    )}
                     {detailDoc.deliveryStatus && (
                       <span className="px-2.5 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200 text-[11px] font-bold">
                         {translateTerm(detailDoc.deliveryStatus, language)}
@@ -917,11 +703,11 @@ export const DocumentsPage: React.FC = () => {
                     )}
                   </div>
                   <h3 className="text-lg font-bold text-[#0F2A4A] dark:text-white tabular-nums">
-                    {detailDoc.number}
+                    {formatDocNumberDisplay(detailDoc.type, detailDoc.number, detailDoc.date)}
                   </h3>
                   <div className="text-[11px] text-[#64748B]">
                     Date : <strong>{detailDoc.date}</strong>
-                    {detailDoc.sourceDocNumber ? ` · Depuis : ${detailDoc.sourceDocNumber}` : ''}
+                    {detailDoc.sourceDocNumber ? ` · Depuis : ${formatAnyDocNumberDisplay(detailDoc.sourceDocNumber, detailDoc.date)}` : ''}
                     {detailDoc.createdBy ? ` · Créé par : ${detailDoc.createdBy}` : ''}
                   </div>
                 </div>
@@ -1001,16 +787,20 @@ export const DocumentsPage: React.FC = () => {
                     <span>Total général</span>
                     <span className="text-[#FF7A00]">{formatMAD(fin.total)}</span>
                   </div>
-                  <div className="flex justify-between pt-1 text-xs">
-                    <span className="text-[#64748B]">Mode de paiement</span>
-                    <span className="font-semibold text-[#0F2A4A] tabular-nums">{formatPaymentWithRef(detailDoc.payment, detailDoc.paymentReference, 'list')}</span>
-                  </div>
-                  <div className="flex justify-between text-xs">
-                    <span className="text-[#64748B]">Statut</span>
-                    <span className={`font-bold ${payStatus.isPaid ? 'text-emerald-700' : 'text-amber-700'}`}>
-                      {payStatus.label}
-                    </span>
-                  </div>
+                  {detailDoc.type === 'Facture' && (
+                    <>
+                      <div className="flex justify-between pt-1 text-xs">
+                        <span className="text-[#64748B]">Mode de paiement</span>
+                        <span className="font-semibold text-[#0F2A4A] tabular-nums">{formatPaymentWithRef(detailDoc.payment, detailDoc.paymentReference, 'list')}</span>
+                      </div>
+                      <div className="flex justify-between text-xs">
+                        <span className="text-[#64748B]">Statut</span>
+                        <span className={`font-bold ${payStatus.isPaid ? 'text-emerald-700' : 'text-amber-700'}`}>
+                          {payStatus.label}
+                        </span>
+                      </div>
+                    </>
+                  )}
                 </div>
 
                 {detailDoc.notes && (
@@ -1066,7 +856,7 @@ export const DocumentsPage: React.FC = () => {
         return (
           <ModalPortal
             onClose={() => setEditingDoc(null)}
-            ariaLabel={`Modifier ${editingDoc.number}`}
+            ariaLabel={`Modifier ${formatDocNumberDisplay(editingDoc.type, editingDoc.number, editingDoc.date)}`}
             zIndexClass="z-[110]"
             overlayClassName="bg-[#0F2A4A]/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
           >
@@ -1074,7 +864,8 @@ export const DocumentsPage: React.FC = () => {
               onClick={(e) => e.stopPropagation()}
               onSubmit={(e) => {
                 e.preventDefault();
-                const normNum = normalizeDocNumberInput(editingDoc.type, editingDoc.number);
+                const editYear = getDocYearFromDate(editingDoc.date);
+                const normNum = normalizeDocNumberInput(editingDoc.type, editingDoc.number, editYear);
                 if (!normNum) {
                   setEditDocError('Veuillez saisir un numéro de document');
                   return;
@@ -1085,17 +876,21 @@ export const DocumentsPage: React.FC = () => {
                     normNum,
                     state.documents,
                     state.sales,
-                    editingDoc.id
+                    editingDoc.id,
+                    undefined,
+                    editYear
                   )
                 ) {
                   setEditingDoc({ ...editingDoc, number: normNum });
                   setEditDocError('Ce numéro existe déjà !');
                   return;
                 }
-                const payErr = validatePaymentRef(editingDoc.payment, editingDoc.paymentReference);
-                if (payErr) {
-                  setEditPaymentRefError(payErr);
-                  return;
+                if (editingDoc.type === 'Facture') {
+                  const payErr = validatePaymentRef(editingDoc.payment, editingDoc.paymentReference);
+                  if (payErr) {
+                    setEditPaymentRefError(payErr);
+                    return;
+                  }
                 }
                 setEditDocError(null);
                 setEditPaymentRefError(null);
@@ -1111,7 +906,7 @@ export const DocumentsPage: React.FC = () => {
             >
               <div className="px-5 py-4 border-b border-[#E8ECF1] flex items-center justify-between gap-2 shrink-0">
                 <h3 className="text-base font-bold text-[#0F2A4A]">
-                  Modifier {editingDoc.number}
+                  Modifier {formatDocNumberDisplay(editingDoc.type, editingDoc.number, editingDoc.date)}
                 </h3>
                 <ModalCloseButton onClick={() => setEditingDoc(null)} label="Annuler" />
               </div>
@@ -1130,7 +925,11 @@ export const DocumentsPage: React.FC = () => {
                       if (editingDoc.number.trim()) {
                         setEditingDoc({
                           ...editingDoc,
-                          number: normalizeDocNumberInput(editingDoc.type, editingDoc.number),
+                          number: normalizeDocNumberInput(
+                            editingDoc.type,
+                            editingDoc.number,
+                            getDocYearFromDate(editingDoc.date)
+                          ),
                         });
                       }
                     }}
@@ -1139,7 +938,7 @@ export const DocumentsPage: React.FC = () => {
                     }`}
                   />
                   <span className="block text-[10px] text-[#64748B] tabular-nums">
-                    Dernière : {getLastDocNumber(editingDoc.type, state.documents, state.sales) || 'Aucune'}
+                    Dernière : {getLastDocNumber(editingDoc.type, state.documents, state.sales, getDocYearFromDate(editingDoc.date)) || 'Aucune'}
                   </span>
                   {editDocError && (
                     <span className="block text-[10px] font-bold text-red-600">{editDocError}</span>
@@ -1238,63 +1037,67 @@ export const DocumentsPage: React.FC = () => {
                 </div>
 
                 <div className="grid grid-cols-2 gap-2.5">
-                  <label className="block space-y-1">
-                    <span className="font-bold text-[#0F2A4A]">Mode de paiement</span>
-                    <select
-                      value={normalizePaymentDisplay(editingDoc.payment)}
-                      onChange={(e) => {
-                        const nextPay = e.target.value as PaymentMethod;
-                        setEditPaymentRefError(null);
-                        setEditingDoc({
-                          ...editingDoc,
-                          payment: nextPay,
-                          paymentReference:
-                            nextPay === 'Espèces' ? undefined : editingDoc.paymentReference || '',
-                        });
-                      }}
-                      className="mx-input w-full px-3 py-2"
-                    >
-                      {UNIFIED_PAYMENT_OPTIONS.map((opt) => (
-                        <option key={opt} value={opt}>
-                          {opt}
-                        </option>
-                      ))}
-                      {!UNIFIED_PAYMENT_OPTIONS.includes(
-                        normalizePaymentDisplay(editingDoc.payment) as (typeof UNIFIED_PAYMENT_OPTIONS)[number]
-                      ) && (
-                        <option value={editingDoc.payment}>{editingDoc.payment}</option>
-                      )}
-                    </select>
-                  </label>
-                  {(() => {
-                    const editRefCfg = getPaymentRefConfig(editingDoc.payment);
-                    if (!editRefCfg.show) return null;
-                    return (
+                  {editingDoc.type === 'Facture' && (
+                    <>
                       <label className="block space-y-1">
-                        <span className="font-bold text-[#0F2A4A]">
-                          {editRefCfg.label}{' '}
-                          {editRefCfg.required && <span className="text-red-600">*</span>}
-                        </span>
-                        <input
-                          type="text"
-                          value={editingDoc.paymentReference || ''}
+                        <span className="font-bold text-[#0F2A4A]">Mode de paiement</span>
+                        <select
+                          value={normalizePaymentDisplay(editingDoc.payment)}
                           onChange={(e) => {
+                            const nextPay = e.target.value as PaymentMethod;
                             setEditPaymentRefError(null);
-                            setEditingDoc({ ...editingDoc, paymentReference: e.target.value });
+                            setEditingDoc({
+                              ...editingDoc,
+                              payment: nextPay,
+                              paymentReference:
+                                nextPay === 'Espèces' ? undefined : editingDoc.paymentReference || '',
+                            });
                           }}
-                          placeholder={editRefCfg.placeholder}
-                          className={`mx-input w-full px-3 py-2 tabular-nums ${
-                            editPaymentRefError ? 'border-red-500 ring-1 ring-red-400' : ''
-                          }`}
-                        />
-                        {editPaymentRefError && (
-                          <span className="block text-[10px] font-bold text-red-600">
-                            {editPaymentRefError}
-                          </span>
-                        )}
+                          className="mx-input w-full px-3 py-2"
+                        >
+                          {UNIFIED_PAYMENT_OPTIONS.map((opt) => (
+                            <option key={opt} value={opt}>
+                              {opt}
+                            </option>
+                          ))}
+                          {!UNIFIED_PAYMENT_OPTIONS.includes(
+                            normalizePaymentDisplay(editingDoc.payment) as (typeof UNIFIED_PAYMENT_OPTIONS)[number]
+                          ) && (
+                            <option value={editingDoc.payment}>{editingDoc.payment}</option>
+                          )}
+                        </select>
                       </label>
-                    );
-                  })()}
+                      {(() => {
+                        const editRefCfg = getPaymentRefConfig(editingDoc.payment);
+                        if (!editRefCfg.show) return null;
+                        return (
+                          <label className="block space-y-1">
+                            <span className="font-bold text-[#0F2A4A]">
+                              {editRefCfg.label}{' '}
+                              {editRefCfg.required && <span className="text-red-600">*</span>}
+                            </span>
+                            <input
+                              type="text"
+                              value={editingDoc.paymentReference || ''}
+                              onChange={(e) => {
+                                setEditPaymentRefError(null);
+                                setEditingDoc({ ...editingDoc, paymentReference: e.target.value });
+                              }}
+                              placeholder={editRefCfg.placeholder}
+                              className={`mx-input w-full px-3 py-2 tabular-nums ${
+                                editPaymentRefError ? 'border-red-500 ring-1 ring-red-400' : ''
+                              }`}
+                            />
+                            {editPaymentRefError && (
+                              <span className="block text-[10px] font-bold text-red-600">
+                                {editPaymentRefError}
+                              </span>
+                            )}
+                          </label>
+                        );
+                      })()}
+                    </>
+                  )}
                   <label className="block space-y-1">
                     <span className="font-bold text-[#0F2A4A]">Statut Livraison</span>
                     <select
@@ -1347,7 +1150,7 @@ export const DocumentsPage: React.FC = () => {
         open={Boolean(confirmDeleteDoc)}
         variant="danger"
         title="Supprimer le document ?"
-        message={`Es-tu sûr de vouloir supprimer le document ${confirmDeleteDoc?.number || ''} (${confirmDeleteDoc?.partyName || ''}) ?`}
+        message={`Es-tu sûr de vouloir supprimer le document ${confirmDeleteDoc ? formatDocNumberDisplay(confirmDeleteDoc.type, confirmDeleteDoc.number, confirmDeleteDoc.date) : ''} (${confirmDeleteDoc?.partyName || ''}) ?`}
         details={confirmDeleteDoc ? `Montant : ${formatMAD(computeDocumentFinancials(confirmDeleteDoc, state.products).total)} · Date : ${confirmDeleteDoc.date}` : undefined}
         cancelLabel="Annuler"
         confirmLabel="Oui, Supprimer"
@@ -1362,7 +1165,7 @@ export const DocumentsPage: React.FC = () => {
         open={Boolean(confirmEditDoc)}
         variant="primary"
         title="Modifier le document ?"
-        message={`Es-tu sûr de vouloir modifier le document ${confirmEditDoc?.number || ''} (${confirmEditDoc?.partyName || ''}) ?`}
+        message={`Es-tu sûr de vouloir modifier le document ${confirmEditDoc ? formatDocNumberDisplay(confirmEditDoc.type, confirmEditDoc.number, confirmEditDoc.date) : ''} (${confirmEditDoc?.partyName || ''}) ?`}
         details="Si tu cliques Annuler, aucune modification ne sera enregistrée."
         cancelLabel="Annuler"
         confirmLabel="Oui, Modifier"
@@ -1377,7 +1180,7 @@ export const DocumentsPage: React.FC = () => {
         open={Boolean(confirmConvertDoc)}
         variant="primary"
         title="Convertir le document ?"
-        message={`Es-tu sûr de vouloir convertir le document ${confirmConvertDoc?.number || ''} (${confirmConvertDoc?.partyName || ''}) en ${confirmConvertDoc ? nextInChain(confirmConvertDoc.type) || '' : ''} ?`}
+        message={`Es-tu sûr de vouloir convertir le document ${confirmConvertDoc ? formatDocNumberDisplay(confirmConvertDoc.type, confirmConvertDoc.number, confirmConvertDoc.date) : ''} (${confirmConvertDoc?.partyName || ''}) en ${confirmConvertDoc ? nextInChain(confirmConvertDoc.type) || '' : ''} ?`}
         cancelLabel="Annuler"
         confirmLabel="Oui, Convertir"
         onCancel={() => setConfirmConvertDoc(null)}
@@ -1439,7 +1242,14 @@ export const DocumentsPage: React.FC = () => {
                     required
                     value={extNumber}
                     onChange={(e) => setExtNumber(e.target.value)}
-                    placeholder="ex: FAC-2026-0200 ou 200"
+                    onBlur={() => {
+                      if (extNumber.trim()) {
+                        setExtNumber(
+                          normalizeDocNumberInput(extType, extNumber, getDocYearFromDate(extDate || todayDate()))
+                        );
+                      }
+                    }}
+                    placeholder={`ex: ${formatSeqNumber(extType, 200, getDocYearFromDate(extDate || todayDate()))} ou 200`}
                     className="mx-input w-full px-3 py-2 tabular-nums"
                   />
                 </label>
@@ -1671,7 +1481,7 @@ export const CaissePage: React.FC = () => {
                 .filter((s) => s.payment === 'Cash' || s.payment === 'Espèces')
                 .map((s) => ({
                   id: s.id,
-                  title: `${s.invoiceNumber} — ${s.clientName}`,
+                  title: `${formatDocNumberDisplay('Facture', s.invoiceNumber, s.date)} — ${s.clientName}`,
                   subtitle: `${s.date}`,
                   amount: s.total,
                 })),
@@ -1693,7 +1503,7 @@ export const CaissePage: React.FC = () => {
                 .filter((s) => s.payment === 'Virement')
                 .map((s) => ({
                   id: s.id,
-                  title: `${s.invoiceNumber} — ${s.clientName}`,
+                  title: `${formatDocNumberDisplay('Facture', s.invoiceNumber, s.date)} — ${s.clientName}`,
                   subtitle: `${s.date}`,
                   amount: s.total,
                 })),
@@ -1715,7 +1525,7 @@ export const CaissePage: React.FC = () => {
                 .filter((s) => s.payment === 'Crédit')
                 .map((s) => ({
                   id: s.id,
-                  title: `${s.invoiceNumber} — ${s.clientName}`,
+                  title: `${formatDocNumberDisplay('Facture', s.invoiceNumber, s.date)} — ${s.clientName}`,
                   subtitle: `${s.date}`,
                   amount: s.total,
                 })),
@@ -1865,13 +1675,20 @@ export const ReturnsPage: React.FC = () => {
     const p = state.products.find((x) => x.id === productId);
     if (!c || !p) return;
     const total = p.salePrice * qty;
-    setState((prev) => ({
+    const retDate = todayDate();
+    const retYear = getDocYearFromDate(retDate);
+    setState((prev) => {
+      const maxRetSeq = prev.returns.reduce((max, r) => {
+        if (extractDocYear(r.number, r.date) !== retYear) return max;
+        return Math.max(max, extractDocSequence(r.number));
+      }, 0);
+      return {
       ...prev,
       returns: [
         {
           id: `ret-${Date.now()}`,
-          number: `BR-2026-${String(20 + prev.returns.length).padStart(3, '0')}`,
-          date: todayDate(),
+          number: formatSeqNumber('Bon Retour', maxRetSeq + 1, retYear),
+          date: retDate,
           clientId: c.id,
           clientName: c.name,
           productId: p.id,
@@ -1898,7 +1715,8 @@ export const ReturnsPage: React.FC = () => {
       clients: prev.clients.map((cl) =>
         cl.id === c.id && refundMethod === 'Déduit dette' ? { ...cl, debt: Math.max(0, cl.debt - total) } : cl
       ),
-    }));
+    };
+    });
     showToast(
       condition === 'Bon état'
         ? t('Bon de retour créé (retourné en stock)', 'تم إنشاء إذن الإرجاع (أُعيد إلى المخزون)', 'Return note created (returned to stock)')
@@ -1963,7 +1781,7 @@ export const ReturnsPage: React.FC = () => {
             {state.returns.map((r) => (
               <div key={r.id} className="rounded-2xl border border-[#E2EAF4] dark:border-white/10 bg-[#F8FAFD] dark:bg-white/5 p-3.5 space-y-1.5 text-xs">
                 <div className="flex items-start justify-between gap-2">
-                  <span className="font-bold text-[#0F2A4A] dark:text-white tabular-nums">{r.number}</span>
+                  <span className="font-bold text-[#0F2A4A] dark:text-white tabular-nums">{formatDocNumberDisplay('Bon Retour', r.number, r.date)}</span>
                   <span className="font-bold tabular-nums shrink-0">{formatMAD(r.totalAmount)}</span>
                 </div>
                 <div className="font-medium text-[#0F2A4A] dark:text-white break-words">{r.clientName}</div>
@@ -1991,7 +1809,7 @@ export const ReturnsPage: React.FC = () => {
               <tbody>
                 {state.returns.map((r) => (
                   <tr key={r.id} className="border-b border-[#F2F6FC] last:border-0">
-                    <td className="py-2.5 pe-2 font-semibold text-[#000000] tabular-nums">{r.number}</td>
+                    <td className="py-2.5 pe-2 font-semibold text-[#000000] tabular-nums">{formatDocNumberDisplay('Bon Retour', r.number, r.date)}</td>
                     <td className="py-2.5 px-2">{r.clientName}</td>
                     <td className="py-2.5 px-2">{r.qty}× {r.productName}</td>
                     <td className={`py-2.5 px-2 font-semibold ${r.condition === 'Endommagé' ? 'text-[#FF7A00]' : 'text-[#1A3A7A]'}`}>{translateTerm(r.condition, language)}</td>
@@ -2010,12 +1828,23 @@ export const ReturnsPage: React.FC = () => {
 
 /* ---------------- 13. EXPENSES ---------------- */
 export const ExpensesPage: React.FC = () => {
-  const { state, setState, currentUser, showToast, t, language } = useApp();
+  const { state, setState, currentUser, showToast, focusTarget, clearFocusTarget, t, language } = useApp();
   const [cat, setCat] = useState<ExpenseCategory>('Carburant');
   const [desc, setDesc] = useState('');
   const [amount, setAmount] = useState(200);
   const [payment, setPayment] = useState<'Cash' | 'Virement'>('Cash');
   const [expenseModal, setExpenseModal] = useState<'sales' | 'expenses' | 'net' | null>(null);
+  const expenseFormRef = useRef<HTMLFormElement | null>(null);
+  const expenseDescInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!focusTarget || focusTarget.page !== 'expenses' || focusTarget.query !== QUICK_ADD_QUERY) return;
+    clearFocusTarget();
+    window.setTimeout(() => {
+      expenseFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      expenseDescInputRef.current?.focus();
+    }, 80);
+  }, [focusTarget, clearFocusTarget]);
 
   const totalSales = state.sales.reduce((a, b) => a + b.total, 0);
   const totalExpenses = state.expenses.reduce((a, b) => a + b.amount, 0);
@@ -2076,7 +1905,7 @@ export const ExpensesPage: React.FC = () => {
         totalAmount={totalSales}
         rows={state.sales.map((s) => ({
           id: s.id,
-          title: `${s.invoiceNumber} — ${s.clientName}`,
+          title: `${formatDocNumberDisplay('Facture', s.invoiceNumber, s.date)} — ${s.clientName}`,
           subtitle: `${s.date} · ${translateTerm(s.payment, language)}`,
           amount: s.total,
         }))}
@@ -2122,13 +1951,13 @@ export const ExpensesPage: React.FC = () => {
         onClose={() => setExpenseModal(null)}
       />
 
-      <form onSubmit={addExpense} className="mx-card p-4 flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2.5 text-xs">
+      <form ref={expenseFormRef} onSubmit={addExpense} className="mx-card p-4 flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2.5 text-xs">
         <select value={cat} onChange={(e) => setCat(e.target.value as ExpenseCategory)} className="mx-input w-full sm:w-auto px-3 py-2">
           {(['Marchandise', 'Loyer', 'Livraison', 'Publicité', 'Carburant', 'Vidange', 'Réparation'] as ExpenseCategory[]).map((c) => (
             <option key={c} value={c}>{translateTerm(c, language)}</option>
           ))}
         </select>
-        <input required value={desc} onChange={(e) => setDesc(e.target.value)} placeholder={t('Description de la dépense...', 'وصف المصروف...', 'Expense description...')} className="mx-input w-full sm:flex-1 sm:min-w-[180px] px-3 py-2" />
+        <input ref={expenseDescInputRef} required value={desc} onChange={(e) => setDesc(e.target.value)} placeholder={t('Description de la dépense...', 'وصف المصروف...', 'Expense description...')} className="mx-input w-full sm:flex-1 sm:min-w-[180px] px-3 py-2" />
         <div className="flex items-center gap-2 w-full sm:w-auto">
           <input type="number" min={1} value={amount} onChange={(e) => setAmount(Number(e.target.value))} className="mx-input flex-1 sm:flex-none sm:w-28 px-3 py-2 tabular-nums" />
           <select value={payment} onChange={(e) => setPayment(e.target.value as 'Cash' | 'Virement')} className="mx-input flex-1 sm:flex-none px-3 py-2">

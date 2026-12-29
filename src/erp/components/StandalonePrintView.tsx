@@ -10,6 +10,7 @@ import {
   getCompanyInfo,
 } from '../utils/companyInfo';
 import { computeDocumentFinancials } from '../utils/documentTotals';
+import { formatDocNumberDisplay } from '../utils/docCounters';
 import { OfficialDocumentSheet, paginateDocumentItems } from './OfficialDocumentSheet';
 
 const STORAGE_KEY = 'motorxia_erp_site2_v2_catalog';
@@ -149,7 +150,7 @@ export const StandalonePrintView: React.FC = () => {
 
   useEffect(() => {
     if (!doc) return;
-    document.title = `Impression · ${doc.number}`;
+    document.title = `Impression · ${formatDocNumberDisplay(doc.type, doc.number, doc.date)}`;
   }, [doc]);
 
   useEffect(() => {
@@ -202,12 +203,14 @@ export const StandalonePrintView: React.FC = () => {
   const subtitleSpaced = formatSpacedSubtitle(company.subtitle);
   const footerLine = formatOfficialFooterLine(company);
 
+  const displayDocNumber = formatDocNumberDisplay(doc.type, doc.number, doc.date);
+
   return (
     <div className="min-h-screen bg-[#E9EEF5] print:bg-white">
       {/* Compact toolbar hidden during printing */}
       <div className="no-print sticky top-0 z-50 bg-white border-b border-[#D6E2F0] shadow-xs px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
         <div className="text-xs sm:text-sm font-bold text-[#0F2A4A]">
-          Impression · {doc.number} ({format === 'ticket' ? 'Ticket 80mm' : `A4 ${orientation === 'landscape' ? 'Paysage' : 'Portrait'}`})
+          Impression · {displayDocNumber} ({format === 'ticket' ? 'Ticket 80mm' : `A4 ${orientation === 'landscape' ? 'Paysage' : 'Portrait'}`})
           {copies >= 2 && (
             <span className="ms-2 text-[#C2410C] font-semibold">
               — Imprimer en {copies} exemplaires (choisis {copies} copies dans la fenêtre Windows)
@@ -282,7 +285,7 @@ export const StandalonePrintView: React.FC = () => {
                     {subtitleSpaced}
                   </div>
                   <div className="mt-1 text-[10px] font-bold text-[#0F2A4A] uppercase">
-                    {docTypeLabel} · {doc.number}
+                    {docTypeLabel} · {displayDocNumber}
                   </div>
                   <div className="text-[9px] text-slate-500">
                     {doc.date} · {cLabel}
@@ -348,9 +351,11 @@ export const StandalonePrintView: React.FC = () => {
                       {formatMAD(Math.round((fin.subtotal + fin.deliveryFee + Math.round(fin.subtotal * (tvaRate / 100) * 100) / 100) * 100) / 100)}
                     </span>
                   </div>
-                  <div className="text-[10px] text-slate-600 pt-0.5">
-                    {t('Paiement', 'الدفع', 'Payment')} : <strong className="text-[#0F2A4A]">{paymentLabel}</strong>
-                  </div>
+                  {doc.type === 'Facture' && (
+                    <div className="text-[10px] text-slate-600 pt-0.5">
+                      {t('Paiement', 'الدفع', 'Payment')} : <strong className="text-[#0F2A4A]">{paymentLabel}</strong>
+                    </div>
+                  )}
                 </div>
 
                 <div className="mt-2 pt-2 border-t border-[#D4A017]/60 text-center text-[8px] text-[#0F2A4A] leading-snug">

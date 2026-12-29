@@ -592,7 +592,7 @@ export const INITIAL_STATE: AppState = {
       party: 'Garage Atlas Marrakech',
       location: 'Magasin',
       timestamp: '2026-12-22 09:42:33',
-      note: 'Facture FAC-2026-0148',
+      note: 'Facture FAC 0000148 / 2026',
     },
     {
       id: 'sm-3',
@@ -634,14 +634,14 @@ export const INITIAL_STATE: AppState = {
       party: 'Station Guéliz',
       location: 'Magasin',
       timestamp: '2026-12-20 11:51:44',
-      note: 'Bon de retour BR-019 — bon état',
+      note: 'Bon de retour BR 0000019 / 2026 — bon état',
     },
   ],
 
   sales: [
     {
       id: 's-1',
-      invoiceNumber: 'FAC-2026-0148',
+      invoiceNumber: 'FAC 0000148 / 2026',
       date: '2026-12-22',
       clientId: 'c-1',
       clientName: 'Garage Atlas Marrakech',
@@ -662,7 +662,7 @@ export const INITIAL_STATE: AppState = {
     },
     {
       id: 's-2',
-      invoiceNumber: 'FAC-2026-0147',
+      invoiceNumber: 'FAC 0000147 / 2026',
       date: '2026-12-22',
       clientId: 'c-2',
       clientName: 'Auto Pro Casablanca',
@@ -682,7 +682,7 @@ export const INITIAL_STATE: AppState = {
     },
     {
       id: 's-3',
-      invoiceNumber: 'FAC-2026-0146',
+      invoiceNumber: 'FAC 0000146 / 2026',
       date: '2026-12-21',
       clientId: 'c-3',
       clientName: 'Atelier Souss Agadir',
@@ -702,7 +702,7 @@ export const INITIAL_STATE: AppState = {
     },
     {
       id: 's-4',
-      invoiceNumber: 'FAC-2026-0145',
+      invoiceNumber: 'FAC 0000145 / 2026',
       date: '2026-12-19',
       clientId: 'c-4',
       clientName: 'Nord Auto Tanger',
@@ -722,7 +722,7 @@ export const INITIAL_STATE: AppState = {
     },
     {
       id: 's-5',
-      invoiceNumber: 'FAC-2026-0144',
+      invoiceNumber: 'FAC 0000144 / 2026',
       date: '2026-12-15',
       clientId: 'c-5',
       clientName: 'Médina Service Fès',
@@ -1072,7 +1072,7 @@ export const INITIAL_STATE: AppState = {
   documents: [
     {
       id: 'doc-1',
-      number: 'DEV-2026-0081',
+      number: 'DEV 0000081 / 2026',
       type: 'Devis',
       date: '2026-12-22',
       partyName: 'Garage Atlas Marrakech',
@@ -1092,9 +1092,9 @@ export const INITIAL_STATE: AppState = {
     },
     {
       id: 'doc-2',
-      number: 'FAC-2026-0148',
+      number: 'FAC 0000148 / 2026',
       type: 'Facture',
-      sourceDocNumber: 'BC-2026-0112',
+      sourceDocNumber: 'BC 0000112 / 2026',
       date: '2026-12-22',
       partyName: 'Garage Atlas Marrakech',
       partyType: 'Client',
@@ -1115,9 +1115,9 @@ export const INITIAL_STATE: AppState = {
     },
     {
       id: 'doc-3',
-      number: 'BL-2026-0094',
+      number: 'BL 0000094 / 2026',
       type: 'Bon Livraison',
-      sourceDocNumber: 'BS-2026-0094',
+      sourceDocNumber: 'BS 0000094 / 2026',
       date: '2026-12-22',
       partyName: 'Omar Benjelloun',
       partyType: 'Client',
@@ -1171,7 +1171,7 @@ export const INITIAL_STATE: AppState = {
   returns: [
     {
       id: 'ret-1',
-      number: 'BR-2026-019',
+      number: 'BR 0000019 / 2026',
       date: '2026-12-20',
       clientId: 'c-1',
       clientName: 'Garage Atlas Marrakech',
@@ -1199,7 +1199,7 @@ export const INITIAL_STATE: AppState = {
   deliveries: [
     {
       id: 'del-1',
-      bonNumber: 'BL-2026-0094',
+      bonNumber: 'BL 0000094 / 2026',
       clientName: 'Omar Benjelloun',
       phone: '06 61 88 45 12',
       city: 'Marrakech',
@@ -1214,7 +1214,7 @@ export const INITIAL_STATE: AppState = {
     },
     {
       id: 'del-2',
-      bonNumber: 'BL-2026-0095',
+      bonNumber: 'BL 0000095 / 2026',
       clientName: 'Garage Atlas Marrakech',
       phone: '06 61 44 77 10',
       city: 'Marrakech',
@@ -1229,7 +1229,7 @@ export const INITIAL_STATE: AppState = {
     },
     {
       id: 'del-3',
-      bonNumber: 'BL-2026-0096',
+      bonNumber: 'BL 0000096 / 2026',
       clientName: 'Station Targa',
       phone: '06 62 77 01 33',
       city: 'Marrakech',

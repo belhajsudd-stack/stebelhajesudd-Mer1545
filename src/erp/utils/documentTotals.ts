@@ -125,15 +125,14 @@ export function computeDocumentFinancials(
     const { unitPrice, recovered } = resolveDocumentItemUnitPrice(it, products);
     const prod = findMatchingProduct(it, products);
     const lineTotal = Math.round(qty * unitPrice * 100) / 100;
-    const rawUnit = (prod?.unit || '').trim().toUpperCase();
+    const rawUnit = (prod?.unit || '').trim();
+    const upperUnit = rawUnit.toUpperCase();
     const normalizedUnit =
-      rawUnit === 'PIÈCE' || rawUnit === 'PIECES' || rawUnit === 'PIÈCES'
+      upperUnit === 'PIÈCE' || upperUnit === 'PIECES' || upperUnit === 'PIÈCES'
         ? 'PIECE'
-        : rawUnit === 'LITRE' || rawUnit === 'LITRES'
-          ? 'L'
-          : rawUnit === 'KG' || rawUnit === 'KGS'
-            ? 'KG'
-            : rawUnit || 'PIECE';
+        : upperUnit === 'KGS'
+          ? 'KG'
+          : rawUnit;
     const itemTvaRate =
       typeof prod?.tvaRate === 'number' && Number.isFinite(prod.tvaRate) && prod.tvaRate >= 0
         ? prod.tvaRate

@@ -15,6 +15,7 @@ import {
 } from './types';
 import { INITIAL_STATE } from './seedData';
 import { nowTimestamp } from './components/Brand';
+import { formatDocNumberDisplay } from './utils/docCounters';
 import {
   DEFAULT_TASK_PERMISSIONS,
   buildActorLabel,
@@ -727,7 +728,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(prodRows), 'Produits');
 
     const salesRows = state.sales.map((s) => ({
-      Facture: s.invoiceNumber,
+      Facture: formatDocNumberDisplay('Facture', s.invoiceNumber, s.date),
       Date: s.date,
       Client: s.clientName,
       Ville: s.city,

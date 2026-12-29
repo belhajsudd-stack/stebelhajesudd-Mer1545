@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Bell,
   MessageCircle,
@@ -28,6 +28,7 @@ import {
 import { useApp } from '../store';
 import { AppState, NotificationItem, PageId, PermissionMatrix, UserAccount, UserRole } from '../types';
 import { nowTimestamp, todayDate } from '../components/Brand';
+import { formatDocNumberDisplay } from '../utils/docCounters';
 import { DiscardConfirmDialog, ModalCloseButton, ModalPortal } from '../components/ModalPortal';
 import { LANGUAGE_OPTIONS, getRoleLabel, translateTerm } from '../i18n';
 import { RolesPermissionsSection } from '../components/RolesPermissionsSection';
@@ -134,7 +135,12 @@ const resolveNotificationTarget = (
       const page = pickFirstAllowed(['delivery', 'orders', 'dashboard']);
       if (!page) return null;
       const delivery =
-        state.deliveries.find((d) => d.bonNumber && norm.includes(normalizeSearch(d.bonNumber))) ||
+        state.deliveries.find(
+          (d) =>
+            d.bonNumber &&
+            (norm.includes(normalizeSearch(d.bonNumber)) ||
+              norm.includes(normalizeSearch(formatDocNumberDisplay('Bon Livraison', d.bonNumber))))
+        ) ||
         state.deliveries.find((d) => d.clientName && norm.includes(normalizeSearch(d.clientName))) ||
         state.deliveries.find((d) => d.driverName && norm.includes(normalizeSearch(d.driverName))) ||
         null;
@@ -301,9 +307,19 @@ export const NotificationsPage: React.FC = () => {
 
 /* ---------------- 22. MY NOTES ---------------- */
 export const NotesPage: React.FC = () => {
-  const { state, setState, currentUser, t } = useApp();
+  const { state, setState, currentUser, focusTarget, clearFocusTarget, t } = useApp();
   const [text, setText] = useState('');
   const [date, setDate] = useState(todayDate());
+  const noteInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!focusTarget || focusTarget.page !== 'notes' || focusTarget.query !== '__QUICK_ADD__') return;
+    clearFocusTarget();
+    window.setTimeout(() => {
+      noteInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      noteInputRef.current?.focus();
+    }, 80);
+  }, [focusTarget, clearFocusTarget]);
 
   const addNote = (e: React.FormEvent) => {
     e.preventDefault();
@@ -333,7 +349,7 @@ export const NotesPage: React.FC = () => {
         </p>
       </div>
       <form onSubmit={addNote} className="mx-card p-4 flex flex-col sm:flex-row gap-2.5 text-xs">
-        <input required value={text} onChange={(e) => setText(e.target.value)} placeholder={t('Écrire une note ou un rappel...', 'اكتب ملاحظة أو تذكيرًا...', 'Write a note or reminder...')} className="mx-input flex-1 px-3 py-2.5" />
+        <input ref={noteInputRef} required value={text} onChange={(e) => setText(e.target.value)} placeholder={t('Écrire une note ou un rappel...', 'اكتب ملاحظة أو تذكيرًا...', 'Write a note or reminder...')} className="mx-input flex-1 px-3 py-2.5" />
         <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="mx-input px-3 py-2.5 tabular-nums" />
         <button type="submit" className="mx-btn-primary px-5 py-2.5 font-semibold inline-flex items-center justify-center gap-1.5">
           <Plus className="w-4 h-4" /> {t('Ajouter', 'إضافة', 'Add')}

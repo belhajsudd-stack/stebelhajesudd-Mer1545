@@ -31,6 +31,7 @@ import {
 } from '../types';
 import { formatMAD, nowTimestamp, todayDate } from '../components/Brand';
 import { translateTerm } from '../i18n';
+import { getDocYearFromDate, getNextDocNumber } from '../utils/docCounters';
 import { DiscardConfirmDialog, ModalCloseButton, ModalPortal } from '../components/ModalPortal';
 import { ClientFormModal } from '../components/ClientFormModal';
 import { ClientDeleteConfirmModal } from '../components/ClientDeleteConfirmModal';
@@ -311,6 +312,11 @@ export const ClientsPage: React.FC = () => {
 
   useEffect(() => {
     if (!focusTarget || focusTarget.page !== 'clients') return;
+    if (focusTarget.query === '__QUICK_ADD__') {
+      clearFocusTarget();
+      setFormModal({ mode: 'create', client: null });
+      return;
+    }
     const matched =
       (focusTarget.id && state.clients.find((c) => c.id === focusTarget.id)) ||
       (focusTarget.query &&
@@ -763,6 +769,11 @@ export const WorkersPage: React.FC = () => {
 
   useEffect(() => {
     if (!focusTarget || focusTarget.page !== 'workers') return;
+    if (focusTarget.query === '__QUICK_ADD__') {
+      clearFocusTarget();
+      setFormModal({ mode: 'create', worker: null });
+      return;
+    }
     const matched =
       (focusTarget.id && state.workers.find((w) => w.id === focusTarget.id)) ||
       (focusTarget.query &&
@@ -1530,6 +1541,11 @@ export const SuppliersPage: React.FC = () => {
 
   useEffect(() => {
     if (!focusTarget || focusTarget.page !== 'suppliers') return;
+    if (focusTarget.query === '__QUICK_ADD__') {
+      clearFocusTarget();
+      setShowCreateForm(true);
+      return;
+    }
     const matched =
       (focusTarget.id && state.suppliers.find((s) => s.id === focusTarget.id)) ||
       (focusTarget.query &&
@@ -1616,8 +1632,8 @@ export const SuppliersPage: React.FC = () => {
     const subtotal = payload.items.reduce((sum, it) => sum + it.qty * it.unitPrice, 0);
     const totalQty = payload.items.reduce((sum, it) => sum + it.qty, 0);
     const total = subtotal + payload.deliveryFee;
-    const docNum = `BC-F-${Date.now().toString().slice(-5)}`;
     const dateStr = todayDate();
+    const docNum = getNextDocNumber('Bon Commande', state.documents, state.sales, getDocYearFromDate(dateStr));
     const summary = payload.items.map((it) => `${it.qty}× ${it.name}`).join(', ');
 
     setState((prev) => ({
@@ -2090,8 +2106,8 @@ export const DistributorsPage: React.FC = () => {
     const subtotal = payload.items.reduce((sum, it) => sum + it.qty * it.unitPrice, 0);
     const totalQty = payload.items.reduce((sum, it) => sum + it.qty, 0);
     const total = subtotal + payload.deliveryFee;
-    const docNum = `BC-D-${Date.now().toString().slice(-5)}`;
     const dateStr = todayDate();
+    const docNum = getNextDocNumber('Bon Commande', state.documents, state.sales, getDocYearFromDate(dateStr));
     const summary = payload.items.map((it) => `${it.qty}× ${it.name}`).join(', ');
 
     setState((prev) => ({

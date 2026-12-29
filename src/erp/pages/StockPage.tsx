@@ -302,6 +302,14 @@ export const StockPage: React.FC = () => {
   // Handle deep-link focus from Notifications (e.g. "Rupture de stock — 15W-40 (4L)")
   useEffect(() => {
     if (!focusTarget || focusTarget.page !== 'stock') return;
+    if (focusTarget.query === '__QUICK_ADD__') {
+      clearFocusTarget();
+      setMoveType('IN');
+      window.setTimeout(() => {
+        formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 80);
+      return;
+    }
     const byId = focusTarget.id
       ? state.products.find((p) => p.id === focusTarget.id)
       : undefined;

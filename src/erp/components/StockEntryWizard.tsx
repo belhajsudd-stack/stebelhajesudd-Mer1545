@@ -676,7 +676,7 @@ export const StockEntryWizard: React.FC<StockEntryWizardProps> = ({
               type="text"
               value={invoiceRef}
               onChange={(e) => setInvoiceRef(e.target.value)}
-              placeholder={isOut ? 'Ex: BS-2026-014' : 'Ex: BL-2026-014'}
+              placeholder={isOut ? 'Ex: BS 0000014 / 2026' : 'Ex: BL 0000014 / 2026'}
               className="mx-input w-full px-3 py-2 text-xs font-semibold rounded-[10px]"
             />
           </div>

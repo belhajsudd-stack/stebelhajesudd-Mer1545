@@ -9,6 +9,7 @@ import {
   Supplier,
   SupplierProductItem,
 } from '../types';
+import { formatDocNumberDisplay } from './docCounters';
 
 export interface UnifiedPartnerRecord {
   id: string;
@@ -227,11 +228,12 @@ export const buildPartnerOrdersList = (
       seenNumbers.add(d.number);
       const totalQty = d.items.reduce((acc, it) => acc + (Number(it.qty) || 0), 0);
       const summary = d.items.map((it) => `${it.qty}× ${it.name}`).join(', ');
+      const formattedNum = formatDocNumberDisplay(d.type, d.number, d.date);
       combined.push({
         id: d.id,
-        number: d.number,
+        number: formattedNum,
         date: d.date,
-        summary: summary || d.number,
+        summary: summary || formattedNum,
         totalQty,
         totalAmount: Number(d.total) || 0,
         status: d.deliveryStatus === 'Livré' ? 'Livré' : 'En cours',

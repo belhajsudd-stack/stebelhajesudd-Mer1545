@@ -1,4 +1,5 @@
 import { BusinessDocument, Client, Order, ReturnRecord, Sale } from '../types';
+import { formatDocNumberDisplay } from './docCounters';
 
 export const normalizeMoroccanPhoneForWa = (phone?: string): string => {
   if (!phone) return '';
@@ -172,14 +173,15 @@ export const buildClientUnifiedHistory = (
   // 1. Sales
   sales.forEach((s) => {
     if (!sameClient(client, s.clientId, s.clientName)) return;
+    const saleRef = formatDocNumberDisplay('Facture', s.invoiceNumber, s.date);
     const itemsSummary =
       s.items.map((it) => `${it.qty}× ${it.name}${it.size ? ` ${it.size}` : ''}`).join(', ') ||
-      `Vente ${s.invoiceNumber}`;
+      `Vente ${saleRef}`;
     list.push({
       id: `sale-${s.id}`,
       date: s.date.slice(0, 10),
       kind: 'vente',
-      reference: s.invoiceNumber,
+      reference: saleRef,
       summary: itemsSummary,
       amount: s.total,
       status: s.payment === 'Crédit' ? 'Crédit' : `Payé (${s.payment})`,
@@ -211,7 +213,7 @@ export const buildClientUnifiedHistory = (
       id: `doc-${d.id}`,
       date: d.date.slice(0, 10),
       kind: 'facture',
-      reference: d.number,
+      reference: formatDocNumberDisplay(d.type, d.number, d.date),
       summary: `${d.type} · ${d.items.map((it) => `${it.qty}× ${it.name}`).join(', ')}`,
       amount: d.total,
       status: d.deliveryStatus || d.payment,
@@ -225,7 +227,7 @@ export const buildClientUnifiedHistory = (
       id: `ret-${r.id}`,
       date: r.date.slice(0, 10),
       kind: 'retour',
-      reference: r.number,
+      reference: formatDocNumberDisplay('Bon Retour', r.number, r.date),
       summary: `${r.qty}× ${r.productName} · ${r.reason}`,
       amount: -Math.abs(r.totalAmount),
       status: `${r.refundMethod} (${r.condition})`,

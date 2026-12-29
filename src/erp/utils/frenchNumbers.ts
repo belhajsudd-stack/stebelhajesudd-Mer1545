@@ -1,4 +1,5 @@
 import { BusinessDocument, DocType } from '../types';
+import { formatDocNumberDisplay } from './docCounters';
 
 const UNITS = [
   'zéro',
@@ -157,25 +158,7 @@ export function getDocumentPrefixCode(type: DocType): string {
 }
 
 export function formatOfficialDocNumber(doc: Pick<BusinessDocument, 'type' | 'number' | 'date'>): string {
-  const trimmed = (doc.number || '').trim();
-  // Preserve unified format ("FAC-2026-0159", "DEV-2026-0004") and existing/manual numbers verbatim
-  // so the exact same number appears everywhere across lists, documents, and printed invoices.
-  if (/^(DEV|FAC|FA|BL|AV|BC|BS|BR)[\s-]/i.test(trimmed)) {
-    return trimmed;
-  }
-
-  const code = getDocumentPrefixCode(doc.type);
-  const yearMatch = (doc.date || '').match(/^(\d{4})/) || trimmed.match(/(20\d{2})/);
-  const year = yearMatch ? yearMatch[1] : String(new Date().getFullYear());
-
-  const digitsParts = trimmed.match(/\d+/g) || [];
-  // Drop the year chunk if present so we pick the actual sequence number
-  const seqStr: string =
-    digitsParts.length >= 2 && /^20\d{2}$/.test(digitsParts[0] || '')
-      ? digitsParts[digitsParts.length - 1] || '1'
-      : digitsParts[digitsParts.length - 1] || '1';
-  const padded = seqStr.padStart(7, '0');
-  return `${code} ${padded} /${year}`;
+  return formatDocNumberDisplay(doc.type, doc.number, doc.date);
 }
 
 export function getDocumentClosingSentence(type: DocType): string {

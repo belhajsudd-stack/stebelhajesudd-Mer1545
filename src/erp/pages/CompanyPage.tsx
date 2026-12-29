@@ -129,7 +129,7 @@ export const CompanyPage: React.FC = () => {
   const previewDoc: BusinessDocument = useMemo(
     () => ({
       id: 'preview-doc',
-      number: 'FA 0000307 /2026',
+      number: 'FAC 0000307 / 2026',
       type: 'Facture',
       date: todayDate(),
       partyName: state.clients[0]?.name || 'Garage Atlas Marrakech',

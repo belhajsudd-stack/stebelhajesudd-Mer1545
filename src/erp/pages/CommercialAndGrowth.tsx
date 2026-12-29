@@ -23,6 +23,7 @@ import {
 import { useApp } from '../store';
 import { DeliveryStatus } from '../types';
 import { formatMAD, nowTimestamp } from '../components/Brand';
+import { formatDocNumberDisplay } from '../utils/docCounters';
 import { translateTerm } from '../i18n';
 
 /* ---------------- 15. DELIVERY & ZONES (Driver = Today Only, Zero Prices) ---------------- */
@@ -109,7 +110,7 @@ export const DeliveryPage: React.FC = () => {
             <div className="flex items-start justify-between gap-2">
               <div>
                 <div className="text-[11px] font-semibold text-[#1A3A7A] inline-flex items-center gap-1">
-                  <Truck className="w-3.5 h-3.5" /> {d.bonNumber} · {d.date === 'today' ? translateTerm("Aujourd'hui", language) : translateTerm('Demain', language)} · <Clock className="w-3 h-3" /> {d.scheduledTime}
+                  <Truck className="w-3.5 h-3.5" /> {formatDocNumberDisplay('Bon Livraison', d.bonNumber)} · {d.date === 'today' ? translateTerm("Aujourd'hui", language) : translateTerm('Demain', language)} · <Clock className="w-3 h-3" /> {d.scheduledTime}
                 </div>
                 <h3 className="text-[16px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start mt-0.5">{d.clientName}</h3>
                 <div className="text-xs text-[#777777] flex items-center gap-1"><MapPin className="w-3.5 h-3.5 shrink-0" /> {d.city} — {d.address}</div>
