@@ -61,7 +61,20 @@ const CATEGORY_OPTIONS = [
   'Autre',
 ];
 const SUB_CATEGORY_OPTIONS = ['Essence', 'Diesel', 'Moto', 'Camion'];
-const UNIT_OPTIONS = ['L', 'Kg', 'Pièce', 'Carton'];
+const UNIT_OPTIONS = ['PIECE', 'M', 'KG', 'L', 'CARTON', 'M²', 'LOT'];
+
+function normalizeUnitOption(raw?: string): string {
+  const up = (raw || '').trim().toUpperCase();
+  if (!up) return 'PIECE';
+  if (up === 'PIÈCE' || up === 'PIECES' || up === 'PIÈCES' || up === 'PIECE') return 'PIECE';
+  if (up === 'M2' || up === 'M²') return 'M²';
+  if (up === 'KGS' || up === 'KG') return 'KG';
+  if (up === 'LITRE' || up === 'LITRES' || up === 'L') return 'L';
+  if (up === 'CARTON' || up === 'CARTONS') return 'CARTON';
+  if (up === 'M') return 'M';
+  if (up === 'LOT') return 'LOT';
+  return UNIT_OPTIONS.includes(up) ? up : 'PIECE';
+}
 const SIZE_OPTIONS: ProductSize[] = [
   '1L',
   '1.8L',
@@ -232,7 +245,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   const [category, setCategory] = useState(initialProduct.category || 'Huile Moteur');
   const [subCategory, setSubCategory] = useState(initialProduct.subCategory || 'Essence');
   const [size, setSize] = useState<ProductSize>((initialProduct.size || '5L') as ProductSize);
-  const [unit, setUnit] = useState(initialProduct.unit || 'L');
+  const [unit, setUnit] = useState(normalizeUnitOption(initialProduct.unit));
   const [piecesPerCarton, setPiecesPerCarton] = useState<number>(
     initialProduct.piecesPerCarton && initialProduct.piecesPerCarton > 0
       ? initialProduct.piecesPerCarton
@@ -1027,6 +1040,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
     const nextErrors: Record<string, string> = {};
     if (!name.trim()) nextErrors.name = 'Le nom du produit est obligatoire.';
     if (isOwner && !category.trim()) nextErrors.category = 'La catégorie est obligatoire.';
+    if (!unit.trim()) nextErrors.unit = "L'unité est obligatoire.";
     if (salePrice < 0) {
       nextErrors.salePrice = 'Le prix de vente ne peut pas être négatif.';
     }
@@ -1822,8 +1836,11 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                       </select>
                     </div>
                     <div className="space-y-1">
-                      <label className="font-bold text-[#0F2A4A] dark:text-white">Unité</label>
+                      <label className="font-bold text-[#0F2A4A] dark:text-white">
+                        Unité <span className="text-red-500">*</span>
+                      </label>
                       <select
+                        required
                         value={unit}
                         onChange={(e) => {
                           setUnit(e.target.value);
@@ -1837,6 +1854,9 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                           </option>
                         ))}
                       </select>
+                      {errors.unit && (
+                        <p className="text-[11px] font-semibold text-red-600">{errors.unit}</p>
+                      )}
                     </div>
                     <div className="space-y-1">
                       <label className="font-bold text-[#0F2A4A] dark:text-white whitespace-nowrap">

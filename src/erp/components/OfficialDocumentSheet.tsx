@@ -13,11 +13,30 @@ import {
 import {
   amountToFrenchDH,
   formatAmount2,
-  formatAmount3,
-  formatPrice4,
-  formatQty3,
+  formatInvoiceDate,
+  formatOfficialDocNumber,
   getDocumentClosingSentence,
+  getDocumentTitleLabel,
 } from '../utils/frenchNumbers';
+import { formatPaymentWithRef } from '../utils/paymentHelpers';
+
+/** Strip standalone word PIECE / PIÈCE / PIECES / PIÈCES from Designation so it appears only in Unité */
+function cleanDesignationWithoutPiece(name: string): string {
+  return (name || '')
+    .replace(/\(\s*PI[EÈ]CES?\s*\)/gi, '')
+    .replace(/\bPI[EÈ]CES?\b/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/\s+([,.;:])/g, '$1')
+    .trim();
+}
+
+function resolveDisplayUnit(item: ResolvedDocumentItem): string {
+  const fromItem = (item.unit || '').trim().toUpperCase();
+  if (fromItem === 'PIÈCE' || fromItem === 'PIECES' || fromItem === 'PIÈCES') return 'PIECE';
+  if (fromItem) return fromItem;
+  if (/\bPI[EÈ]CES?\b/i.test(item.name || '')) return 'PIECE';
+  return 'PIECE';
+}
 
 /**
  * Estimate rendered row height in pixels on A4 portrait so pagination
@@ -42,11 +61,11 @@ export function paginateDocumentItems(
   if (items.length === 0) return [[]];
 
   const warningOverhead = hasMissingPrices ? 38 : 0;
-  // Safe row-area height budgets for A4 (190x277mm) content frame
-  const page1WithSummary = Math.max(120, 315 - warningOverhead);
-  const page1NoSummary = Math.max(200, 515 - warningOverhead);
-  const contWithSummary = Math.max(180, 415 - warningOverhead);
-  const contNoSummary = Math.max(260, 615 - warningOverhead);
+  // Safe row-area height budgets for A4 (190x277mm) content frame (accounting for 3 stacked top-right boxes)
+  const page1WithSummary = Math.max(120, 270 - warningOverhead);
+  const page1NoSummary = Math.max(200, 470 - warningOverhead);
+  const contWithSummary = Math.max(180, 370 - warningOverhead);
+  const contNoSummary = Math.max(260, 570 - warningOverhead);
 
   const rowHeights = items.map((it) => estimateDocumentRowHeightPx(it));
   const totalHeight = rowHeights.reduce((sum, h) => sum + h, 0);
@@ -137,21 +156,65 @@ export const OfficialDocumentSheet: React.FC<OfficialDocumentSheetProps> = ({
   const isFirstPage = pageNumber <= 1;
   const isLastPage = pageNumber >= totalPages;
 
-  const montantHT = Math.round(fin.subtotal * 100) / 100;
-  const montantTVA = Math.round(montantHT * (tvaRate / 100) * 100) / 100;
+  // Build per-rate TVA recap cleanly so 1 or multiple distinct TVA rates appear accurately
+  const hasMultipleProductRates =
+    new Set(
+      fin.items
+        .map((it) => (typeof it.tvaRate === 'number' ? it.tvaRate : tvaRate))
+        .filter((r) => Number.isFinite(r) && r >= 0)
+    ).size > 1;
+
+  const getItemTvaRate = (it: ResolvedDocumentItem): number => {
+    if (typeof tvaRateOverride === 'number' && tvaRateOverride === 0) return 0;
+    if (hasMultipleProductRates && typeof it.tvaRate === 'number' && it.tvaRate >= 0) {
+      return it.tvaRate;
+    }
+    return tvaRate;
+  };
+
+  const tvaBuckets = new Map<number, number>();
+  if (fin.items.length > 0) {
+    for (const it of fin.items) {
+      const rate = getItemTvaRate(it);
+      const lineHT = Math.round(it.lineTotal * 100) / 100;
+      tvaBuckets.set(rate, Math.round(((tvaBuckets.get(rate) || 0) + lineHT) * 100) / 100);
+    }
+  } else {
+    const rawBase = Math.round(fin.subtotal * 100) / 100;
+    tvaBuckets.set(tvaRate, rawBase);
+  }
+
+  const tvaRecapRows = Array.from(tvaBuckets.entries())
+    .sort((a, b) => b[0] - a[0])
+    .map(([rate, baseHT]) => {
+      const roundedBase = Math.round(baseHT * 100) / 100;
+      const tvaVal = Math.round(roundedBase * (rate / 100) * 100) / 100;
+      return { rate, baseHT: roundedBase, tvaAmount: tvaVal };
+    });
+
+  const montantHT = Math.round(
+    tvaRecapRows.reduce((sum, r) => sum + r.baseHT, 0) * 100
+  ) / 100;
+  const montantTVA = Math.round(
+    tvaRecapRows.reduce((sum, r) => sum + r.tvaAmount, 0) * 100
+  ) / 100;
   const montantTTC = Math.round((montantHT + fin.deliveryFee + montantTVA) * 100) / 100;
 
+  const docTitle = getDocumentTitleLabel(doc.type);
+  const formattedNumber = formatOfficialDocNumber(doc);
+  const formattedDate = formatInvoiceDate(doc.date);
   const closingSentence = getDocumentClosingSentence(doc.type);
   const amountWords =
     fin.hasMissingPrices && montantTTC === 0
       ? MISSING_PRICE_MESSAGE
       : amountToFrenchDH(montantTTC);
 
-  const clientAddress = [doc.address || matchedClient?.address, doc.city || matchedClient?.city]
-    .filter(Boolean)
-    .join(', ');
-  const clientPhone = doc.phone || matchedClient?.phone || '';
-  const clientIce = matchedClient?.ice?.trim() || '';
+  const clientCity = (doc.city || matchedClient?.city || '').trim() || 'Marrakech';
+  const displayPaymentText = formatPaymentWithRef(
+    doc.payment,
+    doc.paymentReference,
+    'invoice'
+  );
 
   const letterheadUrl = company.officialLetterheadUrl?.trim() || OFFICIAL_LETTERHEAD_URL;
   const watermarkUrl = company.logoUrl?.trim() || '/assets/ste-belhaj-sud-logo.png';
@@ -186,95 +249,92 @@ export const OfficialDocumentSheet: React.FC<OfficialDocumentSheetProps> = ({
 
       {/* Content area positioned cleanly below top wave */}
       <div className="absolute top-[16%] bottom-[13.5%] left-[4%] right-[4%] z-10 flex flex-col justify-start">
-        {/* Top right page indicator only — document number & date stay saved in system */}
-        <div className={`flex items-center justify-end ${compactPreview ? 'mt-[2px]' : 'mt-[4px]'}`}>
+        {/* Single clean horizontal row right above the client block: Document N° | Agadir, Le | Page X / Y */}
+        <div
+          className={`grid grid-cols-12 items-stretch ${
+            compactPreview ? 'mt-[2px] gap-1.5' : 'mt-[6px] gap-2'
+          }`}
+        >
           <div
-            className={`shrink-0 rounded-md border border-[#94A3B8] bg-white px-2.5 text-center font-semibold tabular-nums whitespace-nowrap ${
-              compactPreview ? 'py-0.5 text-[8.5px]' : 'py-1 text-[13px]'
+            className={`col-span-5 rounded-sm border border-[#0B3D91] bg-white px-2 text-center font-bold text-[#0F2A4A] tabular-nums whitespace-nowrap flex items-center justify-center ${
+              compactPreview ? 'py-[1.5px] text-[7.5px] leading-[1.25]' : 'py-[3px] text-[13px] leading-[1.3]'
+            }`}
+          >
+            {docTitle} N° : {formattedNumber}
+          </div>
+          <div
+            className={`col-span-4 rounded-sm border border-[#0B3D91] bg-white px-2 text-center font-bold text-[#0F2A4A] tabular-nums whitespace-nowrap flex items-center justify-center ${
+              compactPreview ? 'py-[1.5px] text-[7.5px] leading-[1.25]' : 'py-[3px] text-[13px] leading-[1.3]'
+            }`}
+          >
+            Agadir, Le : {formattedDate}
+          </div>
+          <div
+            className={`col-span-3 rounded-sm border border-[#0B3D91] bg-white px-2 text-center font-bold text-[#0F2A4A] tabular-nums whitespace-nowrap flex items-center justify-center ${
+              compactPreview ? 'py-[1.5px] text-[7.5px] leading-[1.25]' : 'py-[3px] text-[13px] leading-[1.3]'
             }`}
           >
             Page {pageNumber} / {totalPages}
           </div>
         </div>
 
-        {/* Left Client box (5 lines: À :, Name bold, Address, Tél, ICE) + Right Client box — shown on Page 1 */}
+        {/* Left: 2 stacked small boxes (Adresse clients + Mode de paiement) | Right: Client name ONLY centered bold */}
         {isFirstPage && (
           <div className={`grid grid-cols-12 items-stretch ${compactPreview ? 'gap-1.5 mt-1' : 'gap-2.5 mt-1.5'}`}>
-            <div className="col-span-5">
-              <div className="h-full rounded-md border border-[#64748B] bg-white/85 flex flex-col justify-between overflow-hidden">
-                <div className={compactPreview ? 'px-2 py-1 leading-tight' : 'px-3 py-1.5 leading-snug'}>
-                  <div
-                    className={`font-semibold text-[#475569] ${
-                      compactPreview ? 'text-[7.5px]' : 'text-[11.5px]'
-                    }`}
-                  >
-                    À :
-                  </div>
-                  <div
-                    className={`font-bold text-[#111827] uppercase ${
-                      compactPreview ? 'text-[9px]' : 'text-[13px]'
-                    }`}
-                  >
-                    {doc.partyName}
-                  </div>
-                  <div
-                    className={`text-[#334155] ${
-                      compactPreview ? 'text-[7.5px]' : 'text-[11.5px]'
-                    }`}
-                  >
-                    {clientAddress || '—'}
-                  </div>
-                  <div
-                    className={`text-[#334155] tabular-nums ${
-                      compactPreview ? 'text-[7.5px]' : 'text-[11.5px]'
-                    }`}
-                  >
-                    Tél : {clientPhone || '—'}
-                  </div>
-                </div>
+            <div className={`col-span-5 flex flex-col ${compactPreview ? 'gap-1' : 'gap-1.5'}`}>
+              {/* Box 1: Adresse clients (ville seulement, Marrakech par défaut) */}
+              <div
+                className={`rounded-md border border-[#64748B] bg-white/85 ${
+                  compactPreview ? 'px-2 py-1 leading-tight' : 'px-3 py-1.5 leading-snug'
+                }`}
+              >
                 <div
-                  className={`border-t border-[#94A3B8] bg-[#F8FAFC]/80 text-[#111827] font-semibold tabular-nums flex justify-start ${
-                    compactPreview ? 'px-2 py-0.5 text-[7.5px]' : 'px-3 py-0.5 text-[11.5px]'
+                  className={`font-semibold text-[#475569] ${
+                    compactPreview ? 'text-[7.5px]' : 'text-[11.5px]'
                   }`}
                 >
-                  ICE : {clientIce || '—'}
+                  Adresse clients :
+                </div>
+                <div
+                  className={`font-bold text-[#111827] ${
+                    compactPreview ? 'text-[8.5px]' : 'text-[12.5px]'
+                  }`}
+                >
+                  {clientCity}
+                </div>
+              </div>
+
+              {/* Box 2: Mode de paiement (+ N° / Réf selon le mode) */}
+              <div
+                className={`rounded-md border border-[#64748B] bg-white/85 ${
+                  compactPreview ? 'px-2 py-1 leading-tight' : 'px-3 py-1.5 leading-snug'
+                }`}
+              >
+                <div
+                  className={`font-semibold text-[#475569] ${
+                    compactPreview ? 'text-[7.5px]' : 'text-[11.5px]'
+                  }`}
+                >
+                  Mode de paiement :
+                </div>
+                <div
+                  className={`font-bold text-[#111827] tabular-nums ${
+                    compactPreview ? 'text-[8.5px]' : 'text-[12.5px]'
+                  }`}
+                >
+                  {displayPaymentText}
                 </div>
               </div>
             </div>
 
             <div className="col-span-7">
-              <div className="h-full rounded-md border border-[#64748B] bg-white/85 flex flex-col justify-between overflow-hidden">
-                <div className={compactPreview ? 'px-2.5 py-1' : 'px-3 py-1.5'}>
-                  <div
-                    className={`font-bold text-[#111827] text-center uppercase ${
-                      compactPreview ? 'text-[10px]' : 'text-[14.5px]'
-                    }`}
-                  >
-                    {doc.partyName}
-                  </div>
-                  <div
-                    className={`text-[#334155] mt-0.5 leading-snug ${
-                      compactPreview ? 'text-[8px]' : 'text-[12.5px]'
-                    }`}
-                  >
-                    {clientAddress || '—'}
-                  </div>
-                  {clientPhone && (
-                    <div
-                      className={`text-[#334155] tabular-nums ${
-                        compactPreview ? 'text-[8px]' : 'text-[12.5px]'
-                      }`}
-                    >
-                      Tél : {clientPhone}
-                    </div>
-                  )}
-                </div>
+              <div className="h-full rounded-md border border-[#64748B] bg-white/85 flex items-center justify-center px-3 py-2">
                 <div
-                  className={`border-t border-[#94A3B8] bg-[#F8FAFC]/80 text-[#111827] font-semibold tabular-nums flex justify-end ${
-                    compactPreview ? 'px-2.5 py-0.5 text-[8px]' : 'px-3 py-0.5 text-[12.5px]'
+                  className={`font-bold text-[#111827] text-center uppercase ${
+                    compactPreview ? 'text-[11px]' : 'text-[16px]'
                   }`}
                 >
-                  ICE : {clientIce || '—'}
+                  {doc.partyName}
                 </div>
               </div>
             </div>
@@ -292,160 +352,166 @@ export const OfficialDocumentSheet: React.FC<OfficialDocumentSheetProps> = ({
           </div>
         )}
 
-        {/* DYNAMIC TRANSPARENT TABLE — watermark shows clearly through every row */}
+        {/* DYNAMIC TRANSPARENT TABLE — 6 columns, no horizontal lines for empty rows */}
         <div
-          className={`rounded-md border border-[#64748B] overflow-hidden bg-transparent ${
+          className={`rounded-md border border-[#0B3D91] overflow-hidden bg-transparent ${
             compactPreview ? 'mt-1.5' : isFirstPage ? 'mt-2.5' : 'mt-1.5'
           }`}
         >
-          {/* Header row */}
+          {/* Header row: N° / Designation / Unité / Qté / Prix Unit. / Montant H.T */}
           <div
-            className={`grid grid-cols-[7%_47%_14%_15%_17%] items-center bg-[#E2E6EC]/85 border-b border-[#64748B] font-bold text-[#111827] ${
-              compactPreview ? 'text-[8.5px] min-h-[24px]' : 'text-[13px] min-h-[34px]'
+            className={`grid grid-cols-[7%_43%_10%_10%_14%_16%] items-center bg-[#E2E6EC]/90 border-b border-[#0B3D91] font-bold text-[#0F2A4A] ${
+              compactPreview ? 'text-[7.5px] min-h-[22px]' : 'text-[12px] min-h-[32px]'
             }`}
           >
-            <div className={`border-r border-[#94A3B8] text-center bg-transparent ${compactPreview ? 'p-1' : 'px-[8px] py-[6px]'}`}>
+            <div className={`border-r border-[#94A3B8] text-center bg-transparent whitespace-nowrap ${compactPreview ? 'px-0.5 py-1' : 'px-1 py-[6px]'}`}>
               N°
             </div>
-            <div className={`border-r border-[#94A3B8] text-start bg-transparent ${compactPreview ? 'p-1' : 'px-[8px] py-[6px]'}`}>
-              Désignation
+            <div className={`border-r border-[#94A3B8] text-start bg-transparent ${compactPreview ? 'px-1 py-1' : 'px-2 py-[6px]'}`}>
+              Designation
             </div>
-            <div className={`border-r border-[#94A3B8] text-end bg-transparent ${compactPreview ? 'p-1' : 'px-[8px] py-[6px]'}`}>
-              Quantité
+            <div className={`border-r border-[#94A3B8] text-center bg-transparent whitespace-nowrap ${compactPreview ? 'px-0.5 py-1' : 'px-1 py-[6px]'}`}>
+              Unité
             </div>
-            <div className={`border-r border-[#94A3B8] text-end bg-transparent ${compactPreview ? 'p-1' : 'px-[8px] py-[6px]'}`}>
-              Prix HT
+            <div className={`border-r border-[#94A3B8] text-center bg-transparent whitespace-nowrap ${compactPreview ? 'px-0.5 py-1' : 'px-1 py-[6px]'}`}>
+              Qté
             </div>
-            <div className={`text-end bg-transparent ${compactPreview ? 'p-1' : 'px-[8px] py-[6px]'}`}>Total</div>
+            <div className={`border-r border-[#94A3B8] text-end bg-transparent whitespace-nowrap ${compactPreview ? 'px-0.5 py-1' : 'px-1.5 py-[6px]'}`}>
+              Prix Unit.
+            </div>
+            <div className={`text-end bg-transparent whitespace-nowrap ${compactPreview ? 'px-0.5 py-1' : 'px-1.5 py-[6px]'}`}>
+              Montant H.T
+            </div>
           </div>
 
-          {/* Transparent real product rows (break-inside-avoid) */}
-          <div className="flex flex-col divide-y divide-[#CBD5E1] bg-transparent">
-            {displayedItems.map((it, idx) => (
-              <div
-                key={itemStartIndex + idx}
-                className={`break-inside-avoid grid grid-cols-[7%_47%_14%_15%_17%] items-center text-[#111827] bg-transparent ${
-                  compactPreview ? 'text-[8.5px] min-h-[24px]' : 'text-[13.5px] min-h-[32px]'
-                }`}
-              >
+          {/* Real product rows ONLY — no empty rows, no extra horizontal borders */}
+          <div className="flex flex-col bg-transparent">
+            {displayedItems.map((it, idx) => {
+              const isLastRow = idx === displayedItems.length - 1;
+              const cleanedName = cleanDesignationWithoutPiece(it.name);
+              const displayUnit = resolveDisplayUnit(it);
+              const lineHT2 = Math.round(it.lineTotal * 100) / 100;
+              return (
                 <div
-                  className={`border-r border-[#CBD5E1] text-center tabular-nums font-medium self-stretch flex items-center justify-center bg-transparent ${
-                    compactPreview ? 'p-1' : 'px-[8px] py-[5px]'
+                  key={itemStartIndex + idx}
+                  className={`break-inside-avoid grid grid-cols-[7%_43%_10%_10%_14%_16%] items-center text-[#111827] bg-transparent ${
+                    isLastRow ? '' : 'border-b border-[#CBD5E1]'
+                  } ${
+                    compactPreview ? 'text-[7.5px] min-h-[22px]' : 'text-[12px] min-h-[30px]'
                   }`}
                 >
-                  {itemStartIndex + idx + 1}
+                  <div
+                    className={`border-r border-[#CBD5E1] text-center tabular-nums font-medium self-stretch flex items-center justify-center bg-transparent ${
+                      compactPreview ? 'px-0.5 py-1' : 'px-1 py-[5px]'
+                    }`}
+                  >
+                    {itemStartIndex + idx + 1}
+                  </div>
+                  <div
+                    className={`border-r border-[#CBD5E1] text-start font-medium leading-snug self-stretch flex flex-col justify-center bg-transparent ${
+                      compactPreview ? 'px-1 py-1' : 'px-2 py-[5px]'
+                    }`}
+                  >
+                    <div>{cleanedName || it.name}</div>
+                    {it.missingPrice && (
+                      <div className="text-red-600 font-bold text-[0.8em] mt-0.5">
+                        {MISSING_PRICE_MESSAGE}
+                      </div>
+                    )}
+                  </div>
+                  <div
+                    className={`border-r border-[#CBD5E1] text-center font-semibold uppercase self-stretch flex items-center justify-center bg-transparent whitespace-nowrap ${
+                      compactPreview ? 'px-0.5 py-1' : 'px-1 py-[5px]'
+                    }`}
+                  >
+                    {displayUnit}
+                  </div>
+                  <div
+                    className={`border-r border-[#CBD5E1] text-center tabular-nums self-stretch flex items-center justify-center bg-transparent whitespace-nowrap ${
+                      compactPreview ? 'px-0.5 py-1' : 'px-1 py-[5px]'
+                    }`}
+                  >
+                    {formatAmount2(it.qty)}
+                  </div>
+                  <div
+                    className={`border-r border-[#CBD5E1] text-end tabular-nums self-stretch flex items-center justify-end bg-transparent whitespace-nowrap ${
+                      compactPreview ? 'px-0.5 py-1' : 'px-1.5 py-[5px]'
+                    } ${it.missingPrice ? 'text-red-600 font-bold' : ''}`}
+                  >
+                    {formatAmount2(it.unitPrice)}
+                  </div>
+                  <div
+                    className={`text-end tabular-nums font-semibold self-stretch flex items-center justify-end bg-transparent whitespace-nowrap ${
+                      compactPreview ? 'px-0.5 py-1' : 'px-1.5 py-[5px]'
+                    } ${it.missingPrice ? 'text-red-600 font-bold' : ''}`}
+                  >
+                    {formatAmount2(lineHT2)}
+                  </div>
                 </div>
-                <div
-                  className={`border-r border-[#CBD5E1] text-start font-medium leading-snug self-stretch flex flex-col justify-center bg-transparent ${
-                    compactPreview ? 'p-1' : 'px-[8px] py-[5px]'
-                  }`}
-                >
-                  <div>{it.name}</div>
-                  {it.missingPrice && (
-                    <div className="text-red-600 font-bold text-[0.8em] mt-0.5">
-                      {MISSING_PRICE_MESSAGE}
-                    </div>
-                  )}
-                </div>
-                <div
-                  className={`border-r border-[#CBD5E1] text-end tabular-nums self-stretch flex items-center justify-end bg-transparent ${
-                    compactPreview ? 'p-1' : 'px-[8px] py-[5px]'
-                  }`}
-                >
-                  {formatQty3(it.qty)}
-                </div>
-                <div
-                  className={`border-r border-[#CBD5E1] text-end tabular-nums self-stretch flex items-center justify-end bg-transparent ${
-                    compactPreview ? 'p-1' : 'px-[8px] py-[5px]'
-                  } ${it.missingPrice ? 'text-red-600 font-bold' : ''}`}
-                >
-                  {formatPrice4(it.unitPrice)}
-                </div>
-                <div
-                  className={`text-end tabular-nums font-semibold self-stretch flex items-center justify-end bg-transparent ${
-                    compactPreview ? 'p-1' : 'px-[8px] py-[5px]'
-                  } ${it.missingPrice ? 'text-red-600 font-bold' : ''}`}
-                >
-                  {formatAmount3(it.lineTotal)}
-                </div>
-              </div>
-            ))}
-
-            {/* 2 small transparent handwriting rows — only on the last page */}
-            {isLastPage &&
-              Array.from({ length: 2 }).map((_, emptyIdx) => (
-                <div
-                  key={`empty-${emptyIdx}`}
-                  aria-hidden="true"
-                  className={`grid grid-cols-[7%_47%_14%_15%_17%] bg-transparent ${
-                    compactPreview ? 'h-[18px]' : 'h-[24px]'
-                  }`}
-                >
-                  <div className="border-r border-[#CBD5E1] bg-transparent">&nbsp;</div>
-                  <div className="border-r border-[#CBD5E1] bg-transparent">&nbsp;</div>
-                  <div className="border-r border-[#CBD5E1] bg-transparent">&nbsp;</div>
-                  <div className="border-r border-[#CBD5E1] bg-transparent">&nbsp;</div>
-                  <div className="bg-transparent">&nbsp;</div>
-                </div>
-              ))}
+              );
+            })}
           </div>
         </div>
 
-        {/* BOTTOM SUMMARY + STAMP BOX — ONLY on the LAST page (no middle Taux/H.T/T.v.a table) */}
+        {/* BOTTOM: RÉCAP TVA (left) + TOTALS (right) aligned at same level + SINGLE "Arrêté..." BELOW — LAST page only */}
         {isLastPage && (
-          <div className={`shrink-0 ${compactPreview ? 'mt-3 space-y-2' : 'mt-[20px] space-y-2.5'}`}>
+          <div className={`shrink-0 ${compactPreview ? 'mt-3 space-y-2' : 'mt-[22px] space-y-3'}`}>
             <div className={`grid grid-cols-12 items-start ${compactPreview ? 'gap-2' : 'gap-4'}`}>
-              {/* Left: "Arrêtée la présente..." + amount in French words */}
-              <div
-                className={`col-span-7 rounded-md bg-transparent py-1.5 pr-1 ${
-                  compactPreview ? 'pl-[6px]' : 'ml-[10px] pl-[10px]'
-                }`}
-              >
-                <div
-                  className={`font-bold text-[#111827] underline underline-offset-2 leading-snug ${
-                    compactPreview ? 'text-[8.5px]' : 'text-[14px]'
-                  }`}
-                >
-                  {closingSentence} :
-                </div>
-                <div
-                  className={`font-extrabold mt-1 leading-snug ${
-                    fin.hasMissingPrices && montantTTC === 0 ? 'text-red-600' : 'text-[#111827]'
-                  } ${compactPreview ? 'text-[9px]' : 'text-[14px]'}`}
-                >
-                  {amountWords}
-                </div>
-                {fin.deliveryFee > 0 && (
+              {/* Left: Récap TVA table | Taux | Base H.T | Montant TVA | */}
+              <div className="col-span-6">
+                <div className="rounded-sm border border-[#0B3D91] bg-white/90 overflow-hidden">
                   <div
-                    className={`text-[#475569] mt-0.5 ${
-                      compactPreview ? 'text-[7.5px]' : 'text-[12px]'
+                    className={`grid grid-cols-3 bg-[#E2E6EC] border-b border-[#0B3D91] font-bold text-[#0F2A4A] text-center ${
+                      compactPreview ? 'text-[7.5px] py-1' : 'text-[12px] py-1.5'
                     }`}
                   >
-                    (Dont livraison : {formatAmount2(fin.deliveryFee)} DH)
+                    <div className="border-r border-[#94A3B8]">Taux</div>
+                    <div className="border-r border-[#94A3B8]">Base H.T</div>
+                    <div>Montant TVA</div>
                   </div>
-                )}
+                  {tvaRecapRows.map((row, idx) => (
+                    <div
+                      key={row.rate}
+                      className={`grid grid-cols-3 text-center tabular-nums text-[#111827] ${
+                        idx < tvaRecapRows.length - 1 ? 'border-b border-[#CBD5E1]' : ''
+                      } ${
+                        compactPreview ? 'text-[8px] py-1' : 'text-[12.5px] py-1.5'
+                      }`}
+                    >
+                      <div className="border-r border-[#CBD5E1] font-semibold">
+                        {formatAmount2(row.rate)} %
+                      </div>
+                      <div className="border-r border-[#CBD5E1]">
+                        {formatAmount2(row.baseHT)}
+                      </div>
+                      <div className="font-semibold">
+                        {formatAmount2(row.tvaAmount)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
 
-              {/* Right ONLY: 3 stacked aligned boxes (Montant H.T / Montant T.V.A / Montant T.T.C) */}
-              <div className={`col-span-5 flex flex-col ${compactPreview ? 'gap-0.5' : 'gap-1.5'}`}>
+              {/* Right: Montant H.T / Montant T.V.A / Montant T.T.C */}
+              <div className={`col-span-5 col-start-8 flex flex-col ${compactPreview ? 'gap-0.5' : 'gap-1.5'}`}>
                 <div
-                  className={`rounded-md border border-[#94A3B8] bg-white/85 flex items-center justify-between tabular-nums ${
-                    compactPreview ? 'px-1.5 py-0.5 text-[8.5px]' : 'px-2.5 py-1 text-[14px]'
+                  className={`rounded-sm border border-[#0B3D91] bg-white/90 flex items-center justify-between tabular-nums ${
+                    compactPreview ? 'px-1.5 py-0.5 text-[8.5px]' : 'px-2.5 py-1 text-[13.5px]'
                   }`}
                 >
                   <span className="font-bold text-[#334155]">Montant H.T</span>
                   <span className="font-bold text-[#111827]">{formatAmount2(montantHT)}</span>
                 </div>
                 <div
-                  className={`rounded-md border border-[#94A3B8] bg-white/85 flex items-center justify-between tabular-nums ${
-                    compactPreview ? 'px-1.5 py-0.5 text-[8.5px]' : 'px-2.5 py-1 text-[14px]'
+                  className={`rounded-sm border border-[#0B3D91] bg-white/90 flex items-center justify-between tabular-nums ${
+                    compactPreview ? 'px-1.5 py-0.5 text-[8.5px]' : 'px-2.5 py-1 text-[13.5px]'
                   }`}
                 >
                   <span className="font-bold text-[#334155]">Montant T.V.A</span>
                   <span className="font-bold text-[#111827]">{formatAmount2(montantTVA)}</span>
                 </div>
                 <div
-                  className={`rounded-md border border-[#0B3D91] bg-[#F8FAFC]/90 flex items-center justify-between tabular-nums ${
+                  className={`rounded-sm border border-[#0B3D91] bg-[#F8FAFC]/95 flex items-center justify-between tabular-nums ${
                     compactPreview ? 'px-1.5 py-0.5 text-[9px]' : 'px-2.5 py-1.5 text-[14px]'
                   }`}
                 >
@@ -455,13 +521,40 @@ export const OfficialDocumentSheet: React.FC<OfficialDocumentSheetProps> = ({
               </div>
             </div>
 
+            {/* Single "Arrêté le présent..." block placed cleanly below totals, above footer */}
+            <div className={compactPreview ? 'px-1.5' : 'px-2'}>
+              <div
+                className={`font-bold text-[#111827] underline underline-offset-2 leading-snug ${
+                  compactPreview ? 'text-[8.5px]' : 'text-[14px]'
+                }`}
+              >
+                {closingSentence} :
+              </div>
+              <div
+                className={`font-extrabold mt-0.5 leading-snug ${
+                  fin.hasMissingPrices && montantTTC === 0 ? 'text-red-600' : 'text-[#111827]'
+                } ${compactPreview ? 'text-[9px]' : 'text-[14px]'}`}
+              >
+                {amountWords}
+              </div>
+              {fin.deliveryFee > 0 && (
+                <div
+                  className={`text-[#475569] mt-0.5 ${
+                    compactPreview ? 'text-[7.5px]' : 'text-[12px]'
+                  }`}
+                >
+                  (Dont livraison : {formatAmount2(fin.deliveryFee)} DH)
+                </div>
+              )}
+            </div>
+
             {/* Free space for handwritten stamp & signature */}
-            <div className={compactPreview ? 'h-[46px] flex justify-end items-center' : 'h-[60px] flex justify-end items-center'}>
+            <div className={compactPreview ? 'h-[36px] flex justify-end items-center' : 'h-[48px] flex justify-end items-center'}>
               {doc.signatureDataUrl ? (
                 <img
                   src={doc.signatureDataUrl}
                   alt=""
-                  className={compactPreview ? 'h-10 object-contain' : 'h-14 object-contain'}
+                  className={compactPreview ? 'h-8 object-contain' : 'h-12 object-contain'}
                 />
               ) : null}
             </div>

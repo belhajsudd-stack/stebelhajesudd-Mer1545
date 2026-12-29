@@ -4,6 +4,9 @@ import { normSize } from './variantStock';
 export interface ResolvedDocumentItem {
   productId: string;
   name: string;
+  sku?: string;
+  unit?: string;
+  tvaRate?: number;
   qty: number;
   unitPrice: number;
   lineTotal: number;
@@ -116,13 +119,31 @@ export function computeDocumentFinancials(
   doc: BusinessDocument,
   products: Product[]
 ): ComputedDocumentFinancials {
+  const docTvaRate = Math.max(0, parseNumericValue(doc.tvaRate));
   const items: ResolvedDocumentItem[] = (doc.items || []).map((it) => {
     const qty = Math.max(0, parseNumericValue(it.qty));
     const { unitPrice, recovered } = resolveDocumentItemUnitPrice(it, products);
-    const lineTotal = Math.round(qty * unitPrice * 1000) / 1000;
+    const prod = findMatchingProduct(it, products);
+    const lineTotal = Math.round(qty * unitPrice * 100) / 100;
+    const rawUnit = (prod?.unit || '').trim().toUpperCase();
+    const normalizedUnit =
+      rawUnit === 'PIÈCE' || rawUnit === 'PIECES' || rawUnit === 'PIÈCES'
+        ? 'PIECE'
+        : rawUnit === 'LITRE' || rawUnit === 'LITRES'
+          ? 'L'
+          : rawUnit === 'KG' || rawUnit === 'KGS'
+            ? 'KG'
+            : rawUnit || 'PIECE';
+    const itemTvaRate =
+      typeof prod?.tvaRate === 'number' && Number.isFinite(prod.tvaRate) && prod.tvaRate >= 0
+        ? prod.tvaRate
+        : docTvaRate;
     return {
       productId: it.productId,
       name: it.name,
+      sku: prod?.sku?.trim() || '',
+      unit: normalizedUnit,
+      tvaRate: itemTvaRate,
       qty,
       unitPrice,
       lineTotal,

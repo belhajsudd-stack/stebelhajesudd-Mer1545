@@ -57,6 +57,21 @@ import { StockDetailModal } from '../components/StockDetailModal';
 import { BreakdownRow, FinanceBreakdownModal } from '../components/FinanceBreakdownModal';
 import { buildStockTotalsBreakdown, normSize } from '../utils/variantStock';
 import { MISSING_PRICE_MESSAGE, parseNumericValue } from '../utils/documentTotals';
+import {
+  getLastDocNumber,
+  isDuplicateDocNumber,
+  normalizeDocNumberInput,
+  peekNextDocNumber,
+  recordDocNumber,
+} from '../utils/docCounters';
+import {
+  UNIFIED_PAYMENT_OPTIONS,
+  cleanPaymentRef,
+  formatPaymentWithRef,
+  getPaymentRefConfig,
+  normalizePaymentDisplay,
+  validatePaymentRef,
+} from '../utils/paymentHelpers';
 
 /* ---------------- 1. DASHBOARD ---------------- */
 export const DashboardPage: React.FC = () => {
@@ -1610,14 +1625,48 @@ export const SalesPage: React.FC = () => {
   const canDeleteSale = canDo('delete_records');
   const [cart, setCart] = useState<SaleItem[]>([]);
   const [clientId, setClientId] = useState<string>(state.clients[0]?.id || '');
-  const [payment, setPayment] = useState<PaymentMethod>('Cash');
+  const [payment, setPayment] = useState<PaymentMethod>('Espèces');
+  const [paymentRef, setPaymentRef] = useState('');
+  const [paymentRefError, setPaymentRefError] = useState<string | null>(null);
+  const [invoiceNumberInput, setInvoiceNumberInput] = useState<string>(() =>
+    peekNextDocNumber('Facture', state.documents, state.sales)
+  );
+  const [isInvoiceDirty, setIsInvoiceDirty] = useState(false);
+  const [invoiceError, setInvoiceError] = useState<string | null>(null);
   const [city, setCity] = useState('Marrakech Centre');
   const [scanCode, setScanCode] = useState('');
   const [plafondBlock, setPlafondBlock] = useState<string | null>(null);
   const [detailSale, setDetailSale] = useState<Sale | null>(null);
   const [editingSale, setEditingSale] = useState<Sale | null>(null);
+  const [editSaleNumError, setEditSaleNumError] = useState<string | null>(null);
+  const [editSalePayRefError, setEditSalePayRefError] = useState<string | null>(null);
   const [confirmDeleteSale, setConfirmDeleteSale] = useState<Sale | null>(null);
   const [confirmEditSale, setConfirmEditSale] = useState<Sale | null>(null);
+
+  const suggestedNextInvoice = useMemo(
+    () => peekNextDocNumber('Facture', state.documents, state.sales),
+    [state.documents, state.sales]
+  );
+  const lastInvoiceNumber = useMemo(
+    () => getLastDocNumber('Facture', state.documents, state.sales),
+    [state.documents, state.sales]
+  );
+
+  useEffect(() => {
+    if (!isInvoiceDirty) {
+      setInvoiceNumberInput(suggestedNextInvoice);
+    }
+  }, [suggestedNextInvoice, isInvoiceDirty]);
+
+  const paymentRefCfg = getPaymentRefConfig(payment);
+  const liveInvoiceCandidate = normalizeDocNumberInput(
+    'Facture',
+    invoiceNumberInput.trim() || suggestedNextInvoice
+  );
+  const isInvoiceDuplicateLive = Boolean(
+    invoiceNumberInput.trim() &&
+      isDuplicateDocNumber('Facture', liveInvoiceCandidate, state.documents, state.sales)
+  );
 
   const executeDeleteSale = (sale: Sale) => {
     triggerBackup('Cloud Auto', 'Avant modification');
@@ -1631,15 +1680,50 @@ export const SalesPage: React.FC = () => {
   };
 
   const executeEditSale = (updated: Sale) => {
+    const oldSale = state.sales.find((s) => s.id === updated.id);
+    const normInv = normalizeDocNumberInput('Facture', updated.invoiceNumber) || updated.invoiceNumber;
+    const cleanedSale: Sale = {
+      ...updated,
+      invoiceNumber: normInv,
+      paymentReference: cleanPaymentRef(updated.payment, updated.paymentReference),
+    };
+    const nextSales = state.sales.map((s) => (s.id === cleanedSale.id ? cleanedSale : s));
+    const nextDocs = state.documents.map((d) =>
+      d.type === 'Facture' && oldSale && d.number === oldSale.invoiceNumber
+        ? {
+            ...d,
+            number: cleanedSale.invoiceNumber,
+            payment: cleanedSale.payment,
+            paymentReference: cleanedSale.paymentReference,
+            partyName: cleanedSale.clientName,
+            city: cleanedSale.city,
+          }
+        : d
+    );
+    recordDocNumber('Facture', cleanedSale.invoiceNumber, nextDocs, nextSales);
     triggerBackup('Cloud Auto', 'Avant modification');
     setState((prev) => ({
       ...prev,
-      sales: prev.sales.map((s) => (s.id === updated.id ? updated : s)),
+      sales: prev.sales.map((s) => (s.id === cleanedSale.id ? cleanedSale : s)),
+      documents: prev.documents.map((d) =>
+        d.type === 'Facture' && oldSale && d.number === oldSale.invoiceNumber
+          ? {
+              ...d,
+              number: cleanedSale.invoiceNumber,
+              payment: cleanedSale.payment,
+              paymentReference: cleanedSale.paymentReference,
+              partyName: cleanedSale.clientName,
+              city: cleanedSale.city,
+            }
+          : d
+      ),
     }));
-    logTaskActivity('Modification Vente', `${currentUser?.name || 'Utilisateur'} a modifié la vente ${updated.invoiceNumber} (${updated.clientName})`);
-    if (detailSale?.id === updated.id) setDetailSale(updated);
+    logTaskActivity('Modification Vente', `${currentUser?.name || 'Utilisateur'} a modifié la vente ${cleanedSale.invoiceNumber} (${cleanedSale.clientName})`);
+    if (detailSale?.id === cleanedSale.id) setDetailSale(cleanedSale);
     setEditingSale(null);
-    showToast(`Vente ${updated.invoiceNumber} mise à jour`, 'success');
+    setEditSaleNumError(null);
+    setEditSalePayRefError(null);
+    showToast(`Vente ${cleanedSale.invoiceNumber} mise à jour`, 'success');
   };
 
   useEffect(() => {
@@ -1651,7 +1735,7 @@ export const SalesPage: React.FC = () => {
     setPlafondBlock(null);
     if (targetClient.preferredPayment === 'Crédit') setPayment('Crédit');
     else if (targetClient.preferredPayment === 'Virement') setPayment('Virement');
-    else if (targetClient.preferredPayment === 'Espèces') setPayment('Cash');
+    else if (targetClient.preferredPayment === 'Espèces') setPayment('Espèces');
     const matchedZone = state.settings.deliveryZones.find((z) =>
       z.city.toLowerCase().includes(targetClient.city.toLowerCase())
     );
@@ -1843,9 +1927,32 @@ export const SalesPage: React.FC = () => {
       }
     }
 
-    const invNum = `FAC-2026-${String(149 + state.sales.length).padStart(4, '0')}`;
+    const invNum = normalizeDocNumberInput(
+      'Facture',
+      invoiceNumberInput.trim() || suggestedNextInvoice
+    );
+    if (!invNum) {
+      setInvoiceError('Veuillez saisir un N° de facture');
+      return;
+    }
+    if (isDuplicateDocNumber('Facture', invNum, state.documents, state.sales)) {
+      setInvoiceNumberInput(invNum);
+      setInvoiceError('Ce numéro existe déjà !');
+      showToast('Ce numéro existe déjà !', 'error');
+      return;
+    }
+    const payErr = validatePaymentRef(pay, paymentRef);
+    if (payErr) {
+      setPaymentRefError(payErr);
+      showToast(payErr, 'error');
+      return;
+    }
+    setInvoiceError(null);
+    setPaymentRefError(null);
+    const cleanedRef = cleanPaymentRef(pay, paymentRef);
+
     const ts = nowTimestamp();
-    const saleObj = {
+    const saleObj: Sale = {
       id: `s-${Date.now()}`,
       invoiceNumber: invNum,
       date: todayDate(),
@@ -1861,6 +1968,7 @@ export const SalesPage: React.FC = () => {
       costTotal,
       profit,
       payment: pay,
+      paymentReference: cleanedRef,
       city,
     };
 
@@ -1881,8 +1989,13 @@ export const SalesPage: React.FC = () => {
       tvaAmount: tva,
       total,
       payment: pay,
+      paymentReference: cleanedRef,
       createdBy: currentUser?.name || t('Propriétaire', 'المالك', 'Owner'),
     };
+
+    const nextSales = [saleObj, ...state.sales];
+    const nextDocs = [doc, ...state.documents];
+    recordDocNumber('Facture', invNum, nextDocs, nextSales);
 
     setState((prev) => ({
       ...prev,
@@ -1954,6 +2067,11 @@ export const SalesPage: React.FC = () => {
     triggerBackup('Cloud Auto', 'Vente / Stock');
     setCart([]);
     setPlafondBlock(null);
+    setPaymentRef('');
+    setPaymentRefError(null);
+    setInvoiceError(null);
+    setIsInvoiceDirty(false);
+    setInvoiceNumberInput(peekNextDocNumber('Facture', nextDocs, nextSales));
     showToast(
       t(
         `Vente validée · Facture ${invNum} créée & stock mis à jour`,
@@ -2171,27 +2289,14 @@ export const SalesPage: React.FC = () => {
                 ))}
               </select>
             </label>
-            <div className="grid grid-cols-2 gap-2">
-              <label className="space-y-1">
-                <span className="font-semibold text-[#000000]">{t('Paiement', 'الدفع', 'Payment')}</span>
-                <select value={payment} onChange={(e) => { setPayment(e.target.value as PaymentMethod); setPlafondBlock(null); }} className="mx-input w-full px-3 py-2">
-                  <option value="Cash">{translateTerm('Cash', language)}</option>
-                  <option value="Virement">{translateTerm('Virement', language)}</option>
-                  <option value="Crédit">{translateTerm('Crédit', language)}</option>
-                  {state.settings.gatewayCmi && <option value="CMI">{translateTerm('CMI', language)}</option>}
-                  {state.settings.gatewayCashPlus && <option value="CashPlus">{translateTerm('CashPlus', language)}</option>}
-                  <option value="Carte">{t('Apple / Google Pay', 'Apple / Google Pay', 'Apple / Google Pay')}</option>
-                </select>
-              </label>
-              <label className="space-y-1">
-                <span className="font-semibold text-[#000000]">{t('Livraison', 'التوصيل', 'Delivery')}</span>
-                <select value={city} onChange={(e) => setCity(e.target.value)} className="mx-input w-full px-3 py-2">
-                  {state.settings.deliveryZones.map((z) => (
-                    <option key={z.id} value={z.city}>{z.city} ({z.price} {t('DH', 'د.م', 'MAD')})</option>
-                  ))}
-                </select>
-              </label>
-            </div>
+            <label className="block space-y-1">
+              <span className="font-semibold text-[#000000]">{t('Livraison', 'التوصيل', 'Delivery')}</span>
+              <select value={city} onChange={(e) => setCity(e.target.value)} className="mx-input w-full px-3 py-2">
+                {state.settings.deliveryZones.map((z) => (
+                  <option key={z.id} value={z.city}>{z.city} ({z.price} {t('DH', 'د.م', 'MAD')})</option>
+                ))}
+              </select>
+            </label>
           </div>
 
           {plafondBlock && (
@@ -2200,7 +2305,7 @@ export const SalesPage: React.FC = () => {
                 <AlertTriangle className="w-4 h-4 shrink-0" /> {t('Crédit bloqué', 'تم حظر البيع الآجل', 'Credit Blocked')}
               </div>
               <p>{plafondBlock}</p>
-              <button onClick={() => finalizeSale('Cash')} className="px-3 py-1.5 rounded-full bg-[#FF7A00] text-white font-semibold">
+              <button onClick={() => finalizeSale('Espèces')} className="px-3 py-1.5 rounded-full bg-[#FF7A00] text-white font-semibold">
                 {t('Vendre Cash à la place', 'البيع نقدًا بدلاً من ذلك', 'Sell for Cash Instead')}
               </button>
             </div>
@@ -2224,7 +2329,96 @@ export const SalesPage: React.FC = () => {
             )}
           </div>
 
-          <button disabled={cart.length === 0} onClick={() => finalizeSale()} className="mx-btn-primary w-full py-3 text-sm font-semibold inline-flex items-center justify-center gap-2">
+          {/* Unified N° Facture & Mode de paiement right above "Vendre & Créer Facture" */}
+          <div className="border-t border-[#E2EAF4] pt-3 space-y-2.5 text-xs">
+            <label className="block space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-[#0F2A4A] dark:text-white">N° Facture</span>
+                <span className="text-[10px] text-[#64748B] tabular-nums">
+                  Dernière : {lastInvoiceNumber || 'Aucune'}
+                </span>
+              </div>
+              <input
+                type="text"
+                value={invoiceNumberInput}
+                onChange={(e) => {
+                  setInvoiceNumberInput(e.target.value);
+                  setIsInvoiceDirty(true);
+                  setInvoiceError(null);
+                }}
+                onBlur={() => {
+                  if (invoiceNumberInput.trim()) {
+                    setInvoiceNumberInput(normalizeDocNumberInput('Facture', invoiceNumberInput));
+                  } else {
+                    setInvoiceNumberInput(suggestedNextInvoice);
+                    setIsInvoiceDirty(false);
+                  }
+                }}
+                placeholder={suggestedNextInvoice}
+                className={`mx-input w-full px-3 py-2 tabular-nums font-semibold ${
+                  isInvoiceDuplicateLive || invoiceError ? 'border-red-500 ring-1 ring-red-400' : ''
+                }`}
+              />
+              {(isInvoiceDuplicateLive || invoiceError) && (
+                <span className="block text-[10px] font-bold text-red-600">
+                  {invoiceError || 'Ce numéro existe déjà !'}
+                </span>
+              )}
+            </label>
+
+            <label className="block space-y-1">
+              <span className="font-semibold text-[#0F2A4A] dark:text-white">Mode de paiement</span>
+              <select
+                value={normalizePaymentDisplay(payment)}
+                onChange={(e) => {
+                  const nextPay = e.target.value as PaymentMethod;
+                  setPayment(nextPay);
+                  setPlafondBlock(null);
+                  setPaymentRefError(null);
+                  if (nextPay === 'Espèces') setPaymentRef('');
+                }}
+                className="mx-input w-full px-3 py-2"
+              >
+                {UNIFIED_PAYMENT_OPTIONS.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            {paymentRefCfg.show && (
+              <label className="block space-y-1">
+                <span className="font-semibold text-[#0F2A4A] dark:text-white">
+                  {paymentRefCfg.label}{' '}
+                  {paymentRefCfg.required && <span className="text-red-600">*</span>}
+                </span>
+                <input
+                  type="text"
+                  value={paymentRef}
+                  onChange={(e) => {
+                    setPaymentRef(e.target.value);
+                    setPaymentRefError(null);
+                  }}
+                  placeholder={paymentRefCfg.placeholder}
+                  className={`mx-input w-full px-3 py-2 tabular-nums ${
+                    paymentRefError ? 'border-red-500 ring-1 ring-red-400' : ''
+                  }`}
+                />
+                {paymentRefError && (
+                  <span className="block text-[10px] font-bold text-red-600">
+                    {paymentRefError}
+                  </span>
+                )}
+              </label>
+            )}
+          </div>
+
+          <button
+            disabled={cart.length === 0 || isInvoiceDuplicateLive}
+            onClick={() => finalizeSale()}
+            className="mx-btn-primary w-full py-3 text-sm font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
             <CheckCircle2 className="w-4 h-4" /> {t('Vendre & Créer Facture', 'بيع وإنشاء فاتورة', 'Complete Sale & Invoice')}
           </button>
         </div>
@@ -2249,7 +2443,12 @@ export const SalesPage: React.FC = () => {
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E2EAF4] dark:border-white/10">
                 <div className="min-w-0 text-[#334155] dark:text-slate-200">
-                  <span className="font-medium break-words">{s.clientName}</span> · {translateTerm(s.payment, language)}
+                  <span className="font-medium break-words">{s.clientName}</span> · {normalizePaymentDisplay(s.payment)}
+                  {s.paymentReference?.trim() && (
+                    <div className="text-[11px] text-[#64748B] tabular-nums">
+                      {formatPaymentWithRef(s.payment, s.paymentReference, 'list')}
+                    </div>
+                  )}
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button
@@ -2261,7 +2460,14 @@ export const SalesPage: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setEditingSale({ ...s })}
+                    onClick={() => {
+                      setEditSaleNumError(null);
+                      setEditSalePayRefError(null);
+                      setEditingSale({
+                        ...s,
+                        payment: normalizePaymentDisplay(s.payment) as PaymentMethod,
+                      });
+                    }}
                     className="p-1.5 rounded-lg bg-[#FF7A00]/10 text-[#FF7A00] hover:bg-[#FF7A00] hover:text-white cursor-pointer"
                     title="Modifier"
                   >
@@ -2297,6 +2503,7 @@ export const SalesPage: React.FC = () => {
                         tvaAmount: s.tva,
                         total: s.total,
                         payment: s.payment,
+                        paymentReference: s.paymentReference,
                         createdBy: s.commercialName,
                       })
                     }
@@ -2329,7 +2536,14 @@ export const SalesPage: React.FC = () => {
                   <td className="py-2.5 pe-2 font-semibold text-[#000000] tabular-nums">{s.invoiceNumber}</td>
                   <td className="py-2.5 px-2 tabular-nums text-[#64748B]">{s.date}</td>
                   <td className="py-2.5 px-2">{s.clientName}</td>
-                  <td className="py-2.5 px-2">{translateTerm(s.payment, language)}</td>
+                  <td className="py-2.5 px-2">
+                    <div>{normalizePaymentDisplay(s.payment)}</div>
+                    {s.paymentReference?.trim() && (
+                      <div className="text-[11px] text-[#64748B] tabular-nums">
+                        {formatPaymentWithRef(s.payment, s.paymentReference, 'list')}
+                      </div>
+                    )}
+                  </td>
                   <td className="py-2.5 px-2 text-end tabular-nums font-bold">{formatMAD(s.total)}</td>
                   {canSeeFinance && <td className="py-2.5 px-2 text-end tabular-nums text-[#1A3A7A] font-semibold">+{formatMAD(s.profit)}</td>}
                   <td className="py-2.5 ps-2 text-end">
@@ -2343,7 +2557,14 @@ export const SalesPage: React.FC = () => {
                       </button>
                       <button
                         type="button"
-                        onClick={() => setEditingSale({ ...s })}
+                        onClick={() => {
+                          setEditSaleNumError(null);
+                          setEditSalePayRefError(null);
+                          setEditingSale({
+                            ...s,
+                            payment: normalizePaymentDisplay(s.payment) as PaymentMethod,
+                          });
+                        }}
                         title="Modifier"
                         className="p-1.5 rounded-lg bg-[#FF7A00]/10 hover:bg-[#FF7A00] text-[#FF7A00] hover:text-white cursor-pointer"
                       >
@@ -2379,6 +2600,7 @@ export const SalesPage: React.FC = () => {
                             tvaAmount: s.tva,
                             total: s.total,
                             payment: s.payment,
+                            paymentReference: s.paymentReference,
                             createdBy: s.commercialName,
                           })
                         }
@@ -2447,7 +2669,9 @@ export const SalesPage: React.FC = () => {
                   </div>
                   <div>
                     <div className="text-[#64748B]">Mode de paiement</div>
-                    <div className="font-bold text-[#0F2A4A]">{translateTerm(detailSale.payment, language)}</div>
+                    <div className="font-bold text-[#0F2A4A] tabular-nums">
+                      {formatPaymentWithRef(detailSale.payment, detailSale.paymentReference, 'list')}
+                    </div>
                   </div>
                 </div>
 
@@ -2546,7 +2770,33 @@ export const SalesPage: React.FC = () => {
             onClick={(e) => e.stopPropagation()}
             onSubmit={(e) => {
               e.preventDefault();
-              setConfirmEditSale(editingSale);
+              const normNum = normalizeDocNumberInput('Facture', editingSale.invoiceNumber);
+              if (!normNum) {
+                setEditSaleNumError('Veuillez saisir un N° de facture');
+                return;
+              }
+              if (
+                isDuplicateDocNumber(
+                  'Facture',
+                  normNum,
+                  state.documents,
+                  state.sales,
+                  undefined,
+                  editingSale.id
+                )
+              ) {
+                setEditingSale({ ...editingSale, invoiceNumber: normNum });
+                setEditSaleNumError('Ce numéro existe déjà !');
+                return;
+              }
+              const payErr = validatePaymentRef(editingSale.payment, editingSale.paymentReference);
+              if (payErr) {
+                setEditSalePayRefError(payErr);
+                return;
+              }
+              setEditSaleNumError(null);
+              setEditSalePayRefError(null);
+              setConfirmEditSale({ ...editingSale, invoiceNumber: normNum });
             }}
             className="mx-card w-full max-w-sm overflow-hidden text-xs shadow-2xl"
           >
@@ -2558,6 +2808,33 @@ export const SalesPage: React.FC = () => {
             </div>
             <div className="p-5 space-y-3">
               <label className="block space-y-1">
+                <span className="font-bold text-[#0F2A4A]">N° Facture</span>
+                <input
+                  value={editingSale.invoiceNumber}
+                  onChange={(e) => {
+                    setEditingSale({ ...editingSale, invoiceNumber: e.target.value });
+                    setEditSaleNumError(null);
+                  }}
+                  onBlur={() => {
+                    if (editingSale.invoiceNumber.trim()) {
+                      setEditingSale({
+                        ...editingSale,
+                        invoiceNumber: normalizeDocNumberInput('Facture', editingSale.invoiceNumber),
+                      });
+                    }
+                  }}
+                  className={`mx-input w-full px-3 py-2 tabular-nums font-semibold ${
+                    editSaleNumError ? 'border-red-500 ring-1 ring-red-400' : ''
+                  }`}
+                />
+                <span className="block text-[10px] text-[#64748B] tabular-nums">
+                  Dernière : {lastInvoiceNumber || 'Aucune'}
+                </span>
+                {editSaleNumError && (
+                  <span className="block text-[10px] font-bold text-red-600">{editSaleNumError}</span>
+                )}
+              </label>
+              <label className="block space-y-1">
                 <span className="font-bold text-[#0F2A4A]">Client</span>
                 <input
                   value={editingSale.clientName}
@@ -2568,18 +2845,60 @@ export const SalesPage: React.FC = () => {
               <label className="block space-y-1">
                 <span className="font-bold text-[#0F2A4A]">Mode de paiement</span>
                 <select
-                  value={editingSale.payment}
-                  onChange={(e) => setEditingSale({ ...editingSale, payment: e.target.value as PaymentMethod })}
+                  value={normalizePaymentDisplay(editingSale.payment)}
+                  onChange={(e) => {
+                    const nextPay = e.target.value as PaymentMethod;
+                    setEditSalePayRefError(null);
+                    setEditingSale({
+                      ...editingSale,
+                      payment: nextPay,
+                      paymentReference:
+                        nextPay === 'Espèces' ? undefined : editingSale.paymentReference || '',
+                    });
+                  }}
                   className="mx-input w-full px-3 py-2"
                 >
-                  <option value="Cash">Cash</option>
-                  <option value="Virement">Virement</option>
-                  <option value="Crédit">Crédit</option>
-                  <option value="CMI">CMI</option>
-                  <option value="CashPlus">CashPlus</option>
-                  <option value="Carte">Carte</option>
+                  {UNIFIED_PAYMENT_OPTIONS.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                  {!UNIFIED_PAYMENT_OPTIONS.includes(
+                    normalizePaymentDisplay(editingSale.payment) as (typeof UNIFIED_PAYMENT_OPTIONS)[number]
+                  ) && (
+                    <option value={editingSale.payment}>{editingSale.payment}</option>
+                  )}
                 </select>
               </label>
+              {(() => {
+                const editRefCfg = getPaymentRefConfig(editingSale.payment);
+                if (!editRefCfg.show) return null;
+                return (
+                  <label className="block space-y-1">
+                    <span className="font-bold text-[#0F2A4A]">
+                      {editRefCfg.label}{' '}
+                      {editRefCfg.required && <span className="text-red-600">*</span>}
+                    </span>
+                    <input
+                      type="text"
+                      value={editingSale.paymentReference || ''}
+                      onChange={(e) => {
+                        setEditSalePayRefError(null);
+                        setEditingSale({ ...editingSale, paymentReference: e.target.value });
+                      }}
+                      placeholder={editRefCfg.placeholder}
+                      className={`mx-input w-full px-3 py-2 tabular-nums ${
+                        editSalePayRefError ? 'border-red-500 ring-1 ring-red-400' : ''
+                      }`}
+                    />
+                    {editSalePayRefError && (
+                      <span className="block text-[10px] font-bold text-red-600">
+                        {editSalePayRefError}
+                      </span>
+                    )}
+                  </label>
+                );
+              })()}
               <label className="block space-y-1">
                 <span className="font-bold text-[#0F2A4A]">Ville</span>
                 <input

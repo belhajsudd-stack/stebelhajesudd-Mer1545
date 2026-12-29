@@ -222,7 +222,16 @@ export interface StockMovement {
   appliedWarehouseDelta?: number;
 }
 
-export type PaymentMethod = 'Cash' | 'Virement' | 'Crédit' | 'CMI' | 'CashPlus' | 'Carte';
+export type PaymentMethod =
+  | 'Cash'
+  | 'Espèces'
+  | 'Virement'
+  | 'Chèque'
+  | 'Traite'
+  | 'Crédit'
+  | 'CMI'
+  | 'CashPlus'
+  | 'Carte';
 
 export interface SaleItem {
   productId: string;
@@ -249,6 +258,7 @@ export interface Sale {
   costTotal: number;
   profit: number;
   payment: PaymentMethod;
+  paymentReference?: string;
   city: string;
 }
 
@@ -562,6 +572,7 @@ export interface BusinessDocument {
   tvaAmount: number;
   total: number;
   payment: PaymentMethod;
+  paymentReference?: string;
   driverName?: string;
   deliveryStatus?: DeliveryStatus;
   whoTook?: string;

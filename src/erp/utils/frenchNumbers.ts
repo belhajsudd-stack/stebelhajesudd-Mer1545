@@ -86,11 +86,12 @@ export function amountToFrenchDH(amount: number): string {
   const centimes = Math.round((rounded - intPart) * 100);
 
   const intWords = integerToFrench(intPart);
+  const dLabel = intPart === 1 ? 'dirham' : 'dirhams';
   if (centimes > 0) {
     const cLabel = centimes === 1 ? 'centime' : 'centimes';
-    return `${intWords} dirhams et ${integerToFrench(centimes)} ${cLabel} TTC`;
+    return `${intWords} ${dLabel} et ${integerToFrench(centimes)} ${cLabel} TTC`;
   }
-  return `${intWords} dirhams TTC`;
+  return `${intWords} ${dLabel}, zéro centime TTC`;
 }
 
 function formatWithDecimals(value: number, decimals: number): string {
@@ -157,9 +158,9 @@ export function getDocumentPrefixCode(type: DocType): string {
 
 export function formatOfficialDocNumber(doc: Pick<BusinessDocument, 'type' | 'number' | 'date'>): string {
   const trimmed = (doc.number || '').trim();
-  // Preserve already-formatted separate counter numbers (e.g. "DEV 000001", "FAC 000001", "BL 000001", "AV 000001")
-  // and manual external document numbers (e.g. "FAC 00450")
-  if (/^(DEV|FAC|FA|BL|AV|BC|BS|BR)\s+\d+/i.test(trimmed)) {
+  // Preserve unified format ("FAC-2026-0159", "DEV-2026-0004") and existing/manual numbers verbatim
+  // so the exact same number appears everywhere across lists, documents, and printed invoices.
+  if (/^(DEV|FAC|FA|BL|AV|BC|BS|BR)[\s-]/i.test(trimmed)) {
     return trimmed;
   }
 

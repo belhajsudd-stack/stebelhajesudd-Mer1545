@@ -26,7 +26,22 @@ import { ModalCloseButton, ModalPortal } from '../components/ModalPortal';
 import { ConfirmActionModal } from '../components/ConfirmActionModal';
 import { MISSING_PRICE_MESSAGE, computeDocumentFinancials, parseNumericValue } from '../utils/documentTotals';
 import { normSize } from '../utils/variantStock';
-import { getNextDocNumber } from '../utils/docCounters';
+import {
+  getLastDocNumber,
+  getNextDocNumber,
+  isDuplicateDocNumber,
+  normalizeDocNumberInput,
+  peekNextDocNumber,
+  recordDocNumber,
+} from '../utils/docCounters';
+import {
+  UNIFIED_PAYMENT_OPTIONS,
+  cleanPaymentRef,
+  formatPaymentWithRef,
+  getPaymentRefConfig,
+  normalizePaymentDisplay,
+  validatePaymentRef,
+} from '../utils/paymentHelpers';
 
 function getSelectableVariants(prod: Product) {
   if (Array.isArray(prod.variants) && prod.variants.length > 0) {
@@ -59,12 +74,21 @@ export const DocumentsPage: React.FC = () => {
   const [signingDocId, setSigningDocId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [newDocType, setNewDocType] = useState<DocType>('Devis');
+  const [newDocNumber, setNewDocNumber] = useState<string>(() =>
+    peekNextDocNumber('Devis', state.documents, state.sales)
+  );
+  const [newDocError, setNewDocError] = useState<string | null>(null);
   const [newClientId, setNewClientId] = useState(state.clients[0]?.id || '');
   const [newProductId, setNewProductId] = useState(state.products[0]?.id || '');
   const [newVariantId, setNewVariantId] = useState('');
   const [newQty, setNewQty] = useState(2);
+  const [newPaymentMode, setNewPaymentMode] = useState<PaymentMethod>('Espèces');
+  const [newPaymentRef, setNewPaymentRef] = useState('');
+  const [newPaymentRefError, setNewPaymentRefError] = useState<string | null>(null);
   const [detailDoc, setDetailDoc] = useState<BusinessDocument | null>(null);
   const [editingDoc, setEditingDoc] = useState<BusinessDocument | null>(null);
+  const [editDocError, setEditDocError] = useState<string | null>(null);
+  const [editPaymentRefError, setEditPaymentRefError] = useState<string | null>(null);
   const [confirmDeleteDoc, setConfirmDeleteDoc] = useState<BusinessDocument | null>(null);
   const [confirmEditDoc, setConfirmEditDoc] = useState<BusinessDocument | null>(null);
   const [confirmConvertDoc, setConfirmConvertDoc] = useState<BusinessDocument | null>(null);
@@ -104,8 +128,43 @@ export const DocumentsPage: React.FC = () => {
   const selectedNewSizeLabel = selectedNewVariant?.size || selectedNewProd?.size || '';
   const selectedNewLineTotal = Math.max(1, parseNumericValue(newQty) || 1) * selectedNewUnitPrice;
 
+  const suggestedNextNumber = peekNextDocNumber(newDocType, state.documents, state.sales);
+  const lastDocNumber = getLastDocNumber(newDocType, state.documents, state.sales);
+  const newPaymentRefCfg = getPaymentRefConfig(newPaymentMode);
+  const liveCreateNumberCandidate = normalizeDocNumberInput(
+    newDocType,
+    newDocNumber.trim() || suggestedNextNumber
+  );
+  const isCreateDuplicateLive = Boolean(
+    newDocNumber.trim() &&
+      isDuplicateDocNumber(newDocType, liveCreateNumberCandidate, state.documents, state.sales)
+  );
+
   const createDocument = (e: React.FormEvent) => {
     e.preventDefault();
+    const chosenNumber = normalizeDocNumberInput(
+      newDocType,
+      newDocNumber.trim() || suggestedNextNumber
+    );
+    if (!chosenNumber) {
+      setNewDocError('Veuillez saisir un numéro de document');
+      return;
+    }
+    if (isDuplicateDocNumber(newDocType, chosenNumber, state.documents, state.sales)) {
+      setNewDocNumber(chosenNumber);
+      setNewDocError('Ce numéro existe déjà !');
+      showToast('Ce numéro existe déjà !', 'error');
+      return;
+    }
+    const payErr = validatePaymentRef(newPaymentMode, newPaymentRef);
+    if (payErr) {
+      setNewPaymentRefError(payErr);
+      showToast(payErr, 'error');
+      return;
+    }
+    setNewDocError(null);
+    setNewPaymentRefError(null);
+
     const client = state.clients.find((c) => c.id === newClientId);
     const prod = state.products.find((p) => p.id === newProductId);
     if (!client || !prod) return;
@@ -113,10 +172,9 @@ export const DocumentsPage: React.FC = () => {
     const unitPrice = selectedNewUnitPrice;
     const sizeLabel = selectedNewSizeLabel || prod.size;
     const sub = Math.round(unitPrice * qtyVal * 100) / 100;
-    const generatedNumber = getNextDocNumber(newDocType);
     const created: BusinessDocument = {
       id: `doc-${Date.now()}`,
-      number: generatedNumber,
+      number: chosenNumber,
       type: newDocType,
       date: todayDate(),
       partyName: client.name,
@@ -130,13 +188,18 @@ export const DocumentsPage: React.FC = () => {
       tvaRate: 0,
       tvaAmount: 0,
       total: sub,
-      payment: 'Cash',
+      payment: newPaymentMode,
+      paymentReference: cleanPaymentRef(newPaymentMode, newPaymentRef),
       driverName: newDocType === 'Bon Livraison' ? 'Hassan Amrani' : undefined,
       deliveryStatus: newDocType === 'Bon Livraison' ? 'Sorti' : undefined,
       createdBy: currentUser?.name || 'Owner',
     };
+    const nextDocs = [created, ...state.documents];
+    recordDocNumber(newDocType, chosenNumber, nextDocs, state.sales);
     setState((prev) => ({ ...prev, documents: [created, ...prev.documents] }));
     setCreating(false);
+    setNewPaymentRef('');
+    setNewDocNumber(peekNextDocNumber(newDocType, nextDocs, state.sales));
     showToast(
       t(
         `${created.number} (${newDocType}) créé · ${formatMAD(sub)}`,
@@ -156,7 +219,7 @@ export const DocumentsPage: React.FC = () => {
     const next = nextInChain(doc.type);
     if (!next) return;
     const fin = computeDocumentFinancials(doc, state.products);
-    const generatedNumber = getNextDocNumber(next);
+    const generatedNumber = getNextDocNumber(next, state.documents, state.sales);
     const created: BusinessDocument = {
       ...doc,
       id: `doc-${Date.now()}`,
@@ -201,8 +264,11 @@ export const DocumentsPage: React.FC = () => {
 
   const openEditDocument = (doc: BusinessDocument) => {
     const fin = computeDocumentFinancials(doc, state.products);
+    setEditDocError(null);
+    setEditPaymentRefError(null);
     setEditingDoc({
       ...doc,
+      payment: normalizePaymentDisplay(doc.payment) as PaymentMethod,
       items: fin.items.map((it) => ({
         productId: it.productId,
         name: it.name,
@@ -230,8 +296,10 @@ export const DocumentsPage: React.FC = () => {
 
   const executeEditDoc = (updated: BusinessDocument) => {
     const fin = computeDocumentFinancials(updated, state.products);
+    const normalizedNum = normalizeDocNumberInput(updated.type, updated.number) || updated.number;
     const normalized: BusinessDocument = {
       ...updated,
+      number: normalizedNum,
       items: fin.items.map((it) => ({
         productId: it.productId,
         name: it.name,
@@ -243,15 +311,34 @@ export const DocumentsPage: React.FC = () => {
       tvaRate: fin.tvaRate,
       tvaAmount: fin.tvaAmount,
       total: fin.total,
+      paymentReference: cleanPaymentRef(updated.payment, updated.paymentReference),
     };
+    const nextDocs = state.documents.map((d) => (d.id === normalized.id ? normalized : d));
+    recordDocNumber(normalized.type, normalized.number, nextDocs, state.sales);
     triggerBackup('Cloud Auto', 'Avant modification');
     setState((prev) => ({
       ...prev,
       documents: prev.documents.map((d) => (d.id === normalized.id ? normalized : d)),
+      sales:
+        normalized.type === 'Facture'
+          ? prev.sales.map((s) =>
+              s.invoiceNumber ===
+              (prev.documents.find((d) => d.id === normalized.id)?.number || normalized.number)
+                ? {
+                    ...s,
+                    invoiceNumber: normalized.number,
+                    payment: normalized.payment,
+                    paymentReference: normalized.paymentReference,
+                  }
+                : s
+            )
+          : prev.sales,
     }));
     logTaskActivity('Modification Document', `${currentUser?.name || 'Utilisateur'} a modifié ${normalized.number} (${normalized.partyName})`);
     if (detailDoc?.id === normalized.id) setDetailDoc(normalized);
     setEditingDoc(null);
+    setEditDocError(null);
+    setEditPaymentRefError(null);
     showToast(`Document ${normalized.number} mis à jour`, 'success');
   };
 
@@ -287,11 +374,15 @@ export const DocumentsPage: React.FC = () => {
 
   const handleAddExternalDocument = (e: React.FormEvent) => {
     e.preventDefault();
-    const num = extNumber.trim();
+    const num = normalizeDocNumberInput(extType, extNumber.trim());
     const clientName = extClient.trim();
     const totalVal = Math.max(0, Math.round((parseNumericValue(extTotal) || 0) * 100) / 100);
     if (!num) {
-      setExtError('Veuillez saisir le numéro manuel du document (ex: FAC 00450).');
+      setExtError('Veuillez saisir le numéro manuel du document (ex: FAC-2026-0200).');
+      return;
+    }
+    if (isDuplicateDocNumber(extType, num, state.documents, state.sales)) {
+      setExtError('Ce numéro existe déjà !');
       return;
     }
     if (!clientName) {
@@ -301,7 +392,6 @@ export const DocumentsPage: React.FC = () => {
     const matched = state.clients.find(
       (c) => c.name.trim().toLowerCase() === clientName.toLowerCase()
     );
-    // External documents do NOT increment automatic counters
     const created: BusinessDocument = {
       id: `doc-ext-${Date.now()}`,
       number: num,
@@ -318,13 +408,15 @@ export const DocumentsPage: React.FC = () => {
       tvaRate: 0,
       tvaAmount: 0,
       total: totalVal,
-      payment: 'Cash',
+      payment: 'Espèces',
       createdBy: currentUser?.name || 'Owner',
       isExternal: true,
       externalAttachmentName: extFileName || undefined,
       externalAttachmentDataUrl: extFileDataUrl || undefined,
       externalAttachmentType: extFileType || undefined,
     };
+    const nextDocs = [created, ...state.documents];
+    recordDocNumber(extType, num, nextDocs, state.sales);
     setState((prev) => ({ ...prev, documents: [created, ...prev.documents] }));
     logTaskActivity(
       'Document Externe',
@@ -363,7 +455,18 @@ export const DocumentsPage: React.FC = () => {
           >
             <Upload className="w-4 h-4 text-[#FF7A00]" /> Ajouter Document Externe
           </button>
-          <button onClick={() => setCreating(!creating)} className="mx-btn-primary px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5">
+          <button
+            onClick={() => {
+              const nextOpen = !creating;
+              if (nextOpen) {
+                setNewDocNumber(peekNextDocNumber(newDocType, state.documents, state.sales));
+                setNewDocError(null);
+                setNewPaymentRefError(null);
+              }
+              setCreating(nextOpen);
+            }}
+            className="mx-btn-primary px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5"
+          >
             <Plus className="w-4 h-4" /> {t('Nouveau document', 'وثيقة جديدة', 'New Document')}
           </button>
         </div>
@@ -374,9 +477,48 @@ export const DocumentsPage: React.FC = () => {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 items-end">
             <label className="space-y-1">
               <span className="font-bold text-[#0F2A4A] dark:text-white">Type</span>
-              <select value={newDocType} onChange={(e) => setNewDocType(e.target.value as DocType)} className="mx-input w-full px-3 py-2">
+              <select
+                value={newDocType}
+                onChange={(e) => {
+                  const nextType = e.target.value as DocType;
+                  setNewDocType(nextType);
+                  setNewDocNumber(peekNextDocNumber(nextType, state.documents, state.sales));
+                  setNewDocError(null);
+                }}
+                className="mx-input w-full px-3 py-2"
+              >
                 {creatableTypes.map((dt) => <option key={dt} value={dt}>{translateTerm(dt, language)}</option>)}
               </select>
+            </label>
+            <label className="space-y-1">
+              <span className="font-bold text-[#0F2A4A] dark:text-white">
+                {newDocType === 'Facture' ? 'N° Facture' : 'Numéro du document'}
+              </span>
+              <input
+                type="text"
+                value={newDocNumber}
+                onChange={(e) => {
+                  setNewDocNumber(e.target.value);
+                  setNewDocError(null);
+                }}
+                onBlur={() => {
+                  if (newDocNumber.trim()) {
+                    setNewDocNumber(normalizeDocNumberInput(newDocType, newDocNumber));
+                  }
+                }}
+                placeholder={suggestedNextNumber}
+                className={`mx-input w-full px-3 py-2 tabular-nums font-semibold ${
+                  isCreateDuplicateLive || newDocError ? 'border-red-500 ring-1 ring-red-400' : ''
+                }`}
+              />
+              <span className="block text-[10px] text-[#64748B] dark:text-slate-300 tabular-nums">
+                Dernière : {lastDocNumber || 'Aucune'}
+              </span>
+              {(isCreateDuplicateLive || newDocError) && (
+                <span className="block text-[10px] font-bold text-red-600">
+                  {newDocError || 'Ce numéro existe déjà !'}
+                </span>
+              )}
             </label>
             <label className="space-y-1">
               <span className="font-bold text-[#0F2A4A] dark:text-white">Client</span>
@@ -432,7 +574,57 @@ export const DocumentsPage: React.FC = () => {
                 className="mx-input w-full px-3 py-2 tabular-nums"
               />
             </label>
-            <button type="submit" className="mx-btn-primary px-4 py-2 font-semibold h-[38px]">
+            <label className="space-y-1">
+              <span className="font-bold text-[#0F2A4A] dark:text-white">Mode de paiement</span>
+              <select
+                value={normalizePaymentDisplay(newPaymentMode)}
+                onChange={(e) => {
+                  const val = e.target.value as PaymentMethod;
+                  setNewPaymentMode(val);
+                  setNewPaymentRefError(null);
+                  if (val === 'Espèces') {
+                    setNewPaymentRef('');
+                  }
+                }}
+                className="mx-input w-full px-3 py-2"
+              >
+                {UNIFIED_PAYMENT_OPTIONS.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {newPaymentRefCfg.show && (
+              <label className="space-y-1">
+                <span className="font-bold text-[#0F2A4A] dark:text-white">
+                  {newPaymentRefCfg.label}{' '}
+                  {newPaymentRefCfg.required && <span className="text-red-600">*</span>}
+                </span>
+                <input
+                  type="text"
+                  value={newPaymentRef}
+                  onChange={(e) => {
+                    setNewPaymentRef(e.target.value);
+                    setNewPaymentRefError(null);
+                  }}
+                  placeholder={newPaymentRefCfg.placeholder}
+                  className={`mx-input w-full px-3 py-2 tabular-nums ${
+                    newPaymentRefError ? 'border-red-500 ring-1 ring-red-400' : ''
+                  }`}
+                />
+                {newPaymentRefError && (
+                  <span className="block text-[10px] font-bold text-red-600">
+                    {newPaymentRefError}
+                  </span>
+                )}
+              </label>
+            )}
+            <button
+              type="submit"
+              disabled={isCreateDuplicateLive}
+              className="mx-btn-primary px-4 py-2 font-semibold h-[38px] disabled:opacity-50 disabled:cursor-not-allowed"
+            >
               {t('Créer', 'إنشاء', 'Create')}
             </button>
           </div>
@@ -499,13 +691,14 @@ export const DocumentsPage: React.FC = () => {
                 <th className="px-4 py-3 text-start font-semibold">Numéro</th>
                 <th className="px-4 py-3 text-start font-semibold">Date</th>
                 <th className="px-4 py-3 text-start font-semibold">Client</th>
+                <th className="px-4 py-3 text-start font-semibold">Paiement</th>
                 <th className="px-4 py-3 text-end font-semibold">Total</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#EEF2F7]">
               {docs.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-4 py-6 text-center text-[#64748B]">
+                  <td colSpan={6} className="px-4 py-6 text-center text-[#64748B]">
                     Aucun document trouvé.
                   </td>
                 </tr>
@@ -540,6 +733,9 @@ export const DocumentsPage: React.FC = () => {
                       </td>
                       <td className="px-4 py-2.5 text-[#5A6B7A] tabular-nums whitespace-nowrap">{doc.date}</td>
                       <td className="px-4 py-2.5 text-[#0F2A4A]">{doc.partyName}</td>
+                      <td className="px-4 py-2.5 text-[#0F2A4A] tabular-nums whitespace-nowrap">
+                        {formatPaymentWithRef(doc.payment, doc.paymentReference, 'list')}
+                      </td>
                       <td className="px-4 py-2.5 text-end font-bold text-[#0F2A4A] tabular-nums whitespace-nowrap">
                         {formatMAD(rowFin.total)}
                       </td>
@@ -575,7 +771,7 @@ export const DocumentsPage: React.FC = () => {
                     {doc.number} — {doc.partyName}
                   </div>
                   <div className="text-xs text-[#64748B]">
-                    {doc.address}{doc.city ? `, ${doc.city}` : ''} · {t('Paiement', 'الدفع', 'Payment')} : {translateTerm(doc.payment, language)}
+                    {doc.address}{doc.city ? `, ${doc.city}` : ''} · {t('Paiement', 'الدفع', 'Payment')} : {formatPaymentWithRef(doc.payment, doc.paymentReference, 'list')}
                   </div>
                 </div>
                 <div className="text-end">
@@ -807,7 +1003,7 @@ export const DocumentsPage: React.FC = () => {
                   </div>
                   <div className="flex justify-between pt-1 text-xs">
                     <span className="text-[#64748B]">Mode de paiement</span>
-                    <span className="font-semibold text-[#0F2A4A]">{translateTerm(detailDoc.payment, language)}</span>
+                    <span className="font-semibold text-[#0F2A4A] tabular-nums">{formatPaymentWithRef(detailDoc.payment, detailDoc.paymentReference, 'list')}</span>
                   </div>
                   <div className="flex justify-between text-xs">
                     <span className="text-[#64748B]">Statut</span>
@@ -878,8 +1074,34 @@ export const DocumentsPage: React.FC = () => {
               onClick={(e) => e.stopPropagation()}
               onSubmit={(e) => {
                 e.preventDefault();
+                const normNum = normalizeDocNumberInput(editingDoc.type, editingDoc.number);
+                if (!normNum) {
+                  setEditDocError('Veuillez saisir un numéro de document');
+                  return;
+                }
+                if (
+                  isDuplicateDocNumber(
+                    editingDoc.type,
+                    normNum,
+                    state.documents,
+                    state.sales,
+                    editingDoc.id
+                  )
+                ) {
+                  setEditingDoc({ ...editingDoc, number: normNum });
+                  setEditDocError('Ce numéro existe déjà !');
+                  return;
+                }
+                const payErr = validatePaymentRef(editingDoc.payment, editingDoc.paymentReference);
+                if (payErr) {
+                  setEditPaymentRefError(payErr);
+                  return;
+                }
+                setEditDocError(null);
+                setEditPaymentRefError(null);
                 setConfirmEditDoc({
                   ...editingDoc,
+                  number: normNum,
                   subtotal: editFin.subtotal,
                   tvaAmount: editFin.tvaAmount,
                   total: editFin.total,
@@ -894,6 +1116,35 @@ export const DocumentsPage: React.FC = () => {
                 <ModalCloseButton onClick={() => setEditingDoc(null)} label="Annuler" />
               </div>
               <div className="p-5 space-y-3 overflow-y-auto flex-1 min-h-0">
+                <label className="block space-y-1">
+                  <span className="font-bold text-[#0F2A4A]">
+                    {editingDoc.type === 'Facture' ? 'N° Facture' : 'Numéro du document'}
+                  </span>
+                  <input
+                    value={editingDoc.number}
+                    onChange={(e) => {
+                      setEditingDoc({ ...editingDoc, number: e.target.value });
+                      setEditDocError(null);
+                    }}
+                    onBlur={() => {
+                      if (editingDoc.number.trim()) {
+                        setEditingDoc({
+                          ...editingDoc,
+                          number: normalizeDocNumberInput(editingDoc.type, editingDoc.number),
+                        });
+                      }
+                    }}
+                    className={`mx-input w-full px-3 py-2 tabular-nums font-semibold ${
+                      editDocError ? 'border-red-500 ring-1 ring-red-400' : ''
+                    }`}
+                  />
+                  <span className="block text-[10px] text-[#64748B] tabular-nums">
+                    Dernière : {getLastDocNumber(editingDoc.type, state.documents, state.sales) || 'Aucune'}
+                  </span>
+                  {editDocError && (
+                    <span className="block text-[10px] font-bold text-red-600">{editDocError}</span>
+                  )}
+                </label>
                 <label className="block space-y-1">
                   <span className="font-bold text-[#0F2A4A]">Client</span>
                   <input
@@ -988,20 +1239,62 @@ export const DocumentsPage: React.FC = () => {
 
                 <div className="grid grid-cols-2 gap-2.5">
                   <label className="block space-y-1">
-                    <span className="font-bold text-[#0F2A4A]">Paiement / Statut</span>
+                    <span className="font-bold text-[#0F2A4A]">Mode de paiement</span>
                     <select
-                      value={editingDoc.payment}
-                      onChange={(e) => setEditingDoc({ ...editingDoc, payment: e.target.value as PaymentMethod })}
+                      value={normalizePaymentDisplay(editingDoc.payment)}
+                      onChange={(e) => {
+                        const nextPay = e.target.value as PaymentMethod;
+                        setEditPaymentRefError(null);
+                        setEditingDoc({
+                          ...editingDoc,
+                          payment: nextPay,
+                          paymentReference:
+                            nextPay === 'Espèces' ? undefined : editingDoc.paymentReference || '',
+                        });
+                      }}
                       className="mx-input w-full px-3 py-2"
                     >
-                      <option value="Cash">Cash (Payé)</option>
-                      <option value="Virement">Virement (Payé)</option>
-                      <option value="Carte">Carte (Payé)</option>
-                      <option value="CMI">CMI (Payé)</option>
-                      <option value="CashPlus">CashPlus (Payé)</option>
-                      <option value="Crédit">Crédit (En attente)</option>
+                      {UNIFIED_PAYMENT_OPTIONS.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                      {!UNIFIED_PAYMENT_OPTIONS.includes(
+                        normalizePaymentDisplay(editingDoc.payment) as (typeof UNIFIED_PAYMENT_OPTIONS)[number]
+                      ) && (
+                        <option value={editingDoc.payment}>{editingDoc.payment}</option>
+                      )}
                     </select>
                   </label>
+                  {(() => {
+                    const editRefCfg = getPaymentRefConfig(editingDoc.payment);
+                    if (!editRefCfg.show) return null;
+                    return (
+                      <label className="block space-y-1">
+                        <span className="font-bold text-[#0F2A4A]">
+                          {editRefCfg.label}{' '}
+                          {editRefCfg.required && <span className="text-red-600">*</span>}
+                        </span>
+                        <input
+                          type="text"
+                          value={editingDoc.paymentReference || ''}
+                          onChange={(e) => {
+                            setEditPaymentRefError(null);
+                            setEditingDoc({ ...editingDoc, paymentReference: e.target.value });
+                          }}
+                          placeholder={editRefCfg.placeholder}
+                          className={`mx-input w-full px-3 py-2 tabular-nums ${
+                            editPaymentRefError ? 'border-red-500 ring-1 ring-red-400' : ''
+                          }`}
+                        />
+                        {editPaymentRefError && (
+                          <span className="block text-[10px] font-bold text-red-600">
+                            {editPaymentRefError}
+                          </span>
+                        )}
+                      </label>
+                    );
+                  })()}
                   <label className="block space-y-1">
                     <span className="font-bold text-[#0F2A4A]">Statut Livraison</span>
                     <select
@@ -1116,7 +1409,7 @@ export const DocumentsPage: React.FC = () => {
 
             <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-3.5">
               <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-900">
-                Ce document sera marqué <strong>Externe</strong> et ne modifie pas les compteurs automatiques.
+                Ce document sera marqué <strong>Externe</strong>. La numérotation automatique suit toujours le plus grand numéro existant.
               </div>
 
               {extError && (
@@ -1146,7 +1439,7 @@ export const DocumentsPage: React.FC = () => {
                     required
                     value={extNumber}
                     onChange={(e) => setExtNumber(e.target.value)}
-                    placeholder="ex: FAC 00450"
+                    placeholder="ex: FAC-2026-0200 ou 200"
                     className="mx-input w-full px-3 py-2 tabular-nums"
                   />
                 </label>
@@ -1300,7 +1593,7 @@ export const DocumentsPage: React.FC = () => {
 export const CaissePage: React.FC = () => {
   const { state, setState, currentUser, showToast, t, language } = useApp();
   const today = todayDate();
-  const cashIn = state.sales.filter((s) => s.payment === 'Cash').reduce((a, b) => a + b.total, 0);
+  const cashIn = state.sales.filter((s) => s.payment === 'Cash' || s.payment === 'Espèces').reduce((a, b) => a + b.total, 0);
   const virementIn = state.sales.filter((s) => s.payment === 'Virement').reduce((a, b) => a + b.total, 0);
   const creditIn = state.sales.filter((s) => s.payment === 'Crédit').reduce((a, b) => a + b.total, 0);
   const expensesOut = state.expenses.filter((e) => e.payment === 'Cash').reduce((a, b) => a + b.amount, 0);
@@ -1375,7 +1668,7 @@ export const CaissePage: React.FC = () => {
               title: t('Cash entré', 'النقد الداخل', 'Cash In'),
               totalAmount: cashIn,
               rows: state.sales
-                .filter((s) => s.payment === 'Cash')
+                .filter((s) => s.payment === 'Cash' || s.payment === 'Espèces')
                 .map((s) => ({
                   id: s.id,
                   title: `${s.invoiceNumber} — ${s.clientName}`,
