@@ -288,37 +288,7 @@
 
 @page {
   size: A4 portrait;
-  margin: 0;
-}
-
-/* Global A4 Print System — 210mm x 297mm, content strictly between 45mm and 245mm */
-.print-page {
-  position: relative;
-  width: 100%;
-  max-width: 794px;
-  aspect-ratio: 210 / 297;
-  margin: 0 auto;
-  background-color: #FFFFFF;
-  color: #000000;
-  overflow: hidden;
-  border: 1px solid #CBD5E1;
-  border-radius: 6px;
-  box-shadow: 0 2px 12px rgba(15, 42, 74, 0.08);
-  box-sizing: border-box;
-}
-
-.print-table {
-  width: 100%;
-  border-collapse: collapse;
-}
-
-.print-table thead {
-  display: table-header-group;
-}
-
-.print-table tr {
-  page-break-inside: avoid;
-  break-inside: avoid;
+  margin: 10mm;
 }
 
 @media print {
@@ -328,14 +298,14 @@
   }
   html,
   body {
-    width: 210mm;
+    width: 190mm;
     height: auto !important;
     overflow: visible !important;
     zoom: 1 !important;
     margin: 0 !important;
     padding: 0 !important;
     background: #FFFFFF !important;
-    color: #000000 !important;
+    color: #111 !important;
   }
   .sidebar,
   .header,
@@ -367,30 +337,6 @@
     padding: 0 !important;
     margin: 0 !important;
   }
-  .print-page {
-    width: 210mm !important;
-    height: 297mm !important;
-    max-width: 210mm !important;
-    max-height: 297mm !important;
-    aspect-ratio: auto !important;
-    position: relative !important;
-    overflow: hidden !important;
-    page-break-after: always !important;
-    break-after: page !important;
-    page-break-inside: avoid !important;
-    break-inside: avoid !important;
-    margin: 0 auto !important;
-    padding: 0 !important;
-    border: none !important;
-    border-radius: 0 !important;
-    box-shadow: none !important;
-    background: #FFFFFF !important;
-    color: #000000 !important;
-  }
-  .print-page:last-child {
-    page-break-after: avoid !important;
-    break-after: auto !important;
-  }
   .print-only-sheet {
     display: flex !important;
     flex-direction: column !important;
@@ -402,19 +348,12 @@
     transform: none !important;
     zoom: 1 !important;
     page-break-after: always;
-    break-after: page;
   }
   .print-only-a4 {
-    width: 210mm !important;
-    height: 297mm !important;
-    max-width: 210mm !important;
+    width: 190mm !important;
+    height: 277mm !important;
+    max-width: 190mm !important;
     padding: 0 !important;
-  }
-  .print-safe-zone {
-    top: 45mm !important;
-    bottom: 52mm !important;
-    left: 9mm !important;
-    right: 9mm !important;
   }
   .official-print-footer {
     position: absolute !important;
@@ -427,11 +366,11 @@
     align-items: center !important;
     margin: 0 auto !important;
     box-sizing: border-box !important;
-    width: 210mm !important;
-    max-width: 210mm !important;
-    height: 24mm !important;
+    width: 190mm !important;
+    max-width: 190mm !important;
+    height: auto !important;
     min-height: 22mm !important;
-    padding: 2mm 4mm !important;
+    padding: 2mm 3mm !important;
     font-family: Arial, Helvetica, sans-serif !important;
     font-size: 11px !important;
     font-weight: 400 !important;
@@ -472,20 +411,17 @@
     border: none !important;
     border-radius: 0 !important;
   }
-  body.format-a4.orient-landscape .print-page,
   body.format-a4.orient-landscape .print-only-a4 {
-    width: 297mm !important;
-    height: 210mm !important;
-    max-width: 297mm !important;
-    max-height: 210mm !important;
+    width: 277mm !important;
+    height: 190mm !important;
+    max-width: 277mm !important;
   }
   body.format-a4.orient-landscape .official-print-footer {
-    width: 297mm !important;
-    max-width: 297mm !important;
+    width: 277mm !important;
+    max-width: 277mm !important;
   }
   .print-only-sheet:last-child {
-    page-break-after: avoid !important;
-    break-after: auto !important;
+    page-break-after: auto;
   }
 }
 
