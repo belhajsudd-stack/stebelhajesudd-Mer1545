@@ -312,6 +312,7 @@ export interface Client {
   city: string;
   district?: string;
   address: string;
+  distanceFromAgadirKm?: number;
   type: ClientType;
   photo?: string;
   ice?: string;
@@ -687,12 +688,20 @@ export interface Expense {
   recurringFrequency?: 'daily' | 'weekly' | 'monthly';
 }
 
+export type DeliveryPricingMode = 'fixed' | 'km' | 'hybrid';
+
 export interface DeliveryZone {
   id: string;
   city: string;
   price: number;
+  includedKm?: number;
+  extraPricePerKm?: number;
+  defaultDistanceKm?: number;
   freeOptionLabel?: string;
   eta: string;
+  carrier?: string;
+  available?: boolean;
+  note?: string;
 }
 
 export interface DeliveryTask {
@@ -869,6 +878,8 @@ export interface NotificationItem {
   title: string;
   message: string;
   time: string;
+  date?: string;
+  createdBy?: string;
   severity: 'info' | 'warning' | 'alert';
   read: boolean;
   roles: UserRole[];
@@ -877,9 +888,14 @@ export interface NotificationItem {
   targetQuery?: string;
 }
 
+export type NoteColor = 'navy' | 'orange' | 'gray' | 'white';
+
 export interface NoteItem {
   id: string;
+  title?: string;
   text: string;
+  color?: NoteColor;
+  pinned?: boolean;
   reminderDate: string;
   done: boolean;
   ownerId: string;
@@ -893,6 +909,25 @@ export interface BackupEntry {
   destination: 'Google Drive' | 'Email Entreprise' | 'Cloud Auto';
   trigger: 'Auto 02:00' | 'Dimanche 08:00' | 'Avant modification' | 'Vente / Stock' | 'Manuel';
   sizeKb: number;
+  status?: 'OK' | 'Erreur';
+  createdBy?: string;
+}
+
+export interface ConnectedDevice {
+  id: string;
+  device: string;
+  browser: string;
+  lastLogin: string;
+  location: string;
+  isCurrent?: boolean;
+}
+
+export interface AdviceItem {
+  id: string;
+  title: string;
+  text: string;
+  kind: 'do' | 'avoid';
+  date: string;
 }
 
 export interface SecurityLog {
@@ -902,6 +937,8 @@ export interface SecurityLog {
   role: UserRole;
   action: string;
   details: string;
+  device?: string;
+  status?: 'Réussi' | 'Échoué';
 }
 
 export interface CompanySettings {
@@ -930,13 +967,32 @@ export interface CompanySettings {
   tvaRate: number;
   stockLowThreshold: number;
   freeDeliveryThreshold: number;
+  defaultCreditLimit?: number;
+  defaultPaymentTermDays?: number;
+  defaultProductMarginPct?: number;
   deliveryZones: DeliveryZone[];
+  deliveryMode?: DeliveryPricingMode;
+  deliveryKmBasePrice?: number;
+  deliveryPricePerKm?: number;
+  deliveryMaxDistanceKm?: number;
   language: Language;
   darkMode: boolean;
   printerType: 'Thermal 58mm' | 'Thermal 80mm' | 'A4';
   printCopies: 1 | 2;
+  printShowHeader?: boolean;
+  printShowFooter?: boolean;
+  printShowLogo?: boolean;
+  printShowTotals?: boolean;
+  printShowSignatures?: boolean;
+  printShowLegalInfo?: boolean;
+  printLanguage?: 'fr' | 'ar' | 'both';
+  printMargin?: 'normal' | 'small' | 'large';
+  printQuality?: 'normal' | 'high';
   autoPrintOnSale: boolean;
   printerName: string;
+  autoBackupEnabled?: boolean;
+  autoBackupFrequency?: 'daily' | 'weekly';
+  lastPasswordChange?: string;
   notifyStock: boolean;
   notifyDebts: boolean;
   notifyOrders: boolean;
@@ -973,6 +1029,8 @@ export interface AppState {
   notes: NoteItem[];
   backups: BackupEntry[];
   securityLogs: SecurityLog[];
+  connectedDevices?: ConnectedDevice[];
+  adviceItems?: AdviceItem[];
   settings: CompanySettings;
   taskPermissions: TaskPermissionsMap;
 }

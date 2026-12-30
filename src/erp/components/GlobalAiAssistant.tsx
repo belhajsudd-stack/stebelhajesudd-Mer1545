@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Bot, Send, X, Trash2, Sparkles } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Bot, Send, X, Trash2, Sparkles, Mic, MicOff, Volume2, VolumeX, Square } from 'lucide-react';
 import { useApp } from '../store';
 import { todayDate } from './Brand';
 
@@ -7,8 +7,72 @@ interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
   text: string;
+  lang?: 'ar' | 'fr';
   isError?: boolean;
 }
+
+interface SpeechRecognitionAlternativeLike {
+  transcript: string;
+  confidence?: number;
+}
+
+interface SpeechRecognitionResultLike {
+  isFinal: boolean;
+  length: number;
+  [index: number]: SpeechRecognitionAlternativeLike;
+}
+
+interface SpeechRecognitionEventLike {
+  resultIndex: number;
+  results: {
+    length: number;
+    [index: number]: SpeechRecognitionResultLike;
+  };
+}
+
+interface SpeechRecognitionErrorEventLike {
+  error: string;
+}
+
+interface SpeechRecognitionInstance {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((ev: SpeechRecognitionEventLike) => void) | null;
+  onerror: ((ev: SpeechRecognitionErrorEventLike) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+}
+
+type SpeechRecognitionCtor = new () => SpeechRecognitionInstance;
+
+const getSpeechRecognitionCtor = (): SpeechRecognitionCtor | null => {
+  if (typeof window === 'undefined') return null;
+  const w = window as unknown as {
+    SpeechRecognition?: SpeechRecognitionCtor;
+    webkitSpeechRecognition?: SpeechRecognitionCtor;
+  };
+  return w.SpeechRecognition || w.webkitSpeechRecognition || null;
+};
+
+const detectTextLang = (text: string, fallback: 'ar' | 'fr'): 'ar' | 'fr' => {
+  const arMatches = (text.match(/[\u0600-\u06FF]/g) || []).length;
+  const latMatches = (text.match(/[a-zA-ZÀ-ÿ]/g) || []).length;
+  if (arMatches > 0 && arMatches >= latMatches) return 'ar';
+  if (latMatches > 0) return 'fr';
+  return fallback;
+};
+
+const cleanAssistantText = (raw: string): string =>
+  (raw || '')
+    .replace(/\*\*/g, '')
+    .replace(/\*/g, '')
+    .replace(/^#{1,6}\s*/gm, '')
+    .replace(/`/g, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 
 const QUICK_SUGGESTIONS = [
   'مبيعات اليوم',
@@ -26,27 +90,162 @@ function sameMonth(d: string | undefined, monthPrefix: string): boolean {
 }
 
 export const GlobalAiAssistant: React.FC = () => {
-  const { state } = useApp();
+  const { state, activePage, language } = useApp();
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [voiceMuted, setVoiceMuted] = useState(false);
+  const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
+  const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: 'welcome',
       role: 'assistant',
       text: 'مرحبا بك! أنا المساعد الذكي ديال STE BELHAJ SUD. سولني أي حاجة بالدارجة، العربية، الفرنسية أو الإنجليزية على المبيعات، الستوك، ديون الكليان، المصاريف أو الصندوق ديال اليوم.',
+      lang: 'ar',
     },
   ]);
 
+  const defaultVoiceLang: 'ar' | 'fr' =
+    language === 'fr' || language === 'en' || language === 'es' || language === 'de' || language === 'it' || language === 'pt' || language === 'nl' || language === 'tr'
+      ? 'fr'
+      : 'ar';
+
   const listEndRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+  const silenceTimerRef = useRef<number | null>(null);
+  const transcriptRef = useRef<string>('');
+  const autoSubmittedRef = useRef<boolean>(false);
+  const voiceErrorRef = useRef<boolean>(false);
+  const voiceMutedRef = useRef<boolean>(false);
+  const lastVoiceLangRef = useRef<'ar' | 'fr'>(defaultVoiceLang);
+  const isListeningRequestedRef = useRef<boolean>(false);
+  const sendMessageRef = useRef<(rawText: string, opts?: { viaVoice?: boolean; forceLang?: 'ar' | 'fr' }) => Promise<void>>(async () => {});
+  const startListeningRef = useRef<(langOverride?: 'ar' | 'fr') => void>(() => {});
+
+  useEffect(() => {
+    voiceMutedRef.current = voiceMuted;
+  }, [voiceMuted]);
+
+  useEffect(() => {
+    lastVoiceLangRef.current = defaultVoiceLang;
+  }, [defaultVoiceLang]);
+
+  const clearSilenceTimer = useCallback(() => {
+    if (silenceTimerRef.current !== null) {
+      window.clearTimeout(silenceTimerRef.current);
+      silenceTimerRef.current = null;
+    }
+  }, []);
+
+  const stopSpeaking = useCallback(() => {
+    try {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    } catch {
+      // Ignore synthesis cancel errors
+    }
+    setSpeakingMsgId(null);
+  }, []);
+
+  const stopListening = useCallback(() => {
+    isListeningRequestedRef.current = false;
+    clearSilenceTimer();
+    const rec = recognitionRef.current;
+    recognitionRef.current = null;
+    if (rec) {
+      try {
+        rec.onresult = null;
+        rec.onerror = null;
+        rec.onend = null;
+        rec.stop();
+      } catch {
+        try {
+          rec.abort();
+        } catch {
+          // Ignore
+        }
+      }
+    }
+    setListening(false);
+  }, [clearSilenceTimer]);
+
+  const speakText = useCallback(
+    (rawText: string, langHint: 'ar' | 'fr', msgId?: string, onDone?: () => void) => {
+      if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+        onDone?.();
+        return;
+      }
+      const clean = cleanAssistantText(rawText);
+      if (!clean) {
+        onDone?.();
+        return;
+      }
+      try {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(clean);
+        const voices = window.speechSynthesis.getVoices();
+        const targetLang = detectTextLang(clean, langHint);
+        if (targetLang === 'ar') {
+          const bestAr =
+            voices.find((v) => /ar[-_]ma/i.test(v.lang)) ||
+            voices.find((v) => /ar[-_]sa|ar[-_]eg|ar[-_]dz|ar[-_]tn/i.test(v.lang)) ||
+            voices.find((v) => /^ar/i.test(v.lang));
+          utter.lang = bestAr?.lang || 'ar-MA';
+          if (bestAr) utter.voice = bestAr;
+        } else {
+          const bestFr =
+            voices.find((v) => /fr[-_]fr/i.test(v.lang)) ||
+            voices.find((v) => /^fr/i.test(v.lang));
+          utter.lang = bestFr?.lang || 'fr-FR';
+          if (bestFr) utter.voice = bestFr;
+        }
+        utter.rate = 0.98;
+        utter.pitch = 1;
+        utter.onstart = () => {
+          if (msgId) setSpeakingMsgId(msgId);
+        };
+        utter.onend = () => {
+          setSpeakingMsgId(null);
+          onDone?.();
+        };
+        utter.onerror = () => {
+          setSpeakingMsgId(null);
+          onDone?.();
+        };
+        window.speechSynthesis.speak(utter);
+      } catch {
+        setSpeakingMsgId(null);
+        onDone?.();
+      }
+    },
+    []
+  );
+
+  // Stop mic & TTS when chat closes or component unmounts
+  useEffect(() => {
+    if (!open) {
+      stopListening();
+      stopSpeaking();
+      setVoiceNotice(null);
+    }
+    return () => {
+      stopListening();
+      stopSpeaking();
+    };
+  }, [open, stopListening, stopSpeaking]);
 
   useEffect(() => {
     if (open) {
       listEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-      window.setTimeout(() => inputRef.current?.focus(), 120);
+      if (!listening) {
+        window.setTimeout(() => inputRef.current?.focus(), 120);
+      }
     }
-  }, [open, messages, loading]);
+  }, [open, messages, loading, listening]);
 
   // Build exact, pre-calculated live snapshot from localStorage-backed app state
   const liveContext = useMemo(() => {
@@ -280,14 +479,59 @@ export const GlobalAiAssistant: React.FC = () => {
     };
   }, [state]);
 
-  const sendMessage = async (rawText: string) => {
+  const askRepeatAndRelisten = useCallback(
+    (langHint: 'ar' | 'fr') => {
+      const repeatText =
+        langHint === 'ar'
+          ? 'سمح ليا، ما سمعتكش مزيان، عاود شنو قلتي ؟'
+          : "Pardon, je n'ai pas bien compris, peux-tu répéter ?";
+      const msgId = `rep-${Date.now()}`;
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: msgId,
+          role: 'assistant',
+          text: repeatText,
+          lang: langHint,
+        },
+      ]);
+      if (!voiceMutedRef.current) {
+        speakText(repeatText, langHint, msgId, () => {
+          window.setTimeout(() => startListeningRef.current(langHint), 350);
+        });
+      } else {
+        window.setTimeout(() => startListeningRef.current(langHint), 450);
+      }
+    },
+    [speakText]
+  );
+
+  const sendMessage = async (
+    rawText: string,
+    opts?: { viaVoice?: boolean; forceLang?: 'ar' | 'fr' }
+  ) => {
     const question = rawText.trim();
     if (!question || loading) return;
+
+    const qLang = opts?.forceLang || detectTextLang(question, lastVoiceLangRef.current);
+    lastVoiceLangRef.current = qLang;
+
+    // Very short / unclear voice capture -> ask to repeat and re-open mic
+    if (opts?.viaVoice && question.replace(/[^\p{L}\p{N}]/gu, '').length < 2) {
+      setInput('');
+      askRepeatAndRelisten(qLang);
+      return;
+    }
+
+    stopListening();
+    stopSpeaking();
+    setVoiceNotice(null);
 
     const userMsg: ChatMessage = {
       id: `u-${Date.now()}`,
       role: 'user',
       text: question,
+      lang: qLang,
     };
 
     const nextHistory = [...messages, userMsg];
@@ -315,14 +559,27 @@ export const GlobalAiAssistant: React.FC = () => {
         throw new Error(data.error || `Erreur serveur (${res.status})`);
       }
 
+      const cleanedReply = cleanAssistantText(data.text || '');
+      const replyText =
+        cleanedReply ||
+        (qLang === 'ar' ? 'سمح ليا، ما لقيتش جواب مناسب.' : "Désolé, je n'ai pas trouvé de réponse.");
+      const replyLang = detectTextLang(replyText, qLang);
+      const replyId = `a-${Date.now()}`;
+
       setMessages((prev) => [
         ...prev,
         {
-          id: `a-${Date.now()}`,
+          id: replyId,
           role: 'assistant',
-          text: data.text || 'Aucune réponse.',
+          text: replyText,
+          lang: replyLang,
         },
       ]);
+
+      // Read answer aloud automatically if not muted
+      if (!voiceMutedRef.current) {
+        speakText(replyText, replyLang, replyId);
+      }
     } catch (err) {
       const errMsg =
         err instanceof Error ? err.message : 'Erreur lors de la communication avec l’assistant.';
@@ -331,7 +588,8 @@ export const GlobalAiAssistant: React.FC = () => {
         {
           id: `err-${Date.now()}`,
           role: 'assistant',
-          text: `⚠️ ${errMsg}`,
+          text: errMsg,
+          lang: qLang,
           isError: true,
         },
       ]);
@@ -339,6 +597,140 @@ export const GlobalAiAssistant: React.FC = () => {
       setLoading(false);
     }
   };
+
+  sendMessageRef.current = sendMessage;
+
+  const startListening = useCallback(
+    (langOverride?: 'ar' | 'fr') => {
+      const Ctor = getSpeechRecognitionCtor();
+      if (!Ctor) {
+        setVoiceNotice(
+          defaultVoiceLang === 'ar'
+            ? 'المتصفح ديالك ما كيدعمش الميكروفون. جرب Chrome أو Edge.'
+            : 'Votre navigateur ne supporte pas la dictée vocale. Essayez Chrome ou Edge.'
+        );
+        return;
+      }
+
+      stopSpeaking();
+      stopListening();
+      setVoiceNotice(null);
+
+      const recLang = langOverride || lastVoiceLangRef.current || defaultVoiceLang;
+      lastVoiceLangRef.current = recLang;
+
+      const rec = new Ctor();
+      rec.lang = recLang === 'ar' ? 'ar-MA' : 'fr-FR';
+      rec.continuous = true;
+      rec.interimResults = true;
+
+      transcriptRef.current = '';
+      autoSubmittedRef.current = false;
+      voiceErrorRef.current = false;
+      isListeningRequestedRef.current = true;
+      setInput('');
+      setListening(true);
+
+      const scheduleAutoSend = () => {
+        clearSilenceTimer();
+        silenceTimerRef.current = window.setTimeout(() => {
+          const captured = transcriptRef.current.trim();
+          if (autoSubmittedRef.current) return;
+          autoSubmittedRef.current = true;
+          stopListening();
+          if (captured.length >= 2) {
+            void sendMessageRef.current(captured, {
+              viaVoice: true,
+              forceLang: detectTextLang(captured, recLang),
+            });
+          } else {
+            askRepeatAndRelisten(recLang);
+          }
+        }, 2000);
+      };
+
+      rec.onresult = (ev) => {
+        let full = '';
+        for (let i = 0; i < ev.results.length; i += 1) {
+          full += ev.results[i][0]?.transcript || '';
+          if (i < ev.results.length - 1) full += ' ';
+        }
+        const cleaned = full.replace(/\s+/g, ' ').trim();
+        transcriptRef.current = cleaned;
+        setInput(cleaned);
+        if (cleaned) {
+          scheduleAutoSend();
+        }
+      };
+
+      rec.onerror = (ev) => {
+        if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
+          voiceErrorRef.current = true;
+          isListeningRequestedRef.current = false;
+          setVoiceNotice(
+            recLang === 'ar'
+              ? 'خاصك تسمح باستعمال الميكروفون في المتصفح.'
+              : "Veuillez autoriser l'accès au microphone dans le navigateur."
+          );
+          stopListening();
+          return;
+        }
+        if (ev.error === 'no-speech' || ev.error === 'audio-capture' || ev.error === 'network') {
+          voiceErrorRef.current = true;
+        }
+      };
+
+      rec.onend = () => {
+        clearSilenceTimer();
+        recognitionRef.current = null;
+        setListening(false);
+        if (autoSubmittedRef.current) return;
+        const captured = transcriptRef.current.trim();
+        if (isListeningRequestedRef.current) {
+          isListeningRequestedRef.current = false;
+          if (captured.length >= 2) {
+            autoSubmittedRef.current = true;
+            void sendMessageRef.current(captured, {
+              viaVoice: true,
+              forceLang: detectTextLang(captured, recLang),
+            });
+          } else if (voiceErrorRef.current || captured.length === 0) {
+            askRepeatAndRelisten(recLang);
+          }
+        }
+      };
+
+      recognitionRef.current = rec;
+      try {
+        rec.start();
+      } catch {
+        setListening(false);
+        isListeningRequestedRef.current = false;
+        recognitionRef.current = null;
+      }
+    },
+    [askRepeatAndRelisten, clearSilenceTimer, defaultVoiceLang, stopListening, stopSpeaking]
+  );
+
+  startListeningRef.current = startListening;
+
+  const toggleMic = () => {
+    if (listening) {
+      const captured = transcriptRef.current.trim();
+      autoSubmittedRef.current = true;
+      stopListening();
+      if (captured.length >= 2) {
+        void sendMessage(captured, {
+          viaVoice: true,
+          forceLang: detectTextLang(captured, lastVoiceLangRef.current),
+        });
+      }
+      return;
+    }
+    startListening(defaultVoiceLang);
+  };
+
+  if (activePage === 'settings') return null;
 
   return (
     <div data-ai-chat="true" className="no-print">
@@ -377,15 +769,36 @@ export const GlobalAiAssistant: React.FC = () => {
             <div className="flex items-center gap-1 shrink-0">
               <button
                 type="button"
-                onClick={() =>
+                onClick={() => {
+                  const nextMuted = !voiceMuted;
+                  setVoiceMuted(nextMuted);
+                  if (nextMuted) stopSpeaking();
+                }}
+                title={voiceMuted ? 'تفعيل الصوت / Activer la voix' : 'كتم الصوت / Couper la voix'}
+                aria-label={voiceMuted ? 'Activer la voix' : 'Couper la voix'}
+                className={`h-8 px-2 rounded-lg flex items-center gap-1 text-[11px] font-semibold cursor-pointer transition-colors ${
+                  voiceMuted ? 'bg-white/20 text-white' : 'bg-[#FF7A00] text-white hover:bg-[#E86E00]'
+                }`}
+              >
+                {voiceMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                <span className="hidden sm:inline">
+                  {voiceMuted ? 'الصوت مقطوع' : 'Couper la voix'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  stopSpeaking();
+                  stopListening();
                   setMessages([
                     {
                       id: 'welcome',
                       role: 'assistant',
                       text: 'تم مسح المحادثة. سولني أي سؤال جديد على بياناتك.',
+                      lang: 'ar',
                     },
-                  ])
-                }
+                  ]);
+                }}
                 title="مسح المحادثة"
                 aria-label="مسح المحادثة"
                 className="w-8 h-8 rounded-lg hover:bg-white/15 flex items-center justify-center cursor-pointer transition-colors"
@@ -412,7 +825,7 @@ export const GlobalAiAssistant: React.FC = () => {
                 type="button"
                 disabled={loading}
                 onClick={() => sendMessage(s)}
-                className="px-2.5 py-1 rounded-full bg-white dark:bg-[#0F2A4A] border border-[#CBD5E1] dark:border-white/15 text-[11px] font-bold text-[#0F2A4A] dark:text-white hover:border-[#4F46E5] hover:text-[#4F46E5] transition-colors cursor-pointer disabled:opacity-50"
+                className="px-2.5 py-1 rounded-full bg-white dark:bg-[#0F2A4A] border border-[#CBD5E1] dark:border-white/15 text-[11px] font-bold text-[#0F2A4A] dark:text-white hover:border-[#FF7A00] hover:text-[#FF7A00] transition-colors cursor-pointer disabled:opacity-50"
               >
                 {s}
               </button>
@@ -421,29 +834,67 @@ export const GlobalAiAssistant: React.FC = () => {
 
           {/* Messages List */}
           <div className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-3 bg-[#F4F7FB] dark:bg-[#0F2349]">
-            {messages.map((m) => (
-              <div
-                key={m.id}
-                className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}
-              >
+            {messages.map((m) => {
+              const isSpeakingThis = speakingMsgId === m.id;
+              return (
                 <div
-                  dir="auto"
-                  className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed whitespace-pre-wrap shadow-xs ${
-                    m.role === 'user'
-                      ? 'bg-[#4F46E5] text-white rounded-ee-sm'
-                      : m.isError
-                        ? 'bg-red-50 text-red-700 border border-red-200 rounded-es-sm'
-                        : 'bg-white dark:bg-[#163063] text-[#0F2A4A] dark:text-white border border-[#E2EAF4] dark:border-white/10 rounded-es-sm'
-                  }`}
+                  key={m.id}
+                  className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}
                 >
-                  {m.text}
+                  <div
+                    dir="auto"
+                    className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed whitespace-pre-wrap shadow-xs ${
+                      m.role === 'user'
+                        ? 'bg-[#FF7A00] text-white rounded-ee-sm'
+                        : m.isError
+                          ? 'bg-red-50 text-red-700 border border-red-200 rounded-es-sm'
+                          : 'bg-white dark:bg-[#163063] text-[#0F2A4A] dark:text-white border border-[#E2EAF4] dark:border-white/10 rounded-es-sm'
+                    }`}
+                  >
+                    <div>{m.text}</div>
+                    {m.role === 'assistant' && !m.isError && (
+                      <div className="mt-2 pt-1.5 border-t border-[#E2EAF4]/70 flex items-center justify-end">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (isSpeakingThis) {
+                              stopSpeaking();
+                            } else {
+                              speakText(
+                                m.text,
+                                m.lang || detectTextLang(m.text, defaultVoiceLang),
+                                m.id
+                              );
+                            }
+                          }}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold cursor-pointer transition-colors ${
+                            isSpeakingThis
+                              ? 'bg-[#FF7A00] text-white'
+                              : 'bg-[#F2F6FC] text-[#0F2A4A] hover:bg-[#E2EAF4]'
+                          }`}
+                        >
+                          {isSpeakingThis ? (
+                            <>
+                              <Square className="w-3 h-3 fill-current" />
+                              <span>Stop</span>
+                            </>
+                          ) : (
+                            <>
+                              <Volume2 className="w-3 h-3" />
+                              <span>Écouter</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
             {loading && (
               <div className="flex justify-start">
-                <div className="rounded-2xl rounded-es-sm bg-white border border-[#E2EAF4] px-4 py-2.5 text-xs font-semibold text-[#4F46E5] flex items-center gap-2">
-                  <span className="inline-block w-2 h-2 rounded-full bg-[#4F46E5] animate-pulse" />
+                <div className="rounded-2xl rounded-es-sm bg-white border border-[#E2EAF4] px-4 py-2.5 text-xs font-semibold text-[#FF7A00] flex items-center gap-2">
+                  <span className="inline-block w-2 h-2 rounded-full bg-[#FF7A00] animate-pulse" />
                   جاري تحليل بياناتك...
                 </div>
               </div>
@@ -451,11 +902,44 @@ export const GlobalAiAssistant: React.FC = () => {
             <div ref={listEndRef} />
           </div>
 
+          {/* Live Listening / Voice Notice Banner */}
+          {(listening || voiceNotice) && (
+            <div
+              dir="auto"
+              className={`px-3.5 py-2 text-[12px] font-bold flex items-center justify-between gap-2 border-t shrink-0 ${
+                listening
+                  ? 'bg-red-600/15 border-red-500/40 text-red-700'
+                  : 'bg-[#FFF4E8] border-[#FF7A00]/40 text-[#0F2A4A]'
+              }`}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                {listening && (
+                  <span className="inline-block w-2.5 h-2.5 rounded-full bg-red-600 animate-pulse shrink-0" />
+                )}
+                <span className="truncate">
+                  {listening
+                    ? 'كنهضر... هضر دابا... (غادي يتصيفط تلقائياً بعد 2 ثواني)'
+                    : voiceNotice}
+                </span>
+              </div>
+              {voiceNotice && !listening && (
+                <button
+                  type="button"
+                  onClick={() => setVoiceNotice(null)}
+                  className="p-0.5 cursor-pointer shrink-0"
+                  aria-label="Fermer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          )}
+
           {/* Input Bar */}
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              sendMessage(input);
+              void sendMessage(input);
             }}
             className="p-3 bg-white dark:bg-[#163063] border-t border-[#E2EAF4] dark:border-white/10 flex items-center gap-2 shrink-0"
           >
@@ -465,14 +949,29 @@ export const GlobalAiAssistant: React.FC = () => {
               dir="auto"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="اكتب سؤالك هنا..."
-              className="flex-1 min-w-0 h-11 px-3.5 rounded-xl border border-[#CBD5E1] dark:border-white/15 bg-[#F8FAFD] dark:bg-white/5 text-sm text-[#0F2A4A] dark:text-white focus:outline-none focus:border-[#4F46E5]"
+              placeholder={listening ? 'كنسمعك دابا...' : 'اكتب سؤالك هنا...'}
+              className="flex-1 min-w-0 h-11 px-3.5 rounded-xl border border-[#CBD5E1] dark:border-white/15 bg-[#F8FAFD] dark:bg-white/5 text-sm text-[#0F2A4A] dark:text-white focus:outline-none focus:border-[#FF7A00]"
             />
+            <button
+              type="button"
+              onClick={toggleMic}
+              disabled={loading}
+              aria-label={listening ? 'إيقاف الميكروفون' : 'التحدث بالميكروفون'}
+              title={listening ? 'إيقاف وإرسال' : 'هضر بالميكروفون'}
+              className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 cursor-pointer transition-all disabled:opacity-45 ${
+                listening
+                  ? 'bg-red-600 text-white animate-pulse ring-4 ring-red-500/40'
+                  : 'bg-[#FF7A00] hover:bg-[#E86E00] text-white'
+              }`}
+            >
+              {listening ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
+            </button>
             <button
               type="submit"
               disabled={loading || !input.trim()}
               aria-label="إرسال"
-              className="h-11 px-4 rounded-xl bg-gradient-to-r from-[#4F46E5] to-[#2563EB] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45 shrink-0"
+              title="إرسال"
+              className="w-11 h-11 rounded-full bg-[#FF7A00] hover:bg-[#E86E00] text-white flex items-center justify-center cursor-pointer disabled:opacity-45 shrink-0 transition-colors"
             >
               <Send className="w-4 h-4" />
             </button>

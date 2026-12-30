@@ -278,13 +278,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [state]);
 
-  // Keep dark mode synced cleanly with Tailwind v4 @custom-variant dark
+  // Keep dark mode synced cleanly with Tailwind v4 @custom-variant dark and localStorage
   useEffect(() => {
     const html = document.documentElement;
     if (state.settings.darkMode) {
       html.classList.add('dark');
     } else {
       html.classList.remove('dark');
+    }
+    try {
+      localStorage.setItem('motorxia_erp_dark_mode', state.settings.darkMode ? 'true' : 'false');
+    } catch {
+      // Ignore storage errors
     }
   }, [state.settings.darkMode]);
 

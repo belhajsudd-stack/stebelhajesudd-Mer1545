@@ -1,5 +1,17 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Building2, CheckCircle2, Eye, Lock, RotateCcw, Save, Upload } from 'lucide-react';
+import {
+  Building2,
+  CheckCircle2,
+  Eye,
+  Lock,
+  Pencil,
+  Plus,
+  Printer,
+  RotateCcw,
+  Save,
+  Trash2,
+  Upload,
+} from 'lucide-react';
 import { useApp } from '../store';
 import { BusinessDocument } from '../types';
 import {
@@ -13,15 +25,44 @@ import { OfficialFooterText } from '../components/OfficialFooterText';
 import { OFFICIAL_LOGO_URL, todayDate } from '../components/Brand';
 import { OfficialDocumentSheet } from '../components/OfficialDocumentSheet';
 import { ConfirmActionModal } from '../components/ConfirmActionModal';
+import { PrintLayout, PrintLayoutSheet } from '../components/PrintLayout';
+
+type CompanyFieldKey =
+  | 'name'
+  | 'subtitle'
+  | 'address'
+  | 'mobilePhone'
+  | 'phone'
+  | 'email'
+  | 'rc'
+  | 'patente'
+  | 'ifNumber'
+  | 'ice'
+  | 'rib'
+  | 'bankName';
+
+interface CompanyRowDef {
+  key: CompanyFieldKey;
+  label: string;
+  arLabel: string;
+  displayValue: string;
+  numeric?: boolean;
+}
 
 export const CompanyPage: React.FC = () => {
   const { state, setState, isOwner, addSecurityLog, triggerBackup, showToast, t, language } = useApp();
 
   const initialInfo = useMemo(() => getCompanyInfo(state.settings), [state.settings]);
   const [draft, setDraft] = useState<EffectiveCompanyInfo>(initialInfo);
+  const [editingEnabled, setEditingEnabled] = useState(false);
+  const [focusedField, setFocusedField] = useState<CompanyFieldKey | null>(null);
   const [confirmSaveOpen, setConfirmSaveOpen] = useState(false);
   const [confirmLetterheadOpen, setConfirmLetterheadOpen] = useState(false);
+  const [confirmClearField, setConfirmClearField] = useState<CompanyRowDef | null>(null);
+  const [printOpen, setPrintOpen] = useState(false);
+  const [printSingleRow, setPrintSingleRow] = useState<CompanyRowDef | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const formRef = useRef<HTMLFormElement | null>(null);
 
   const isDirty = JSON.stringify(draft) !== JSON.stringify(initialInfo);
 
@@ -33,47 +74,65 @@ export const CompanyPage: React.FC = () => {
     const file = e.target.files?.[0];
     if (!file) return;
     if (!file.type.startsWith('image/')) {
-      showToast('Veuillez choisir un fichier image (PNG, JPG, WEBP).', 'error');
+      showToast(t('Veuillez choisir un fichier image (PNG, JPG, WEBP).', 'يرجى اختيار ملف صورة (PNG, JPG, WEBP).', 'Please choose an image file (PNG, JPG, WEBP).'), 'error');
       return;
     }
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
-        setDraft((prev) => ({ ...prev, logoUrl: reader.result as string }));
+        const nextUrl = reader.result;
+        setDraft((prev) => ({ ...prev, logoUrl: nextUrl }));
+        setState((prev) => ({
+          ...prev,
+          settings: {
+            ...prev.settings,
+            logoDataUrl: nextUrl,
+          },
+        }));
+        addSecurityLog('Logo entreprise modifié', file.name);
+        showToast(t('Logo mis à jour sur tous les documents.', 'تم تحديث الشعار على جميع الوثائق.', 'Logo updated on all documents.'), 'success');
       }
     };
     reader.readAsDataURL(file);
     e.target.value = '';
   };
 
-  const executeSaveCompany = () => {
+  const executeSaveCompany = (overrideDraft?: EffectiveCompanyInfo) => {
+    const target = overrideDraft || draft;
     triggerBackup('Cloud Auto', 'Avant modification');
     setState((prev) => ({
       ...prev,
       settings: {
         ...prev.settings,
-        name: draft.name.trim() || DEFAULT_COMPANY_INFO.name,
-        subtitle: draft.subtitle.trim() || DEFAULT_COMPANY_INFO.subtitle,
-        address: draft.address.trim() || DEFAULT_COMPANY_INFO.address,
-        phone: draft.phone.trim() || DEFAULT_COMPANY_INFO.phone,
-        mobilePhone: draft.mobilePhone.trim() || DEFAULT_COMPANY_INFO.mobilePhone,
-        email: draft.email.trim() || DEFAULT_COMPANY_INFO.email,
-        ice: draft.ice.trim() || DEFAULT_COMPANY_INFO.ice,
-        rc: draft.rc.trim() || DEFAULT_COMPANY_INFO.rc,
-        ifNumber: draft.ifNumber.trim() || DEFAULT_COMPANY_INFO.ifNumber,
-        patente: draft.patente.trim() || DEFAULT_COMPANY_INFO.patente,
-        rib: draft.rib.trim() || DEFAULT_COMPANY_INFO.rib,
-        bankName: draft.bankName.trim() || DEFAULT_COMPANY_INFO.bankName,
-        logoDataUrl: draft.logoUrl === OFFICIAL_LOGO_URL ? '' : draft.logoUrl,
-        useOfficialLetterhead: draft.useOfficialLetterhead,
-        officialLetterheadUrl: draft.officialLetterheadUrl || OFFICIAL_LETTERHEAD_URL,
+        name: target.name.trim() || DEFAULT_COMPANY_INFO.name,
+        subtitle: target.subtitle.trim() || DEFAULT_COMPANY_INFO.subtitle,
+        address: target.address.trim() || DEFAULT_COMPANY_INFO.address,
+        phone: target.phone.trim() || DEFAULT_COMPANY_INFO.phone,
+        mobilePhone: target.mobilePhone.trim() || DEFAULT_COMPANY_INFO.mobilePhone,
+        email: target.email.trim() || DEFAULT_COMPANY_INFO.email,
+        ice: target.ice.trim() || DEFAULT_COMPANY_INFO.ice,
+        rc: target.rc.trim() || DEFAULT_COMPANY_INFO.rc,
+        ifNumber: target.ifNumber.trim() || DEFAULT_COMPANY_INFO.ifNumber,
+        patente: target.patente.trim() || DEFAULT_COMPANY_INFO.patente,
+        rib: target.rib.trim() || DEFAULT_COMPANY_INFO.rib,
+        bankName: target.bankName.trim() || DEFAULT_COMPANY_INFO.bankName,
+        logoDataUrl: target.logoUrl === OFFICIAL_LOGO_URL ? '' : target.logoUrl,
+        useOfficialLetterhead: target.useOfficialLetterhead,
+        officialLetterheadUrl: target.officialLetterheadUrl || OFFICIAL_LETTERHEAD_URL,
       },
     }));
     addSecurityLog(
       'Infos Entreprise modifiées',
-      `${draft.name.trim() || DEFAULT_COMPANY_INFO.name} · ICE ${draft.ice.trim()}`
+      `${target.name.trim() || DEFAULT_COMPANY_INFO.name} · ICE ${target.ice.trim()}`
     );
-    showToast("Informations de l'entreprise enregistrées et appliquées à tous les documents.", 'success');
+    showToast(
+      t(
+        "Informations de l'entreprise enregistrées et appliquées à tous les documents.",
+        'تم حفظ بيانات الشركة وتطبيقها تلقائيًا على جميع الوثائق والمطبوعات.',
+        'Company details saved and applied to all documents.'
+      ),
+      'success'
+    );
   };
 
   const executeUseOfficialLetterhead = () => {
@@ -121,9 +180,45 @@ export const CompanyPage: React.FC = () => {
       'Modèle officiel STE BELHAJ SUD NEGOCES appliqué à tous les documents'
     );
     showToast(
-      'Entête officiel STE BELHAJ SUD activé pour toutes vos Factures, Devis, BL, BC et PDF.',
+      t(
+        'Entête officiel STE BELHAJ SUD activé pour toutes vos impressions.',
+        'تم تفعيل الترويسة الرسمية لـ STE BELHAJ SUD لجميع المطبوعات.',
+        'Official STE BELHAJ SUD letterhead enabled for all prints.'
+      ),
       'success'
     );
+  };
+
+  const rows: CompanyRowDef[] = [
+    { key: 'name', label: 'Nom société', arLabel: 'اسم الشركة', displayValue: draft.name },
+    { key: 'subtitle', label: 'Activité / Mention', arLabel: 'النشاط / التسمية', displayValue: draft.subtitle },
+    { key: 'address', label: 'Adresse complète', arLabel: 'العنوان الكامل', displayValue: draft.address },
+    { key: 'mobilePhone', label: 'Tél portable', arLabel: 'الهاتف المحمول', displayValue: draft.mobilePhone, numeric: true },
+    { key: 'phone', label: 'Tél fixe', arLabel: 'الهاتف الثابت', displayValue: draft.phone, numeric: true },
+    { key: 'email', label: 'Email', arLabel: 'البريد الإلكتروني', displayValue: draft.email },
+    { key: 'rc', label: 'R.C', arLabel: 'السجل التجاري R.C', displayValue: draft.rc, numeric: true },
+    { key: 'patente', label: 'Patent', arLabel: 'الضريبة المهنية Patent', displayValue: draft.patente, numeric: true },
+    { key: 'ifNumber', label: 'I.F', arLabel: 'المعرف الضريبي I.F', displayValue: draft.ifNumber, numeric: true },
+    { key: 'ice', label: 'ICE', arLabel: 'المعرف الموحد ICE', displayValue: draft.ice, numeric: true },
+    { key: 'rib', label: 'RIB', arLabel: 'رقم الحساب البنكي RIB', displayValue: draft.rib, numeric: true },
+    { key: 'bankName', label: 'Banque / Agence', arLabel: 'البنك / الوكالة', displayValue: draft.bankName },
+  ];
+
+  const handleEditRow = (key: CompanyFieldKey) => {
+    setEditingEnabled(true);
+    setFocusedField(key);
+    window.setTimeout(() => {
+      formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      const el = formRef.current?.querySelector(`[data-field="${key}"]`) as HTMLInputElement | null;
+      el?.focus();
+    }, 60);
+  };
+
+  const handleResetField = (row: CompanyRowDef) => {
+    const updated = { ...draft, [row.key]: DEFAULT_COMPANY_INFO[row.key] };
+    setDraft(updated);
+    executeSaveCompany(updated);
+    setConfirmClearField(null);
   };
 
   const previewDoc: BusinessDocument = useMemo(
@@ -143,325 +238,345 @@ export const CompanyPage: React.FC = () => {
       ],
       subtotal: 1840,
       deliveryFee: 0,
-      tvaRate: 20,
-      tvaAmount: 368,
-      total: 2208,
+      tvaRate: state.settings.tvaRate || 20,
+      tvaAmount: Math.round(1840 * ((state.settings.tvaRate || 20) / 100) * 100) / 100,
+      total: 1840 + Math.round(1840 * ((state.settings.tvaRate || 20) / 100) * 100) / 100,
       payment: 'Virement',
       createdBy: 'Gérant',
     }),
-    [state.clients]
+    [state.clients, state.settings.tvaRate]
   );
+
+  const printableRows = printSingleRow ? [printSingleRow] : rows;
 
   if (!isOwner) {
     return (
-      <div className="mx-card p-8 text-center space-y-2">
+      <div className="mx-card p-8 text-center space-y-2 bg-white border border-[#E2EAF4]">
         <Lock className="w-8 h-8 text-[#FF7A00] mx-auto" />
-        <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white">
+        <h2 className="text-[18px] font-bold text-[#0F2A4A] dark:text-white">
           {t('Accès refusé - Propriétaire seul', 'تم رفض الوصول - المالك فقط', 'Access denied - Owner only')}
         </h2>
-        <p className="text-xs text-[#64748B]">
-          {t('Seul le Propriétaire peut modifier les informations de l’entreprise.', 'المالك فقط يمكنه تعديل بيانات الشركة.', 'Only the Owner can edit company details.')}
+        <p className="text-[13px] text-[#000000] dark:text-slate-300 leading-[1.5]">
+          {t(
+            'Seul le Propriétaire peut modifier les informations de l’entreprise.',
+            'المالك فقط يمكنه تعديل بيانات الشركة.',
+            'Only the Owner can edit company details.'
+          )}
         </p>
       </div>
     );
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5 text-[13px] leading-[1.5] text-[#000000]">
+      {/* Page Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-[28px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5] flex items-center gap-2.5">
-            <Building2 className="w-7 h-7 text-[#FF7A00]" />
-            <span>Mon Entreprise</span>
+          <h1 className="text-[18px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5] flex items-center gap-2">
+            <Building2 className="w-5 h-5 text-[#FF7A00] shrink-0" />
+            <span>{t('Mon Entreprise', 'شركتي', 'My Company')}</span>
           </h1>
-          <p className="text-xs sm:text-sm text-[#64748B] dark:text-slate-300">
-            Ces informations et ce logo s'appliquent automatiquement à l'entête, au filigrane et au pied de page de tous vos documents (Facture, Devis, BL, BC et PDF).
+          <p className="text-[13px] text-[#5A6B7A] dark:text-slate-300">
+            {t(
+              "Ces infos apparaissent automatiquement dans l'entête et le pied de page de toutes les impressions.",
+              'تظهر هذه المعلومات تلقائيًا في ترويسة وتذييل جميع المطبوعات والوثائق.',
+              'These details appear automatically in the header and footer of all printed documents.'
+            )}
           </p>
         </div>
+
         <div className="flex flex-wrap items-center gap-2">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            onChange={handleLogoChange}
+            className="hidden"
+          />
           <button
             type="button"
-            onClick={() => setConfirmLetterheadOpen(true)}
-            className="px-4 py-2.5 rounded-xl bg-[#004785] hover:bg-[#003566] text-white text-sm font-bold inline-flex items-center gap-2 shadow-sm cursor-pointer transition-colors"
+            onClick={() => fileInputRef.current?.click()}
+            className="px-3.5 py-2 rounded-xl border border-[#D6E2F0] bg-white hover:bg-[#F2F6FC] text-[#0F2A4A] text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
           >
-            <CheckCircle2 className="w-4 h-4 text-[#F5C542]" /> Utiliser cet Entête
+            <Upload className="w-4 h-4 text-[#FF7A00]" />
+            <span>{t('Changer logo', 'تغيير الشعار', 'Change Logo')}</span>
           </button>
           <button
             type="button"
-            onClick={() => setConfirmSaveOpen(true)}
-            className="mx-btn-primary px-5 py-2.5 text-sm font-bold inline-flex items-center gap-2 cursor-pointer"
+            onClick={() => {
+              setPrintSingleRow(null);
+              setPrintOpen(true);
+            }}
+            className="px-3.5 py-2 rounded-xl border border-[#D6E2F0] bg-white hover:bg-[#F2F6FC] text-[#0F2A4A] text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
           >
-            <Save className="w-4 h-4" /> Enregistrer
+            <Printer className="w-4 h-4 text-[#0F2A4A]" />
+            <span>{t('Imprimer fiche entreprise', 'طباعة بطاقة الشركة', 'Print Company Sheet')}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setEditingEnabled(true);
+              window.setTimeout(() => formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+            }}
+            className="mx-btn-primary px-4 py-2 text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>{t('Modifier les infos', 'تعديل المعلومات', 'Edit Details')}</span>
           </button>
         </div>
       </div>
 
-      {/* Official Letterhead Banner */}
-      <div className="mx-card p-4 border-2 border-[#D4A017]/50 bg-gradient-to-r from-[#004785]/[0.05] via-white to-[#F5C542]/[0.12] flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <img
-            src={OFFICIAL_LETTERHEAD_URL}
-            alt="Aperçu entête officiel"
-            className="w-12 h-16 rounded-lg border border-[#D4A017]/50 object-cover bg-white shrink-0 shadow-xs"
-          />
-          <div className="min-w-0">
-            <div className="text-sm font-bold text-[#004785] flex flex-wrap items-center gap-2">
-              <span>Modèle officiel STE BELHAJ SUD · N E G O C E S</span>
+      {/* Company Identity Card */}
+      <div className="mx-card p-5 bg-white border border-[#E2EAF4] flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-4 min-w-0">
+          <div className="w-20 h-20 rounded-xl bg-[#F2F6FC] border border-[#D6E2F0] flex items-center justify-center p-2 shrink-0 overflow-hidden">
+            <img
+              src={draft.logoUrl}
+              alt={draft.name}
+              className="mx-logo-img max-w-full max-h-full object-contain"
+            />
+          </div>
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-[18px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5]">
+                {draft.name} {draft.subtitle}
+              </h2>
               {draft.useOfficialLetterhead && (
-                <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold">
-                  Actif sur tous les documents ✓
+                <span className="px-2.5 py-0.5 rounded-full bg-[#F2F6FC] text-[#0F2A4A] border border-[#D6E2F0] text-[11px] font-semibold inline-flex items-center gap-1">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-[#FF7A00]" />
+                  {t('Actif sur toutes les impressions', 'مفعّل على جميع المطبوعات', 'Active on all prints')}
                 </span>
               )}
             </div>
-            <p className="text-xs text-[#475569]">
-              Logo officiel, vagues dorées, grand filigrane au centre et pied de page légal exact (Facture, Devis, BL, BC et PDF).
-            </p>
+            <div className="text-[13px] text-[#000000] dark:text-slate-200">{draft.address}</div>
+            <div className="text-[13px] text-[#5A6B7A] tabular-nums">
+              {draft.mobilePhone} / {draft.phone} · {draft.email}
+            </div>
           </div>
         </div>
+
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => setConfirmLetterheadOpen(true)}
-            className="px-4 py-2 rounded-xl bg-[#004785] hover:bg-[#003566] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            className="px-3.5 py-2 rounded-xl bg-[#0F2A4A] hover:bg-[#1A3A7A] text-white text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
           >
-            <CheckCircle2 className="w-3.5 h-3.5 text-[#F5C542]" /> Utiliser cet Entête
+            <CheckCircle2 className="w-4 h-4 text-[#FF7A00]" />
+            <span>{t('Appliquer entête officiel', 'تطبيق الترويسة الرسمية', 'Apply Official Header')}</span>
           </button>
+          {draft.logoUrl !== OFFICIAL_LOGO_URL && (
+            <button
+              type="button"
+              onClick={() => handleField('logoUrl', OFFICIAL_LOGO_URL)}
+              className="px-3 py-2 rounded-xl border border-[#D6E2F0] bg-white hover:bg-[#F2F6FC] text-[#0F2A4A] text-[13px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>{t('Logo par défaut', 'الشعار الافتراضي', 'Default Logo')}</span>
+            </button>
+          )}
         </div>
       </div>
 
+      {/* Complete Company Info Table */}
+      <div className="mx-card overflow-hidden bg-white border border-[#E2EAF4]">
+        <div className="px-5 py-3.5 border-b border-[#E2EAF4] flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-[18px] font-bold text-[#0F2A4A] dark:text-white">
+            {t('Informations officielles de la société', 'المعلومات الرسمية للشركة', 'Official Company Information')}
+          </h2>
+          <button
+            type="button"
+            onClick={() => {
+              setPrintSingleRow(null);
+              setPrintOpen(true);
+            }}
+            className="px-3 py-1.5 rounded-lg border border-[#D6E2F0] bg-white hover:bg-[#F2F6FC] text-[#0F2A4A] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Printer className="w-3.5 h-3.5" />
+            <span>{t('Imprimer tout', 'طباعة الكل', 'Print All')}</span>
+          </button>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-start border-collapse text-[13px]">
+            <thead>
+              <tr className="bg-[#0F2A4A] text-white">
+                <th className="py-2.5 px-4 text-start font-semibold">{t('Rubrique', 'البيان', 'Field')}</th>
+                <th className="py-2.5 px-4 text-start font-semibold">{t('Valeur officielle', 'القيمة الرسمية', 'Official Value')}</th>
+                <th className="py-2.5 px-4 text-end font-semibold">{t('Actions', 'إجراءات', 'Actions')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row, idx) => (
+                <tr
+                  key={row.key}
+                  className={`border-b border-[#E2EAF4] last:border-0 ${
+                    idx % 2 === 0 ? 'bg-white' : 'bg-[#F2F6FC]'
+                  }`}
+                >
+                  <td className="py-2.5 px-4 font-semibold text-[#0F2A4A] whitespace-nowrap">
+                    {t(row.label, row.arLabel, row.label)}
+                  </td>
+                  <td
+                    className={`py-2.5 px-4 text-[#000000] break-words ${
+                      row.numeric ? 'tabular-nums font-medium' : ''
+                    }`}
+                  >
+                    {row.displayValue || '—'}
+                  </td>
+                  <td className="py-2.5 px-4 text-end whitespace-nowrap">
+                    <div className="inline-flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleEditRow(row.key)}
+                        className="px-2.5 py-1 rounded-lg border border-[#D6E2F0] bg-white hover:bg-[#F2F6FC] text-[#0F2A4A] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Pencil className="w-3 h-3" />
+                        <span className="hidden sm:inline">{t('Modifier', 'تعديل', 'Edit')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmClearField(row)}
+                        className="px-2.5 py-1 rounded-lg border border-[#D6E2F0] bg-white hover:bg-[#FFF4E8] text-[#FF7A00] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        <span className="hidden sm:inline">{t('Supprimer', 'حذف', 'Delete')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPrintSingleRow(row);
+                          setPrintOpen(true);
+                        }}
+                        className="px-2.5 py-1 rounded-lg border border-[#D6E2F0] bg-white hover:bg-[#F2F6FC] text-[#0F2A4A] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Printer className="w-3 h-3" />
+                        <span className="hidden sm:inline">{t('Imprimer', 'طباعة', 'Print')}</span>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Form + Live Preview */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-        {/* Form */}
         <form
+          ref={formRef}
           onSubmit={(e) => {
             e.preventDefault();
             setConfirmSaveOpen(true);
           }}
-          className="xl:col-span-6 mx-card p-5 space-y-4 text-xs"
+          className="xl:col-span-6 mx-card p-5 space-y-4 bg-white border border-[#E2EAF4] text-[13px]"
         >
-          <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#E8ECF1] dark:border-white/10">
-            <h2 className="text-base font-bold text-[#0F2A4A] dark:text-white">
-              Pied de Page Facture - Infos à modifier
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#E2EAF4]">
+            <h2 className="text-[18px] font-bold text-[#0F2A4A] dark:text-white">
+              {t('Modifier les informations', 'تعديل المعلومات', 'Edit Details')}
             </h2>
-            {isDirty && (
-              <span className="px-2.5 py-0.5 rounded-full bg-[#FF7A00]/15 text-[#C2410C] text-[11px] font-bold">
-                Modifications non enregistrées
-              </span>
-            )}
-          </div>
-
-          {/* Logo upload + preview */}
-          <div className="rounded-2xl border border-[#E2EAF4] dark:border-white/10 bg-[#F8FAFD] dark:bg-white/5 p-4 flex flex-wrap items-center gap-4">
-            <div className="w-24 h-24 rounded-xl bg-white border border-[#D6E2F0] flex items-center justify-center p-2 shrink-0 overflow-hidden">
-              <img
-                src={draft.logoUrl}
-                alt={draft.name}
-                className="mx-logo-img max-w-full max-h-full object-contain"
-              />
-            </div>
-            <div className="flex-1 min-w-[180px] space-y-2">
-              <div className="font-bold text-[#0F2A4A] dark:text-white">Logo officiel</div>
-              <p className="text-[11px] text-[#64748B] dark:text-slate-300">
-                Affiché en haut à gauche et en filigrane clair au centre de chaque document.
-              </p>
-              <div className="flex flex-wrap items-center gap-2">
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*"
-                  onChange={handleLogoChange}
-                  className="hidden"
-                />
+            <div className="flex items-center gap-2">
+              {isDirty && (
+                <span className="px-2.5 py-0.5 rounded-full bg-[#FF7A00]/15 text-[#FF7A00] text-[11px] font-bold">
+                  {t('Non enregistré', 'غير محفوظ', 'Unsaved')}
+                </span>
+              )}
+              {!editingEnabled && (
                 <button
                   type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="mx-btn-outline px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  onClick={() => setEditingEnabled(true)}
+                  className="px-3 py-1 rounded-lg bg-[#0F2A4A] text-white text-xs font-semibold cursor-pointer"
                 >
-                  <Upload className="w-3.5 h-3.5 text-[#FF7A00]" /> Choisir Logo
+                  {t('Activer édition', 'تفعيل التعديل', 'Enable Editing')}
                 </button>
-                {draft.logoUrl !== OFFICIAL_LOGO_URL && (
-                  <button
-                    type="button"
-                    onClick={() => handleField('logoUrl', OFFICIAL_LOGO_URL)}
-                    className="px-3 py-2 rounded-xl border border-[#CBD5E1] text-[#475569] hover:bg-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" /> Logo par défaut
-                  </button>
-                )}
-              </div>
+              )}
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <label className="space-y-1">
-              <span className="font-bold text-[#0F2A4A] dark:text-white">Nom société</span>
-              <input
-                value={draft.name}
-                onChange={(e) => handleField('name', e.target.value)}
-                placeholder={DEFAULT_COMPANY_INFO.name}
-                className="mx-input w-full px-3 py-2 font-semibold"
-              />
-            </label>
-
-            <label className="space-y-1">
-              <span className="font-bold text-[#0F2A4A] dark:text-white">Sous-titre</span>
-              <input
-                value={draft.subtitle}
-                onChange={(e) => handleField('subtitle', e.target.value)}
-                placeholder={DEFAULT_COMPANY_INFO.subtitle}
-                className="mx-input w-full px-3 py-2"
-              />
-            </label>
-
-            <label className="space-y-1 sm:col-span-2">
-              <span className="font-bold text-[#0F2A4A] dark:text-white">Adresse</span>
-              <input
-                value={draft.address}
-                onChange={(e) => handleField('address', e.target.value)}
-                placeholder={DEFAULT_COMPANY_INFO.address}
-                className="mx-input w-full px-3 py-2"
-              />
-            </label>
-
-            <label className="space-y-1">
-              <span className="font-bold text-[#0F2A4A] dark:text-white">Tél fixe</span>
-              <input
-                value={draft.phone}
-                onChange={(e) => handleField('phone', e.target.value)}
-                placeholder={DEFAULT_COMPANY_INFO.phone}
-                className="mx-input w-full px-3 py-2 tabular-nums"
-              />
-            </label>
-
-            <label className="space-y-1">
-              <span className="font-bold text-[#0F2A4A] dark:text-white">Tél portable</span>
-              <input
-                value={draft.mobilePhone}
-                onChange={(e) => handleField('mobilePhone', e.target.value)}
-                placeholder={DEFAULT_COMPANY_INFO.mobilePhone}
-                className="mx-input w-full px-3 py-2 tabular-nums"
-              />
-            </label>
-
-            <label className="space-y-1 sm:col-span-2">
-              <span className="font-bold text-[#0F2A4A] dark:text-white">Email</span>
-              <input
-                type="email"
-                value={draft.email}
-                onChange={(e) => handleField('email', e.target.value)}
-                placeholder={DEFAULT_COMPANY_INFO.email}
-                className="mx-input w-full px-3 py-2"
-              />
-            </label>
-
-            <label className="space-y-1">
-              <span className="font-bold text-[#0F2A4A] dark:text-white">ICE</span>
-              <input
-                value={draft.ice}
-                onChange={(e) => handleField('ice', e.target.value)}
-                placeholder={DEFAULT_COMPANY_INFO.ice}
-                className="mx-input w-full px-3 py-2 tabular-nums"
-              />
-            </label>
-
-            <label className="space-y-1">
-              <span className="font-bold text-[#0F2A4A] dark:text-white">RC</span>
-              <input
-                value={draft.rc}
-                onChange={(e) => handleField('rc', e.target.value)}
-                placeholder={DEFAULT_COMPANY_INFO.rc}
-                className="mx-input w-full px-3 py-2 tabular-nums"
-              />
-            </label>
-
-            <label className="space-y-1">
-              <span className="font-bold text-[#0F2A4A] dark:text-white">IF</span>
-              <input
-                value={draft.ifNumber}
-                onChange={(e) => handleField('ifNumber', e.target.value)}
-                placeholder={DEFAULT_COMPANY_INFO.ifNumber}
-                className="mx-input w-full px-3 py-2 tabular-nums"
-              />
-            </label>
-
-            <label className="space-y-1">
-              <span className="font-bold text-[#0F2A4A] dark:text-white">Patente</span>
-              <input
-                value={draft.patente}
-                onChange={(e) => handleField('patente', e.target.value)}
-                placeholder={DEFAULT_COMPANY_INFO.patente}
-                className="mx-input w-full px-3 py-2 tabular-nums"
-              />
-            </label>
-
-            <label className="space-y-1 sm:col-span-2">
-              <span className="font-bold text-[#0F2A4A] dark:text-white">RIB</span>
-              <input
-                value={draft.rib}
-                onChange={(e) => handleField('rib', e.target.value)}
-                placeholder={DEFAULT_COMPANY_INFO.rib}
-                className="mx-input w-full px-3 py-2 tabular-nums"
-              />
-            </label>
-
-            <label className="space-y-1 sm:col-span-2">
-              <span className="font-bold text-[#0F2A4A] dark:text-white">Banque</span>
-              <input
-                value={draft.bankName}
-                onChange={(e) => handleField('bankName', e.target.value)}
-                placeholder={DEFAULT_COMPANY_INFO.bankName}
-                className="mx-input w-full px-3 py-2"
-              />
-            </label>
-          </div>
-
-          {/* Live Footer Preview directly at the bottom of the form (exact 3 lines, #0B3D91, 11px) */}
-          <div className="rounded-xl border border-[#D4A017]/60 overflow-hidden bg-white">
-            <div className="px-3 py-1.5 bg-[#0F2A4A]/[0.04] border-b border-[#E8ECF1] text-[11px] font-bold text-[#0F2A4A] flex items-center gap-1.5">
-              <Eye className="w-3.5 h-3.5 text-[#FF7A00]" />
-              <span>Aperçu en direct du pied de page (Facture / Devis / BL / BC)</span>
-            </div>
-            <div className="px-2 py-3 text-center text-[#0B3D91] font-normal bg-gradient-to-b from-[#fcd79e] via-[#ffdda4] to-[#ffe49e] text-[11px] leading-[1.35] overflow-x-auto">
-              <OfficialFooterText info={draft} />
-            </div>
-            <div className="p-2.5 border-t border-[#E8ECF1] bg-[#F8FAFD]">
-              <label className="block space-y-1">
-                <span className="text-[11px] font-bold text-[#0F2A4A]">
-                  Texte exact du pied de page (3 lignes)
+            {[
+              { key: 'name' as const, label: 'Nom société', ar: 'اسم الشركة', span: false },
+              { key: 'subtitle' as const, label: 'Sous-titre', ar: 'التسمية', span: false },
+              { key: 'address' as const, label: 'Adresse', ar: 'العنوان', span: true },
+              { key: 'mobilePhone' as const, label: 'Tél portable', ar: 'الهاتف المحمول', span: false, num: true },
+              { key: 'phone' as const, label: 'Tél fixe', ar: 'الهاتف الثابت', span: false, num: true },
+              { key: 'email' as const, label: 'Email', ar: 'البريد الإلكتروني', span: true },
+              { key: 'rc' as const, label: 'R.C', ar: 'R.C', span: false, num: true },
+              { key: 'patente' as const, label: 'Patent', ar: 'Patent', span: false, num: true },
+              { key: 'ifNumber' as const, label: 'I.F', ar: 'I.F', span: false, num: true },
+              { key: 'ice' as const, label: 'ICE', ar: 'ICE', span: false, num: true },
+              { key: 'rib' as const, label: 'RIB', ar: 'RIB', span: true, num: true },
+              { key: 'bankName' as const, label: 'Banque', ar: 'البنك', span: true },
+            ].map((field) => (
+              <label
+                key={field.key}
+                className={`space-y-1 ${field.span ? 'sm:col-span-2' : ''}`}
+              >
+                <span className="font-semibold text-[#0F2A4A]">
+                  {t(field.label, field.ar, field.label)}
                 </span>
-                <textarea
-                  readOnly
-                  rows={3}
-                  value={formatOfficialFooterThreeLines(draft).join('\n')}
-                  className="mx-input w-full px-3 py-2 text-[11px] text-[#0B3D91] leading-[1.4] resize-none"
+                <input
+                  data-field={field.key}
+                  value={draft[field.key]}
+                  readOnly={!editingEnabled && focusedField !== field.key}
+                  onFocus={() => setEditingEnabled(true)}
+                  onChange={(e) => handleField(field.key, e.target.value)}
+                  placeholder={DEFAULT_COMPANY_INFO[field.key]}
+                  className={`mx-input w-full px-3 py-2 text-[13px] text-[#000000] ${
+                    field.num ? 'tabular-nums' : ''
+                  } ${focusedField === field.key ? 'ring-2 ring-[#FF7A00]/40 border-[#FF7A00]' : ''}`}
                 />
               </label>
+            ))}
+          </div>
+
+          {/* Footer Preview (strictly site colors in UI chrome) */}
+          <div className="rounded-xl border border-[#D6E2F0] overflow-hidden bg-white">
+            <div className="px-3 py-2 bg-[#0F2A4A] text-white text-xs font-semibold flex items-center gap-1.5">
+              <Eye className="w-3.5 h-3.5 text-[#FF7A00]" />
+              <span>{t('Aperçu pied de page officiel (3 lignes)', 'معاينة التذييل الرسمي (3 أسطر)', 'Official Footer Preview (3 lines)')}</span>
+            </div>
+            <div className="px-3 py-3 text-center text-[#0F2A4A] bg-[#F2F6FC] text-[11px] leading-[1.4] overflow-x-auto">
+              <OfficialFooterText info={draft} />
+            </div>
+            <div className="p-2.5 border-t border-[#E2EAF4] bg-white">
+              <textarea
+                readOnly
+                rows={3}
+                value={formatOfficialFooterThreeLines(draft).join('\n')}
+                className="mx-input w-full px-3 py-2 text-[11px] text-[#0F2A4A] leading-[1.4] resize-none bg-[#F8FAFD]"
+              />
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-[#E8ECF1] dark:border-white/10">
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-[#E2EAF4]">
             {isDirty && (
               <button
                 type="button"
-                onClick={() => setDraft(initialInfo)}
-                className="px-4 py-2 rounded-xl border border-[#CBD5E1] text-[#0F2A4A] dark:text-white font-semibold cursor-pointer"
+                onClick={() => {
+                  setDraft(initialInfo);
+                  setFocusedField(null);
+                }}
+                className="px-4 py-2 rounded-xl border border-[#D6E2F0] bg-white hover:bg-[#F2F6FC] text-[#0F2A4A] text-[13px] font-semibold cursor-pointer"
               >
-                Annuler
+                {t('Annuler', 'إلغاء', 'Cancel')}
               </button>
             )}
             <button
               type="submit"
-              className="mx-btn-primary px-5 py-2.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              className="mx-btn-primary px-5 py-2 text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
             >
-              <Save className="w-4 h-4" /> Enregistrer
+              <Save className="w-4 h-4" />
+              <span>{t('Enregistrer', 'حفظ', 'Save')}</span>
             </button>
           </div>
         </form>
 
         {/* Live Official Letterhead Preview */}
         <div className="xl:col-span-6 space-y-2.5">
-          <div className="flex items-center gap-2 text-sm font-bold text-[#0F2A4A] dark:text-white">
+          <div className="flex items-center gap-2 text-[14px] font-bold text-[#0F2A4A] dark:text-white">
             <Eye className="w-4 h-4 text-[#FF7A00]" />
-            <span>Aperçu en direct de l'entête officiel</span>
+            <span>{t("Aperçu en direct de l'entête officiel", 'معاينة مباشرة للترويسة الرسمية', 'Live Official Letterhead Preview')}</span>
           </div>
           <OfficialDocumentSheet
             doc={previewDoc}
@@ -476,33 +591,131 @@ export const CompanyPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Official PrintLayout Modal */}
+      <PrintLayout
+        isOpen={printOpen}
+        onClose={() => {
+          setPrintOpen(false);
+          setPrintSingleRow(null);
+        }}
+        title={printSingleRow ? `Fiche Entreprise — ${printSingleRow.label}` : `Fiche Entreprise — ${draft.name} ${draft.subtitle}`}
+        pageCountLabel="Page 1 / 1"
+      >
+        <PrintLayoutSheet
+          company={draft}
+          pageNumber={1}
+          totalPages={1}
+          headerLeft={`${draft.name} ${draft.subtitle}`}
+          title="FICHE OFFICIELLE DE L'ENTREPRISE"
+          subtitle={`${draft.address} · ICE : ${draft.ice}`}
+          showSignatures
+          leftSignatureLabel="Cachet & Signature · الختم والتوقيع"
+          rightSignatureLabel={`Direction ${draft.name} · الإدارة`}
+        >
+          <div className="space-y-3 text-[12px]">
+            <div className="flex items-center gap-4 pb-2 border-b border-[#D6E2F0]">
+              <img
+                src={draft.logoUrl}
+                alt={draft.name}
+                className="w-16 h-16 object-contain"
+              />
+              <div>
+                <div className="text-[16px] font-bold text-[#0F2A4A]">
+                  {draft.name} {draft.subtitle}
+                </div>
+                <div className="text-[11px] text-[#000000]">{draft.address}</div>
+                <div className="text-[11px] text-[#000000] tabular-nums">
+                  {draft.mobilePhone} / {draft.phone} · {draft.email}
+                </div>
+              </div>
+            </div>
+
+            <table className="w-full border-collapse text-[11.5px]">
+              <thead>
+                <tr className="bg-[#0F2A4A] text-white">
+                  <th className="py-1.5 px-3 text-start border border-[#0F2A4A]">Rubrique</th>
+                  <th className="py-1.5 px-3 text-start border border-[#0F2A4A]">Valeur officielle</th>
+                </tr>
+              </thead>
+              <tbody>
+                {printableRows.map((row, idx) => (
+                  <tr
+                    key={row.key}
+                    style={{ backgroundColor: idx % 2 === 0 ? 'transparent' : 'rgba(242, 246, 252, 0.6)' }}
+                  >
+                    <td className="py-1.5 px-3 font-bold border border-[#CBD5E1] text-[#0F2A4A] w-[35%]">
+                      {row.label}
+                    </td>
+                    <td className="py-1.5 px-3 border border-[#CBD5E1] text-[#000000] tabular-nums">
+                      {row.displayValue}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </PrintLayoutSheet>
+      </PrintLayout>
+
       <ConfirmActionModal
         open={confirmSaveOpen}
         variant="primary"
-        title="Modifier les informations de l'entreprise ?"
-        message="Es-tu sûr de vouloir modifier les informations de l'entreprise ?"
-        details={`${draft.name} · ${draft.address} · ICE : ${draft.ice}`}
-        cancelLabel="Annuler"
-        confirmLabel="Oui, Enregistrer"
+        title={t("Modifier les informations de l'entreprise ?", 'تعديل معلومات الشركة؟', 'Update company details?')}
+        message={t(
+          "Ces informations seront appliquées automatiquement à l'entête et au pied de page de toutes les impressions.",
+          'سيتم تطبيق هذه المعلومات تلقائيًا على ترويسة وتذييل جميع المطبوعات.',
+          'These details will apply automatically to all printed headers and footers.'
+        )}
+        details={`${draft.name} ${draft.subtitle} · ${draft.address} · ICE : ${draft.ice}`}
+        cancelLabel={t('Annuler', 'إلغاء', 'Cancel')}
+        confirmLabel={t('Oui, Enregistrer', 'نعم، حفظ', 'Yes, Save')}
         onCancel={() => setConfirmSaveOpen(false)}
         onConfirm={() => {
           executeSaveCompany();
           setConfirmSaveOpen(false);
+          setEditingEnabled(false);
+          setFocusedField(null);
         }}
       />
 
       <ConfirmActionModal
         open={confirmLetterheadOpen}
         variant="primary"
-        title="Utiliser cet entête officiel ?"
-        message="Es-tu sûr de vouloir appliquer exactement l'entête officiel STE BELHAJ SUD · NEGOCES à toutes vos Factures, Devis, BL, BC et PDF ?"
+        title={t('Appliquer cet entête officiel ?', 'تطبيق الترويسة الرسمية؟', 'Apply official letterhead?')}
+        message={t(
+          "Voulez-vous appliquer les informations officielles STE BELHAJ SUD NEGOCES à toutes vos impressions ?",
+          'هل تريد تطبيق المعلومات الرسمية STE BELHAJ SUD NEGOCES على جميع المطبوعات؟',
+          'Apply official STE BELHAJ SUD NEGOCES letterhead to all prints?'
+        )}
         details="Vos produits, clients, ventes, documents et stock existants ne seront pas modifiés."
-        cancelLabel="Annuler"
-        confirmLabel="Oui, Utiliser cet Entête"
+        cancelLabel={t('Annuler', 'إلغاء', 'Cancel')}
+        confirmLabel={t('Oui, Appliquer', 'نعم، تطبيق', 'Yes, Apply')}
         onCancel={() => setConfirmLetterheadOpen(false)}
         onConfirm={() => {
           executeUseOfficialLetterhead();
           setConfirmLetterheadOpen(false);
+        }}
+      />
+
+      <ConfirmActionModal
+        open={Boolean(confirmClearField)}
+        variant="danger"
+        title={t('Réinitialiser ce champ ?', 'إعادة تعيين هذا الحقل؟', 'Reset this field?')}
+        message={
+          confirmClearField
+            ? t(
+                `Voulez-vous réinitialiser « ${confirmClearField.label} » à sa valeur officielle par défaut ?`,
+                `هل تريد إعادة تعيين « ${confirmClearField.arLabel} » إلى القيمة الرسمية الافتراضية؟`,
+                `Reset "${confirmClearField.label}" to its default official value?`
+              )
+            : ''
+        }
+        details={confirmClearField ? `${DEFAULT_COMPANY_INFO[confirmClearField.key]}` : undefined}
+        cancelLabel={t('Annuler', 'إلغاء', 'Cancel')}
+        confirmLabel={t('Oui, Réinitialiser', 'نعم، إعادة التعيين', 'Yes, Reset')}
+        onCancel={() => setConfirmClearField(null)}
+        onConfirm={() => {
+          if (confirmClearField) handleResetField(confirmClearField);
         }}
       />
     </div>

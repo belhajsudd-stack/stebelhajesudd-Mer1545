@@ -14,6 +14,8 @@ import { Client, ClientPaymentPreference, ClientType } from '../types';
 import { todayDate } from './Brand';
 import { DiscardConfirmDialog, ModalCloseButton, ModalPortal } from './ModalPortal';
 import { getClientInitials } from '../utils/clientUtils';
+import { estimateDistanceFromAgadir, getEffectiveDeliveryZones } from '../utils/deliveryPricing';
+import { useApp } from '../store';
 
 const CLIENT_TYPES: ClientType[] = [
   'Garage',
@@ -42,6 +44,7 @@ export interface ClientFormValues {
   city: string;
   district: string;
   address: string;
+  distanceFromAgadirKm: string;
   photo: string;
   ice: string;
   rc: string;
@@ -68,9 +71,10 @@ const buildInitialValues = (client?: Client | null): ClientFormValues => {
       whatsapp: '',
       phone2: '',
       email: '',
-      city: 'Marrakech',
+      city: 'Agadir Centre',
       district: '',
       address: '',
+      distanceFromAgadirKm: '5',
       photo: '',
       ice: '',
       rc: '',
@@ -100,6 +104,10 @@ const buildInitialValues = (client?: Client | null): ClientFormValues => {
     city: client.city || '',
     district: client.district || '',
     address: client.address || '',
+    distanceFromAgadirKm:
+      client.distanceFromAgadirKm !== undefined && Number.isFinite(client.distanceFromAgadirKm)
+        ? String(client.distanceFromAgadirKm)
+        : String(estimateDistanceFromAgadir(undefined, client.city || '')),
     photo: client.photo || '',
     ice: client.ice || '',
     rc: client.rc || '',
@@ -131,6 +139,11 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
   onClose,
   onSave,
 }) => {
+  const { state } = useApp();
+  const effectiveZones = useMemo(
+    () => getEffectiveDeliveryZones(state.settings.deliveryZones),
+    [state.settings.deliveryZones]
+  );
   const initialValues = useMemo(() => buildInitialValues(initialClient), [initialClient]);
   const [values, setValues] = useState<ClientFormValues>(initialValues);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -233,6 +246,10 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
         city: values.city.trim(),
         district: values.district.trim() || undefined,
         address: values.address.trim(),
+        distanceFromAgadirKm:
+          values.distanceFromAgadirKm.trim() === ''
+            ? undefined
+            : Math.max(0, Number(values.distanceFromAgadirKm) || 0),
         photo: values.photo.trim() || undefined,
         ice: values.ice.trim() || undefined,
         rc: values.rc.trim() || undefined,
@@ -261,6 +278,10 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
       city: values.city.trim(),
       district: values.district.trim() || undefined,
       address: values.address.trim(),
+      distanceFromAgadirKm:
+        values.distanceFromAgadirKm.trim() === ''
+          ? undefined
+          : Math.max(0, Number(values.distanceFromAgadirKm) || 0),
       photo: values.photo.trim() || undefined,
       ice: values.ice.trim() || undefined,
       rc: values.rc.trim() || undefined,
@@ -522,21 +543,55 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
                     Ville
                   </label>
                   <input
+                    list="delivery-zones-city-list"
                     value={values.city}
-                    onChange={(e) => setField('city', e.target.value)}
-                    placeholder="Ex: Marrakech"
+                    onChange={(e) => {
+                      const nextCity = e.target.value;
+                      const matched = effectiveZones.find(
+                        (z) => z.city.toLowerCase() === nextCity.trim().toLowerCase()
+                      );
+                      const autoKm = matched
+                        ? Math.max(0, Number(matched.defaultDistanceKm) || 0)
+                        : estimateDistanceFromAgadir(effectiveZones, nextCity);
+                      setValues((prev) => ({
+                        ...prev,
+                        city: nextCity,
+                        distanceFromAgadirKm: matched || autoKm > 0 ? String(autoKm) : prev.distanceFromAgadirKm,
+                      }));
+                    }}
+                    placeholder="Ex: Agadir Centre, Inezgane, Guelmim..."
                     className="mx-input w-full px-3.5 py-2.5 text-sm rounded-[12px]"
                   />
+                  <datalist id="delivery-zones-city-list">
+                    {effectiveZones.map((z) => (
+                      <option key={z.id} value={z.city} />
+                    ))}
+                  </datalist>
                 </div>
 
                 <div className="space-y-1">
+                  <label className="block text-xs font-bold text-[#0F2A4A] dark:text-white">
+                    Distance (Km) depuis Agadir
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="1"
+                    value={values.distanceFromAgadirKm}
+                    onChange={(e) => setField('distanceFromAgadirKm', e.target.value)}
+                    placeholder="Ex: 15"
+                    className="mx-input w-full px-3.5 py-2.5 text-sm rounded-[12px] tabular-nums"
+                  />
+                </div>
+
+                <div className="space-y-1 sm:col-span-2">
                   <label className="block text-xs font-bold text-[#0F2A4A] dark:text-white">
                     Quartier
                   </label>
                   <input
                     value={values.district}
                     onChange={(e) => setField('district', e.target.value)}
-                    placeholder="Ex: Sidi Ghanem"
+                    placeholder="Ex: Talborjt, Dakhla, Zone Industrielle..."
                     className="mx-input w-full px-3.5 py-2.5 text-sm rounded-[12px]"
                   />
                 </div>
@@ -548,7 +603,7 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
                   <input
                     value={values.address}
                     onChange={(e) => setField('address', e.target.value)}
-                    placeholder="Ex: Zone Industrielle Sidi Ghanem, Rue 12, Lot 19"
+                    placeholder="Ex: Avenue Hassan II, Immeuble B, Lot 19"
                     className="mx-input w-full px-3.5 py-2.5 text-sm rounded-[12px]"
                   />
                 </div>

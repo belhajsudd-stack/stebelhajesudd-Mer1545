@@ -42,8 +42,8 @@
   }
 
   .dark body {
-    background: linear-gradient(180deg, #0D1E40 0%, #132A57 65%);
-    color: #F2F6FC;
+    background: linear-gradient(180deg, #000000 0%, #0A2547 35%, #0F4A82 70%, #1B8FE0 100%) fixed;
+    color: #FFFFFF;
   }
 
   h1, .mx-page-title {
@@ -153,7 +153,7 @@
 
   .dark table thead th,
   .dark .mx-label {
-    color: #CBD5E1;
+    color: #FFFFFF;
   }
 }
 
@@ -163,7 +163,7 @@
   }
 
   .dark .mx-canvas {
-    background: linear-gradient(180deg, #0D1E40 0%, #132A57 65%);
+    background: linear-gradient(180deg, #000000 0%, #0A2547 35%, #0F4A82 70%, #1B8FE0 100%) fixed;
   }
 
   .mx-card {
@@ -174,9 +174,10 @@
   }
 
   .dark .mx-card {
-    background-color: #163063;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    box-shadow: 0 14px 34px -18px rgba(0, 0, 0, 0.5);
+    background-color: rgba(15, 58, 102, 0.86);
+    border: 1px solid #1B8FE0;
+    backdrop-filter: blur(8px);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
   }
 
   .mx-btn-primary {
@@ -224,9 +225,15 @@
   }
 
   .dark .mx-btn-outline {
-    background: #1A3A7A;
+    background: #1466A8;
+    color: #D6EEFF;
+    border-color: #2FA8F0;
+  }
+
+  .dark .mx-btn-outline:hover:not(:disabled) {
+    background: #1B8FE0;
     color: #FFFFFF;
-    border-color: rgba(255, 255, 255, 0.25);
+    border-color: #2FA8F0;
   }
 
   .mx-input {
@@ -244,9 +251,14 @@
   }
 
   .dark .mx-input {
-    background: #0F2349;
-    border-color: rgba(255, 255, 255, 0.22);
+    background: #1466A8;
+    border-color: #2FA8F0;
     color: #FFFFFF;
+  }
+
+  .dark .mx-input:focus {
+    border-color: #FF7A00;
+    box-shadow: 0 0 0 2px rgba(255, 122, 0, 0.3);
   }
 
   .logo img,
@@ -266,8 +278,334 @@
 }
 
 .dark .mx-star-wallpaper {
-  background-image: url("data:image/svg+xml,%3Csvg width='80' height='80' viewBox='0 0 80 80' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23FFFFFF' stroke-width='0.7'%3E%3Cpath d='M40 0 L52 28 L80 40 L52 52 L40 80 L28 52 L0 40 L28 28 Z'/%3E%3Cpath d='M40 16 L47 33 L64 40 L47 47 L40 64 L33 47 L16 40 L33 33 Z'/%3E%3Ccircle cx='40' cy='40' r='5'/%3E%3C/g%3E%3C/svg%3E");
-  opacity: 0.05;
+  opacity: 0 !important;
+  display: none !important;
+}
+
+/* =====================================================================
+   GRADIENT DARK MODE (exact user reference image) — Screen only!
+   Never touches Light Mode and never alters physical Print output.
+   Palette:
+     - Page BG:          linear-gradient(180deg, #000000 0%, #0A2547 35%, #0F4A82 70%, #1B8FE0 100%)
+     - Header / Sidebar: #0A2547
+     - Cards / Modals:   rgba(15, 58, 102, 0.86) (#0F3A66 translucent)
+     - Table Header:     #0A2547
+     - Table Rows:       #0F3A66 / #124A82
+     - Inputs / Buttons: #1466A8 (border #2FA8F0)
+     - Borders:          #1B8FE0
+     - Primary Text:     #FFFFFF
+     - Secondary Text:   #C7E6FF
+     - Brand Orange:     #FF7A00 (unchanged, white text)
+   ===================================================================== */
+@media screen {
+  html.dark,
+  html.dark body {
+    background: linear-gradient(180deg, #000000 0%, #0A2547 35%, #0F4A82 70%, #1B8FE0 100%) fixed !important;
+    background-attachment: fixed !important;
+    color: #FFFFFF !important;
+    color-scheme: dark;
+  }
+
+  .dark .mx-canvas {
+    background: linear-gradient(180deg, #000000 0%, #0A2547 35%, #0F4A82 70%, #1B8FE0 100%) fixed !important;
+    background-attachment: fixed !important;
+  }
+
+  /* Header "STE BELHAJ SUD" & Sidebar Drawer -> #0A2547, text #FFFFFF */
+  .dark header,
+  .dark aside#main-hamburger-menu {
+    background: #0A2547 !important;
+    background-color: #0A2547 !important;
+    border-color: #1B8FE0 !important;
+    color: #FFFFFF !important;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.45) !important;
+  }
+
+  .dark aside#main-hamburger-menu {
+    backdrop-filter: none !important;
+  }
+
+  .dark aside#main-hamburger-menu nav button:not([class*="bg-[#FF7A00]"]) {
+    background-color: transparent !important;
+    color: #FFFFFF !important;
+  }
+
+  .dark aside#main-hamburger-menu nav button:not([class*="bg-[#FF7A00]"]):hover {
+    background-color: #0F4A82 !important;
+    color: #FFFFFF !important;
+  }
+
+  .dark aside#main-hamburger-menu nav button:not([class*="bg-[#FF7A00]"]) svg {
+    color: #C7E6FF !important;
+  }
+
+  .dark aside#main-hamburger-menu nav button[class*="bg-[#FF7A00]"] {
+    background-color: #FF7A00 !important;
+    color: #FFFFFF !important;
+  }
+
+  .dark aside#main-hamburger-menu nav button[class*="bg-[#FF7A00]"] svg {
+    color: #FFFFFF !important;
+  }
+
+  .dark aside#main-hamburger-menu input {
+    background-color: #1466A8 !important;
+    border-color: #2FA8F0 !important;
+    color: #FFFFFF !important;
+  }
+
+  .dark aside#main-hamburger-menu input::placeholder {
+    color: #C7E6FF !important;
+  }
+
+  .dark header span,
+  .dark header div {
+    color: #FFFFFF;
+  }
+
+  .dark header button:not(.bg-\[\#FF7A00\]):not([class*="bg-[#FF7A00]"]):not([class*="bg-[#FFF4E8]"]) {
+    background-color: #1466A8 !important;
+    border-color: #2FA8F0 !important;
+    color: #FFFFFF !important;
+  }
+
+  .dark header button:not(.bg-\[\#FF7A00\]):not([class*="bg-[#FF7A00]"]):hover {
+    background-color: #1B8FE0 !important;
+  }
+
+  /* Cards, panels, modals, popups -> translucent #0F3A66 letting gradient show through */
+  .dark .mx-card,
+  .dark :is(.bg-white, .bg-\[\#FFFFFF\], .bg-\[\#FFFFFF\]\/95, .bg-\[\#FFFFFF\]\/90):not(.print-only-sheet):not(.print-page):not(.print-only-sheet *):not(.print-page *):not(button.bg-white\/20) {
+    background-color: rgba(15, 58, 102, 0.86) !important;
+    backdrop-filter: blur(8px);
+    color: #FFFFFF;
+  }
+
+  /* Modals stay slightly stronger for crisp readability */
+  .dark [role="dialog"] > form,
+  .dark [role="alertdialog"] > div {
+    background-color: #0F3A66 !important;
+    border-color: #1B8FE0 !important;
+  }
+
+  /* Navy/dark surfaces -> #0A2547 */
+  .dark :is(
+    .bg-\[\#0F2A4A\],
+    .bg-\[\#1A3A7A\],
+    .bg-\[\#163063\],
+    .bg-\[\#0F2349\],
+    .bg-\[\#0D1E40\],
+    .bg-\[\#132A57\],
+    .dark\:bg-\[\#163063\],
+    .dark\:bg-\[\#0F2349\],
+    .dark\:bg-\[\#0F2349\]\/60
+  ):not(.print-only-sheet):not(.print-page):not(.print-only-sheet *):not(.print-page *) {
+    background-color: #0A2547 !important;
+    color: #FFFFFF !important;
+  }
+
+  .dark :is(
+    .bg-\[\#0F2A4A\]\/55,
+    .bg-\[\#0F2A4A\]\/60,
+    .bg-\[\#0F2A4A\]\/65,
+    .bg-\[\#0F2A4A\]\/70,
+    .bg-\[\#0F172A\]\/35,
+    .bg-\[\#0F172A\]\/50
+  ) {
+    background-color: rgba(5, 11, 20, 0.72) !important;
+  }
+
+  /* Subtle wells / secondary panels -> #1466A8 (exclude print paper) */
+  .dark :is(
+    .bg-\[\#F2F6FC\],
+    .bg-\[\#F8FAFD\],
+    .bg-\[\#F8FAFC\],
+    .bg-\[\#F1F5F9\],
+    .bg-\[\#EEF3FA\],
+    .bg-\[\#EBF2FA\],
+    .bg-\[\#E8ECF1\],
+    .bg-\[\#E8F0FA\],
+    .bg-\[\#E2EAF4\],
+    .bg-\[\#F2F4F7\],
+    .bg-\[\#DCE7F4\],
+    .bg-\[\#DCE3EC\],
+    .bg-slate-50,
+    .bg-slate-100,
+    .bg-gray-50,
+    .bg-gray-100
+  ):not(.print-only-sheet):not(.print-page):not(.print-only-sheet *):not(.print-page *) {
+    background-color: #1466A8 !important;
+    color: #FFFFFF;
+  }
+
+  /* Soft orange tint surfaces */
+  .dark :is(.bg-\[\#FFF4E8\], .bg-\[\#FFF4E8\]\/70, .bg-\[\#FFF4E8\]\/60, .bg-\[\#FFF7ED\]):not(.print-only-sheet *):not(.print-page *) {
+    background-color: rgba(255, 122, 0, 0.24) !important;
+    color: #FFFFFF !important;
+  }
+
+  /* Inputs, selects, textareas -> #1466A8, text #FFFFFF, border #2FA8F0 */
+  .dark :is(input, select, textarea):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(.print-only-sheet *):not(.print-page *) {
+    background-color: #1466A8 !important;
+    border-color: #2FA8F0 !important;
+    color: #FFFFFF !important;
+  }
+
+  .dark :is(input, textarea)::placeholder {
+    color: #C7E6FF !important;
+    opacity: 0.85;
+  }
+
+  .dark select option {
+    background-color: #0A2547 !important;
+    color: #FFFFFF !important;
+  }
+
+  /* Checkboxes orange when checked */
+  .dark input[type="checkbox"] {
+    accent-color: #FF7A00;
+  }
+
+  /* Inactive buttons -> #1466A8 bg, #D6EEFF text, #2FA8F0 border */
+  .dark button:not([class*="bg-[#FF7A00]"]):not(.mx-btn-primary):not([class*="bg-[#E86E00]"]):not(.print-only-sheet *):not(.print-page *) {
+    color: #D6EEFF;
+  }
+
+  .dark button.bg-white:not([class*="bg-[#FF7A00]"]),
+  .dark button.bg-\[\#F2F6FC\]:not([class*="bg-[#FF7A00]"]) {
+    background-color: #1466A8 !important;
+    border-color: #2FA8F0 !important;
+    color: #D6EEFF !important;
+  }
+
+  .dark button.bg-white:not([class*="bg-[#FF7A00]"]):hover,
+  .dark button.bg-\[\#F2F6FC\]:not([class*="bg-[#FF7A00]"]):hover {
+    background-color: #1B8FE0 !important;
+    color: #FFFFFF !important;
+  }
+
+  /* Borders everywhere -> #1B8FE0 (keep orange borders orange!) */
+  .dark :is(
+    .border-\[\#E2EAF4\],
+    .border-\[\#E5EBF2\],
+    .border-\[\#D6E2F0\],
+    .border-\[\#C7D6EA\],
+    .border-\[\#E8ECF1\],
+    .border-\[\#E2E8F0\],
+    .border-\[\#D5DCE6\],
+    .border-\[\#CBD5E1\],
+    .border-\[\#DCE7F4\],
+    .border-\[\#0F2A4A\],
+    .border-\[\#1A3A7A\],
+    .border-slate-200,
+    .border-slate-300,
+    .border-gray-200,
+    .border-gray-300,
+    .border-white\/10,
+    .border-white\/15,
+    .border-white\/20,
+    .border-white\/25
+  ):not(.print-only-sheet):not(.print-page):not(.print-only-sheet *):not(.print-page *) {
+    border-color: #1B8FE0 !important;
+  }
+
+  /* Tables: #0A2547 header, #0F3A66 / #124A82 alternating rows, white text */
+  .dark table:not(.print-only-sheet table):not(.print-page table) {
+    background-color: #0F3A66 !important;
+    color: #FFFFFF !important;
+  }
+
+  .dark table:not(.print-only-sheet table):not(.print-page table) thead tr {
+    background-color: #0A2547 !important;
+  }
+
+  .dark table:not(.print-only-sheet table):not(.print-page table) thead th {
+    background-color: #0A2547 !important;
+    color: #FFFFFF !important;
+    border-color: #1B8FE0 !important;
+  }
+
+  .dark table:not(.print-only-sheet table):not(.print-page table) tbody tr:nth-child(odd) {
+    background-color: #0F3A66 !important;
+  }
+
+  .dark table:not(.print-only-sheet table):not(.print-page table) tbody tr:nth-child(even) {
+    background-color: #124A82 !important;
+  }
+
+  .dark table:not(.print-only-sheet table):not(.print-page table) tbody tr:hover {
+    background-color: #1466A8 !important;
+  }
+
+  .dark table:not(.print-only-sheet table):not(.print-page table) tbody td {
+    border-color: #1B8FE0 !important;
+    color: #FFFFFF;
+  }
+
+  /* Primary texts & bold titles -> #FFFFFF */
+  .dark :is(
+    .text-\[\#0F2A4A\],
+    .text-\[\#000000\],
+    .text-\[\#1A3A7A\],
+    .text-\[\#0F172A\],
+    .text-\[\#1E293B\],
+    .text-\[\#111827\],
+    .text-\[\#334155\],
+    .text-black,
+    .text-slate-900,
+    .text-slate-800,
+    .text-gray-900,
+    .text-gray-800
+  ):not([class*="bg-[#FF7A00]"]):not(.print-only-sheet *):not(.print-page *) {
+    color: #FFFFFF !important;
+  }
+
+  /* Secondary text / labels -> #C7E6FF */
+  .dark :is(
+    .text-\[\#5A6B7A\],
+    .text-\[\#475569\],
+    .text-\[\#64748B\],
+    .text-\[\#777777\],
+    .text-slate-600,
+    .text-slate-500,
+    .text-slate-400,
+    .text-gray-600,
+    .text-gray-500,
+    .text-gray-400
+  ):not([class*="bg-[#FF7A00]"]):not(.print-only-sheet *):not(.print-page *) {
+    color: #C7E6FF !important;
+  }
+
+  /* Keep Brand Orange #FF7A00 crisp everywhere with white text! */
+  .dark :is(.bg-\[\#FF7A00\], .bg-\[\#FF7A00\]\/85, .bg-\[\#FF7A00\]\/90, .mx-btn-primary) {
+    background-color: #FF7A00 !important;
+    border-color: #FF7A00 !important;
+    color: #FFFFFF !important;
+  }
+
+  .dark :is(.bg-\[\#FF7A00\], .mx-btn-primary):hover:not(:disabled) {
+    background-color: #E86E00 !important;
+    border-color: #E86E00 !important;
+    color: #FFFFFF !important;
+  }
+
+  .dark :is(.bg-\[\#FF7A00\], .mx-btn-primary) * {
+    color: #FFFFFF !important;
+  }
+
+  .dark .text-\[\#FF7A00\]:not([class*="bg-[#FF7A00]"]) {
+    color: #FF7A00 !important;
+  }
+
+  .dark .border-\[\#FF7A00\] {
+    border-color: #FF7A00 !important;
+  }
+
+  /* Print Preview paper sheets MUST stay crisp white paper */
+  .dark :is(.print-only-sheet, .print-page) {
+    background-color: #FFFFFF !important;
+    color: #111827 !important;
+  }
 }
 
 ::-webkit-scrollbar {
@@ -277,6 +615,9 @@
 ::-webkit-scrollbar-thumb {
   background: rgba(26, 58, 122, 0.25);
   border-radius: 9999px;
+}
+.dark ::-webkit-scrollbar-thumb {
+  background: #1B8FE0;
 }
 ::-webkit-scrollbar-track {
   background: transparent;

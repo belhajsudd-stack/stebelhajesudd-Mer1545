@@ -53,6 +53,13 @@ import {
 import { ProductImage, formatMAD, nowTimestamp, todayDate } from '../components/Brand';
 import { AiInsightsPanel } from '../components/AiInsightsPanel';
 import { ProductFormModal } from '../components/ProductFormModal';
+import {
+  computeDeliveryFee,
+  estimateDistanceFromAgadir,
+  findZoneForCity,
+  getEffectiveDeliveryMode,
+  getEffectiveDeliveryZones,
+} from '../utils/deliveryPricing';
 import { BulkImportModal } from '../components/BulkImportModal';
 import { ModalCloseButton, ModalPortal } from '../components/ModalPortal';
 import { ConfirmActionModal } from '../components/ConfirmActionModal';
@@ -2057,7 +2064,26 @@ export const SalesPage: React.FC = () => {
   );
   const [isInvoiceDirty, setIsInvoiceDirty] = useState(false);
   const [invoiceError, setInvoiceError] = useState<string | null>(null);
-  const [city, setCity] = useState('Marrakech Centre');
+  const activeDeliveryZones = useMemo(
+    () => getEffectiveDeliveryZones(state.settings.deliveryZones),
+    [state.settings.deliveryZones]
+  );
+  const deliveryMode = getEffectiveDeliveryMode(state.settings);
+  const [city, setCity] = useState<string>(() => {
+    const zones = getEffectiveDeliveryZones(state.settings.deliveryZones);
+    const firstClient = state.clients[0];
+    if (firstClient?.city) {
+      const m = findZoneForCity(zones, firstClient.city);
+      if (m) return m.city;
+    }
+    return zones[0]?.city || 'Agadir Centre';
+  });
+  const [deliveryDistanceKm, setDeliveryDistanceKm] = useState<string>(() => {
+    const zones = getEffectiveDeliveryZones(state.settings.deliveryZones);
+    const firstClient = state.clients[0];
+    const km = firstClient?.distanceFromAgadirKm ?? estimateDistanceFromAgadir(zones, firstClient?.city || 'Agadir Centre');
+    return String(km || 5);
+  });
   const [scanCode, setScanCode] = useState('');
   const [plafondBlock, setPlafondBlock] = useState<string | null>(null);
   const [detailSale, setDetailSale] = useState<Sale | null>(null);
@@ -2180,18 +2206,27 @@ export const SalesPage: React.FC = () => {
     if (targetClient.preferredPayment === 'Crédit') setPayment('Crédit');
     else if (targetClient.preferredPayment === 'Virement') setPayment('Virement');
     else if (targetClient.preferredPayment === 'Espèces') setPayment('Espèces');
-    const matchedZone = state.settings.deliveryZones.find((z) =>
-      z.city.toLowerCase().includes(targetClient.city.toLowerCase())
-    );
+    const matchedZone = findZoneForCity(activeDeliveryZones, targetClient.city);
     if (matchedZone) setCity(matchedZone.city);
+    const nextDist = targetClient.distanceFromAgadirKm ?? estimateDistanceFromAgadir(activeDeliveryZones, targetClient.city);
+    setDeliveryDistanceKm(String(nextDist));
     showToast(`Nouvelle vente pour : ${targetClient.name}`, 'info');
-  }, [focusTarget, state.clients, state.settings.deliveryZones, clearFocusTarget, showToast]);
+  }, [focusTarget, state.clients, activeDeliveryZones, clearFocusTarget, showToast]);
 
   const selectedClient = state.clients.find((c) => c.id === clientId);
   const subtotal = useMemo(() => cart.reduce((a, it) => a + it.qty * it.unitSalePrice, 0), [cart]);
   const costTotal = useMemo(() => cart.reduce((a, it) => a + it.qty * it.unitPurchasePrice, 0), [cart]);
-  const zone = state.settings.deliveryZones.find((z) => z.city === city);
-  const deliveryFee = subtotal === 0 ? 0 : subtotal >= state.settings.freeDeliveryThreshold ? 0 : zone?.price || 0;
+  const deliveryCalc = useMemo(
+    () =>
+      computeDeliveryFee({
+        settings: state.settings,
+        subtotal,
+        zoneCity: city,
+        distanceKm: Number(deliveryDistanceKm) || 0,
+      }),
+    [state.settings, subtotal, city, deliveryDistanceKm]
+  );
+  const deliveryFee = deliveryCalc.fee;
   const tva = state.settings.tvaEnabled ? Math.round(subtotal * (state.settings.tvaRate / 100)) : 0;
   const total = subtotal + deliveryFee + tva;
   const profit = subtotal - costTotal;
@@ -2728,7 +2763,22 @@ export const SalesPage: React.FC = () => {
           <div className="space-y-2.5 text-xs">
             <label className="block space-y-1">
               <span className="font-semibold text-[#000000]">{t('Client', 'العميل', 'Client')}</span>
-              <select value={clientId} onChange={(e) => { setClientId(e.target.value); setPlafondBlock(null); }} className="mx-input w-full px-3 py-2">
+              <select
+                value={clientId}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  setClientId(nextId);
+                  setPlafondBlock(null);
+                  const found = state.clients.find((c) => c.id === nextId);
+                  if (found) {
+                    const matched = findZoneForCity(activeDeliveryZones, found.city);
+                    if (matched) setCity(matched.city);
+                    const dist = found.distanceFromAgadirKm ?? estimateDistanceFromAgadir(activeDeliveryZones, found.city);
+                    setDeliveryDistanceKm(String(dist));
+                  }
+                }}
+                className="mx-input w-full px-3 py-2"
+              >
                 {state.clients.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name} ({t('Dette', 'الدين', 'Debt')}: {c.debt}/{c.creditLimit} {t('DH', 'د.م', 'MAD')})
@@ -2736,14 +2786,62 @@ export const SalesPage: React.FC = () => {
                 ))}
               </select>
             </label>
+
             <label className="block space-y-1">
-              <span className="font-semibold text-[#000000]">{t('Livraison', 'التوصيل', 'Delivery')}</span>
-              <select value={city} onChange={(e) => setCity(e.target.value)} className="mx-input w-full px-3 py-2">
-                {state.settings.deliveryZones.map((z) => (
-                  <option key={z.id} value={z.city}>{z.city} ({z.price} {t('DH', 'د.م', 'MAD')})</option>
+              <span className="font-semibold text-[#000000] flex items-center justify-between gap-2">
+                <span>{t('Ville / Zone de livraison', 'المدينة / منطقة التوصيل', 'Delivery City / Zone')}</span>
+                <span className="text-[10px] font-bold text-[#FF7A00]">
+                  {deliveryMode === 'fixed'
+                    ? t('Zone Fixe', 'منطقة ثابتة', 'Fixed Zone')
+                    : deliveryMode === 'km'
+                      ? t('Par Kilomètre', 'حسب الكيلومتر', 'Per Km')
+                      : t('Hybride Zone + Km', 'هجين منطقة + كم', 'Hybrid')}
+                </span>
+              </span>
+              <select
+                value={city}
+                onChange={(e) => {
+                  const nextCity = e.target.value;
+                  setCity(nextCity);
+                  const matched = activeDeliveryZones.find((z) => z.city === nextCity);
+                  const zDist = matched
+                    ? Math.max(0, Number(matched.defaultDistanceKm) || 0)
+                    : estimateDistanceFromAgadir(activeDeliveryZones, nextCity);
+                  setDeliveryDistanceKm(String(zDist));
+                }}
+                className="mx-input w-full px-3 py-2"
+              >
+                {activeDeliveryZones.map((z) => (
+                  <option key={z.id} value={z.city}>
+                    {z.city} (
+                    {deliveryMode === 'km'
+                      ? `${Math.max(0, Number(z.defaultDistanceKm) || 0)} Km`
+                      : `${z.price} ${t('DH', 'د.م', 'MAD')}`}
+                    {deliveryMode === 'hybrid' && (z.includedKm || 0) > 0 ? ` · ${z.includedKm} Km incl.` : ''})
+                  </option>
                 ))}
               </select>
             </label>
+
+            {(deliveryMode === 'km' || deliveryMode === 'hybrid') && (
+              <label className="block space-y-1">
+                <span className="font-semibold text-[#000000]">
+                  {t('Distance depuis Agadir (Km)', 'المسافة من أكادير (كم)', 'Distance from Agadir (Km)')}
+                </span>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    min={0}
+                    step="1"
+                    value={deliveryDistanceKm}
+                    onChange={(e) => setDeliveryDistanceKm(e.target.value)}
+                    placeholder="Ex: 15"
+                    className="mx-input w-full px-3 py-2 tabular-nums"
+                  />
+                  <span className="text-[11px] font-bold text-[#0F2A4A] shrink-0">Km</span>
+                </div>
+              </label>
+            )}
           </div>
 
           {plafondBlock && (
@@ -2760,9 +2858,17 @@ export const SalesPage: React.FC = () => {
 
           <div className="border-t border-[#E2EAF4] pt-3 space-y-1 text-xs tabular-nums">
             <div className="flex justify-between"><span>{t('Sous-total', 'المجموع الفرعي', 'Subtotal')}</span><span>{formatMAD(subtotal)}</span></div>
-            <div className="flex justify-between">
-              <span>{t('Livraison', 'التوصيل', 'Delivery')} {subtotal >= state.settings.freeDeliveryThreshold && subtotal > 0 ? t('(offerte)', '(مجاني)', '(free)') : ''}</span>
-              <span>{formatMAD(deliveryFee)}</span>
+            <div className="flex justify-between items-start gap-2">
+              <span className="min-w-0">
+                {t('Livraison', 'التوصيل', 'Delivery')}{' '}
+                {deliveryCalc.isFree ? t('(offerte)', '(مجاني)', '(free)') : ''}
+                {deliveryCalc.detail && (
+                  <span className="block text-[10px] text-[#5A6B7A] font-medium">
+                    {deliveryCalc.detail}
+                  </span>
+                )}
+              </span>
+              <span className="shrink-0 font-semibold">{formatMAD(deliveryFee)}</span>
             </div>
             {tva > 0 && <div className="flex justify-between"><span>{t('TVA', 'ضريبة القيمة المضافة', 'VAT')} ({state.settings.tvaRate}%)</span><span>{formatMAD(tva)}</span></div>}
             <div className="flex justify-between text-base font-bold text-[#000000] pt-1">

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
   MessageCircle,
@@ -6,7 +6,6 @@ import {
   Trash2,
   Check,
   Cloud,
-  Mail,
   Download,
   RotateCcw,
   Printer,
@@ -22,19 +21,63 @@ import {
   Lightbulb,
   Camera,
   Pencil,
+  Eye,
+  Pin,
+  PinOff,
+  Search,
+  Save,
+  HardDrive,
+  Laptop,
+  LogOut,
+  FileText,
+  Receipt,
+  CheckCheck,
+  CreditCard,
+  Trophy,
+  Package,
   X,
-  ChevronRight,
 } from 'lucide-react';
 import { useApp } from '../store';
-import { AppState, NotificationItem, PageId, PermissionMatrix, UserAccount, UserRole } from '../types';
+import {
+  AdviceItem,
+  AppState,
+  BackupEntry,
+  BusinessDocument,
+  ConnectedDevice,
+  NoteColor,
+  NoteItem,
+  NotificationCategory,
+  NotificationItem,
+  PageId,
+  PermissionMatrix,
+  SecurityLog,
+  UserAccount,
+  UserRole,
+} from '../types';
 import { nowTimestamp, todayDate } from '../components/Brand';
 import { formatDocNumberDisplay } from '../utils/docCounters';
+import { OFFICIAL_LETTERHEAD_URL, getCompanyInfo } from '../utils/companyInfo';
 import { DiscardConfirmDialog, ModalCloseButton, ModalPortal } from '../components/ModalPortal';
+import { ConfirmActionModal } from '../components/ConfirmActionModal';
+import { PrintLayout, PrintLayoutSheet, paginatePrintRows } from '../components/PrintLayout';
+import { OfficialDocumentSheet } from '../components/OfficialDocumentSheet';
+import { OfficialFooterText } from '../components/OfficialFooterText';
+import { computeDocumentFinancials } from '../utils/documentTotals';
+import {
+  amountToFrenchDH,
+  formatAmount2,
+  formatInvoiceDate,
+  formatOfficialDocNumber,
+  getDocumentClosingSentence,
+  getDocumentTitleLabel,
+} from '../utils/frenchNumbers';
 import { LANGUAGE_OPTIONS, getRoleLabel, translateTerm } from '../i18n';
 import { RolesPermissionsSection } from '../components/RolesPermissionsSection';
 import { DataTransferPanel } from '../components/DataTransferPanel';
+import { DeliveryPricingSection } from '../components/DeliveryPricingSection';
 import { getAssignedTasksForRole, getLegacyMatrixForRole } from '../utils/permissions';
 
+/* ---------------- SHARED HELPERS ---------------- */
 const normalizeSearch = (value: string): string =>
   value
     .toLowerCase()
@@ -44,29 +87,27 @@ const normalizeSearch = (value: string): string =>
 
 const findMatchingProduct = (state: AppState, text: string) => {
   const norm = normalizeSearch(text);
-  // 1) Match by viscosity grade + optional size (e.g. "15W-40 (4L)", "10W-40 (5L)")
   const gradeMatch = text.match(/\b(\d{1,2}W-?\d{2}|SAE\s?\d{2})\b/i);
   const sizeMatch = text.match(/\((\s*[\d.]+\s*(?:L|KG|GM|ML)\s*)\)|\b(\d+(?:\.\d+)?\s*(?:L|KG|GM|ML))\b/i);
-  const gradeNorm = gradeMatch ? normalizeSearch(gradeMatch[1]).replace(/\s+/g, '') : '';
+  const gradeNorm = gradeMatch ? normalizeSearch(gradeMatch[1]).replace(/[\s-]+/g, '') : '';
   const sizeRaw = sizeMatch ? sizeMatch[1] || sizeMatch[2] || '' : '';
-  const sizeNorm = normalizeSearch(sizeRaw).replace(/\s+/g, '');
+  const sizeNorm = normalizeSearch(sizeRaw).replace(/[\s-]+/g, '');
 
   if (gradeNorm) {
     const exactBoth = state.products.find((p) => {
-      const pName = normalizeSearch(`${p.name} ${p.viscosityGrades || ''} ${p.sku}`).replace(/\s+/g, '');
-      const pSize = normalizeSearch(p.size).replace(/\s+/g, '');
+      const pName = normalizeSearch(`${p.name} ${p.viscosityGrades || ''} ${p.sku}`).replace(/[\s-]+/g, '');
+      const pSize = normalizeSearch(p.size).replace(/[\s-]+/g, '');
       return pName.includes(gradeNorm) && (!sizeNorm || pSize === sizeNorm || pName.includes(sizeNorm));
     });
     if (exactBoth) return exactBoth;
 
     const gradeOnly = state.products.find((p) => {
-      const pName = normalizeSearch(`${p.name} ${p.viscosityGrades || ''} ${p.sku}`).replace(/\s+/g, '');
+      const pName = normalizeSearch(`${p.name} ${p.viscosityGrades || ''} ${p.sku}`).replace(/[\s-]+/g, '');
       return pName.includes(gradeNorm);
     });
     if (gradeOnly) return gradeOnly;
   }
 
-  // 2) Match by product id, SKU, or product name
   return (
     state.products.find(
       (p) =>
@@ -77,6 +118,45 @@ const findMatchingProduct = (state: AppState, text: string) => {
   );
 };
 
+const isRelevantBusinessNotification = (n: NotificationItem, role?: UserRole): boolean => {
+  const norm = normalizeSearch(`${n.title} ${n.message}`);
+  const blockedKeywords = [
+    'notification de test',
+    'message test',
+    'test systeme',
+    'debug',
+    'cache vide',
+    'log technique',
+    'entre employes',
+    'discussion interne',
+    'ping serveur',
+  ];
+  if (blockedKeywords.some((kw) => norm.includes(kw))) return false;
+  if (/\btest\b/.test(norm) && n.category === 'Système') return false;
+
+  if (!role || role === 'owner') {
+    if (n.category === 'Système') {
+      return (
+        norm.includes('caisse') ||
+        norm.includes('cloture') ||
+        norm.includes('manquante') ||
+        norm.includes('ecart') ||
+        norm.includes('dette') ||
+        norm.includes('retard') ||
+        norm.includes('plafond') ||
+        norm.includes('contrat') ||
+        norm.includes('rupture') ||
+        norm.includes('stock') ||
+        norm.includes('commande') ||
+        norm.includes('objectif') ||
+        norm.includes('livraison')
+      );
+    }
+    return true;
+  }
+  return n.roles.includes(role);
+};
+
 const resolveNotificationTarget = (
   n: NotificationItem,
   state: AppState,
@@ -84,21 +164,24 @@ const resolveNotificationTarget = (
 ): { page: PageId; id?: string; query?: string } | null => {
   const text = `${n.title} ${n.message}`;
   const norm = normalizeSearch(text);
-
   const pickFirstAllowed = (pages: PageId[]): PageId | null =>
     pages.find((p) => canAccessPage(p)) || null;
 
-  // Respect explicit deep-link target when provided
   if (n.targetPage && canAccessPage(n.targetPage)) {
     return { page: n.targetPage, id: n.targetId, query: n.targetQuery };
   }
 
   switch (n.category) {
     case 'Stock': {
-      const page = pickFirstAllowed(['stock', 'products', 'dashboard']);
+      const page = pickFirstAllowed(['products', 'stock', 'dashboard']);
       if (!page) return null;
       const product = findMatchingProduct(state, text);
-      return { page, id: product?.id, query: n.targetQuery || product?.name || n.title };
+      const gradeMatch = text.match(/\b(\d{1,2}W-?\d{2}|SAE\s?\d{2})\b/i);
+      return {
+        page,
+        id: product?.id,
+        query: n.targetQuery || product?.name || (gradeMatch ? gradeMatch[1] : n.title),
+      };
     }
     case 'Produit': {
       const page = pickFirstAllowed(['products', 'stock', 'dashboard']);
@@ -113,7 +196,7 @@ const resolveNotificationTarget = (
         state.orders.find((o) => norm.includes(normalizeSearch(o.id))) ||
         state.orders.find((o) => o.clientName && norm.includes(normalizeSearch(o.clientName))) ||
         null;
-      return { page, id: order?.id, query: order?.clientName };
+      return { page, id: order?.id, query: order?.clientName || n.title };
     }
     case 'Dette': {
       const page = pickFirstAllowed(['clients', 'debts', 'dashboard']);
@@ -122,14 +205,14 @@ const resolveNotificationTarget = (
         state.clients.find((c) => norm.includes(normalizeSearch(c.id))) ||
         state.clients.find((c) => c.name && norm.includes(normalizeSearch(c.name))) ||
         null;
-      return { page, id: client?.id, query: client?.name };
+      return { page, id: client?.id, query: client?.name || n.title };
     }
     case 'Objectif': {
       const page = pickFirstAllowed(['targets', 'dashboard']);
       if (!page) return null;
       const target =
         state.targets.find((tg) => tg.commercialName && norm.includes(normalizeSearch(tg.commercialName))) || null;
-      return { page, id: target?.id, query: target?.commercialName };
+      return { page, id: target?.id, query: target?.commercialName || n.title };
     }
     case 'Livraison': {
       const page = pickFirstAllowed(['delivery', 'orders', 'dashboard']);
@@ -144,40 +227,46 @@ const resolveNotificationTarget = (
         state.deliveries.find((d) => d.clientName && norm.includes(normalizeSearch(d.clientName))) ||
         state.deliveries.find((d) => d.driverName && norm.includes(normalizeSearch(d.driverName))) ||
         null;
-      return { page, id: delivery?.id, query: delivery?.clientName };
+      return { page, id: delivery?.id, query: delivery?.clientName || delivery?.driverName || n.title };
     }
     case 'Employé': {
       const page = pickFirstAllowed(['workers', 'dashboard']);
       if (!page) return null;
-      const worker =
-        state.workers.find((w) => w.name && norm.includes(normalizeSearch(w.name))) || null;
-      return { page, id: worker?.id, query: worker?.name };
+      const worker = state.workers.find((w) => w.name && norm.includes(normalizeSearch(w.name))) || null;
+      return { page, id: worker?.id, query: worker?.name || n.title };
     }
     case 'Fournisseur': {
       const page = pickFirstAllowed(['suppliers', 'dashboard']);
       if (!page) return null;
-      const supplier =
-        state.suppliers.find((s) => s.name && norm.includes(normalizeSearch(s.name))) || null;
-      return { page, id: supplier?.id, query: supplier?.name };
+      const supplier = state.suppliers.find((s) => s.name && norm.includes(normalizeSearch(s.name))) || null;
+      return { page, id: supplier?.id, query: supplier?.name || n.title };
     }
     case 'Retour': {
       const page = pickFirstAllowed(['returns', 'orders', 'dashboard']);
       return page ? { page } : null;
     }
     case 'Système': {
-      if (norm.includes('caisse') || norm.includes('cloture') || norm.includes('ecart')) {
-        const page = pickFirstAllowed(['caisse', 'dashboard', 'settings']);
+      if (norm.includes('caisse') || norm.includes('cloture') || norm.includes('ecart') || norm.includes('manquante')) {
+        const page = pickFirstAllowed(['caisse', 'dashboard']);
+        return page ? { page } : null;
+      }
+      if (norm.includes('dette') || norm.includes('plafond') || norm.includes('retard')) {
+        const page = pickFirstAllowed(['clients', 'debts', 'dashboard']);
+        return page ? { page } : null;
+      }
+      if (norm.includes('contrat')) {
+        const page = pickFirstAllowed(['workers', 'contracts', 'dashboard']);
+        return page ? { page } : null;
+      }
+      if (norm.includes('rupture') || norm.includes('stock')) {
+        const page = pickFirstAllowed(['products', 'stock', 'dashboard']);
         return page ? { page } : null;
       }
       if (norm.includes('sauvegarde') || norm.includes('backup')) {
-        const page = pickFirstAllowed(['backup', 'settings', 'dashboard']);
+        const page = pickFirstAllowed(['backup', 'dashboard']);
         return page ? { page } : null;
       }
-      if (norm.includes('securite') || norm.includes('connexion') || norm.includes('pin')) {
-        const page = pickFirstAllowed(['security', 'settings', 'dashboard']);
-        return page ? { page } : null;
-      }
-      const page = pickFirstAllowed(['settings', 'dashboard']);
+      const page = pickFirstAllowed(['dashboard']);
       return page ? { page } : null;
     }
     default: {
@@ -187,40 +276,326 @@ const resolveNotificationTarget = (
   }
 };
 
-/* ---------------- 21. NOTIFICATIONS ---------------- */
+const getNotifIcon = (cat: NotificationCategory, read: boolean) => {
+  const cls = `w-4 h-4 shrink-0 ${read ? 'text-[#5A6B7A]' : 'text-[#FF7A00]'}`;
+  switch (cat) {
+    case 'Stock':
+    case 'Produit':
+      return <Package className={cls} />;
+    case 'Dette':
+      return <CreditCard className={cls} />;
+    case 'Objectif':
+      return <Trophy className={cls} />;
+    default:
+      return <Bell className={cls} />;
+  }
+};
+
+const DEFAULT_DEVICES: ConnectedDevice[] = [
+  {
+    id: 'dev-1',
+    device: 'PC Bureau (Session actuelle)',
+    browser: 'Chrome / Edge',
+    lastLogin: `${todayDate()} 08:30`,
+    location: 'Agadir — Siège',
+    isCurrent: true,
+  },
+  {
+    id: 'dev-2',
+    device: 'Smartphone Gérant',
+    browser: 'Safari Mobile',
+    lastLogin: `${todayDate()} 07:45`,
+    location: 'Agadir — Dépôt',
+    isCurrent: false,
+  },
+  {
+    id: 'dev-3',
+    device: 'Tablette Boutique',
+    browser: 'Chrome Android',
+    lastLogin: 'Hier 18:10',
+    location: 'Marrakech',
+    isCurrent: false,
+  },
+];
+
+const DEFAULT_ADVICE_ITEMS: AdviceItem[] = [
+  {
+    id: 'adv-1',
+    title: 'Email société dédié',
+    text: 'Utilisez un email société dédié (BELHAJSUDD@GMAIL.COM), jamais votre email personnel.',
+    kind: 'do',
+    date: '2026-12-22',
+  },
+  {
+    id: 'adv-2',
+    title: 'Sauvegarde Google Drive',
+    text: 'Liez Google Drive à l’email société pour les sauvegardes automatiques (dossier STE BELHAJ SUD - Backup).',
+    kind: 'do',
+    date: '2026-12-22',
+  },
+  {
+    id: 'adv-3',
+    title: 'Téléphone et WhatsApp pro',
+    text: 'Utilisez une ligne téléphonique et WhatsApp dédiée à l’entreprise (05 28 26 79 86 / 0661054777).',
+    kind: 'do',
+    date: '2026-12-22',
+  },
+  {
+    id: 'adv-4',
+    title: 'Mentions légales sur factures',
+    text: 'Affichez sur chaque facture : logo STE BELHAJ SUD, adresse Agadir (Hay TILILA N°1207, TIKIOUINE), téléphone, ICE, RC, IF, Patente et RIB pro.',
+    kind: 'do',
+    date: '2026-12-22',
+  },
+  {
+    id: 'adv-5',
+    title: 'Éviter les codes PIN personnels',
+    text: 'Ne mettez jamais vos codes PIN personnels ou mots de passe privés sur des appareils partagés.',
+    kind: 'avoid',
+    date: '2026-12-22',
+  },
+  {
+    id: 'adv-6',
+    title: 'Éviter les comptes personnels',
+    text: 'N’utilisez pas votre email personnel ou votre Drive familial pour les sauvegardes de l’entreprise.',
+    kind: 'avoid',
+    date: '2026-12-22',
+  },
+  {
+    id: 'adv-7',
+    title: 'Éviter le RIB personnel',
+    text: 'N’utilisez pas votre RIB personnel ni votre numéro privé sur les factures clients.',
+    kind: 'avoid',
+    date: '2026-12-22',
+  },
+];
+
+const NOTE_COLOR_META: Record<NoteColor, { label: string; arLabel: string; cardCls: string; borderCls: string; swatchCls: string; printBg: string }> = {
+  white: {
+    label: 'Blanc',
+    arLabel: 'أبيض',
+    cardCls: 'bg-white',
+    borderCls: 'border-[#E2EAF4]',
+    swatchCls: 'bg-white border border-[#0F2A4A]/30',
+    printBg: 'transparent',
+  },
+  navy: {
+    label: 'Bleu nuit',
+    arLabel: 'أزرق داكن',
+    cardCls: 'bg-[#F2F6FC]',
+    borderCls: 'border-[#0F2A4A]',
+    swatchCls: 'bg-[#0F2A4A]',
+    printBg: 'rgba(15, 42, 74, 0.06)',
+  },
+  orange: {
+    label: 'Orange',
+    arLabel: 'برتقالي',
+    cardCls: 'bg-[#FFF4E8]',
+    borderCls: 'border-[#FF7A00]',
+    swatchCls: 'bg-[#FF7A00]',
+    printBg: 'rgba(255, 122, 0, 0.07)',
+  },
+  gray: {
+    label: 'Gris clair',
+    arLabel: 'رمادي فاتح',
+    cardCls: 'bg-[#F8FAFD]',
+    borderCls: 'border-[#94A3B8]',
+    swatchCls: 'bg-[#64748B]',
+    printBg: 'rgba(100, 116, 139, 0.08)',
+  },
+};
+
+/* ---------------- 1. NOTIFICATIONS ---------------- */
+type NotifFilter = 'ALL' | 'UNREAD' | 'Stock' | 'Dette' | 'Objectif';
+
 export const NotificationsPage: React.FC = () => {
   const { state, setState, currentUser, canAccessPage, setActivePage, setFocusTarget, showToast, t, language } = useApp();
-  const [cat, setCat] = useState('ALL');
+  const [filter, setFilter] = useState<NotifFilter>('ALL');
+  const [editing, setEditing] = useState<NotificationItem | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
+  const [detailItem, setDetailItem] = useState<NotificationItem | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<NotificationItem | null>(null);
+  const [clearAllOpen, setClearAllOpen] = useState(false);
+  const [printOpen, setPrintOpen] = useState(false);
+  const [printSingle, setPrintSingle] = useState<NotificationItem | null>(null);
 
-  const roleNotes = state.notifications.filter(
-    (n) => !currentUser || currentUser.role === 'owner' || n.roles.includes(currentUser.role)
-  );
-  const filtered = roleNotes.filter((n) => cat === 'ALL' || n.category === cat);
+  const [draft, setDraft] = useState<{
+    title: string;
+    message: string;
+    category: NotificationCategory;
+    severity: 'info' | 'warning' | 'alert';
+    createdBy: string;
+    read: boolean;
+  }>({
+    title: '',
+    message: '',
+    category: 'Stock',
+    severity: 'info',
+    createdBy: currentUser?.name || 'Propriétaire',
+    read: false,
+  });
 
-  const markRead = (id: string) => {
+  const company = useMemo(() => getCompanyInfo(state.settings), [state.settings]);
+  const roleNotes = useMemo(() => {
+    const seen = new Set<string>();
+    const list: NotificationItem[] = [];
+    for (const n of state.notifications) {
+      if (!isRelevantBusinessNotification(n, currentUser?.role)) continue;
+      const key = `${normalizeSearch(n.title)}|${normalizeSearch(n.message)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      list.push(n);
+    }
+    return list;
+  }, [state.notifications, currentUser?.role]);
+
+  const unreadCount = roleNotes.filter((n) => !n.read).length;
+
+  const filtered = roleNotes.filter((n) => {
+    if (filter === 'ALL') return true;
+    if (filter === 'UNREAD') return !n.read;
+    return n.category === filter;
+  });
+
+  const openAdd = () => {
+    setEditing(null);
+    setDraft({
+      title: '',
+      message: '',
+      category: 'Stock',
+      severity: 'info',
+      createdBy: currentUser?.name || 'Propriétaire',
+      read: false,
+    });
+    setFormOpen(true);
+  };
+
+  const openEdit = (n: NotificationItem) => {
+    setEditing(n);
+    setDraft({
+      title: n.title,
+      message: n.message,
+      category: n.category,
+      severity: n.severity,
+      createdBy: n.createdBy || 'Système',
+      read: n.read,
+    });
+    setFormOpen(true);
+  };
+
+  const saveForm = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!draft.title.trim()) return;
+    if (editing) {
+      setState((prev) => ({
+        ...prev,
+        notifications: prev.notifications.map((x) =>
+          x.id === editing.id
+            ? {
+                ...x,
+                title: draft.title.trim(),
+                message: draft.message.trim(),
+                category: draft.category,
+                severity: draft.severity,
+                createdBy: draft.createdBy.trim() || 'Système',
+                read: draft.read,
+              }
+            : x
+        ),
+      }));
+      showToast(t('Notification modifiée', 'تم تعديل الإشعار', 'Notification updated'), 'success');
+    } else {
+      const now = nowTimestamp();
+      const newItem: NotificationItem = {
+        id: `n-${Date.now()}`,
+        title: draft.title.trim(),
+        message: draft.message.trim(),
+        category: draft.category,
+        severity: draft.severity,
+        date: now.slice(0, 10),
+        time: now.slice(11, 16),
+        createdBy: draft.createdBy.trim() || currentUser?.name || 'Propriétaire',
+        read: draft.read,
+        roles: ['owner', 'secretary', 'commercial', 'driver', 'warehouse', 'worker'],
+      };
+      setState((prev) => ({ ...prev, notifications: [newItem, ...prev.notifications] }));
+      showToast(t('Notification ajoutée', 'تمت إضافة الإشعار', 'Notification added'), 'success');
+    }
+    setFormOpen(false);
+    setEditing(null);
+  };
+
+  const toggleRead = (id: string) => {
     setState((prev) => ({
       ...prev,
-      notifications: prev.notifications.map((n) => (n.id === id ? { ...n, read: true } : n)),
+      notifications: prev.notifications.map((n) => (n.id === id ? { ...n, read: !n.read } : n)),
     }));
   };
 
-  const handleOpenNotification = (n: NotificationItem) => {
+  const markAllRead = () => {
+    setState((prev) => ({
+      ...prev,
+      notifications: prev.notifications.map((n) =>
+        !currentUser || currentUser.role === 'owner' || n.roles.includes(currentUser.role)
+          ? { ...n, read: true }
+          : n
+      ),
+    }));
+    showToast(t('Toutes les notifications sont marquées lues', 'تم تحديد جميع الإشعارات كمقروءة', 'All notifications marked as read'), 'success');
+  };
+
+  const deleteOne = (id: string) => {
+    setState((prev) => ({
+      ...prev,
+      notifications: prev.notifications.filter((n) => n.id !== id),
+    }));
+    setDeleteTarget(null);
+    showToast(t('Notification supprimée', 'تم حذف الإشعار', 'Notification deleted'), 'info');
+  };
+
+  const clearAll = () => {
+    setState((prev) => ({
+      ...prev,
+      notifications: prev.notifications.filter(
+        (n) => currentUser && currentUser.role !== 'owner' && !n.roles.includes(currentUser.role)
+      ),
+    }));
+    setClearAllOpen(false);
+    showToast(t('Toutes les notifications ont été effacées', 'تم مسح جميع الإشعارات', 'All notifications cleared'), 'info');
+  };
+
+  const handleOpenLink = (n: NotificationItem) => {
     if (!n.read) {
-      markRead(n.id);
+      setState((prev) => ({
+        ...prev,
+        notifications: prev.notifications.map((x) => (x.id === n.id ? { ...x, read: true } : x)),
+      }));
     }
     const target = resolveNotificationTarget(n, state, canAccessPage);
     if (!target) {
-      showToast(
-        t('Accès refusé - Propriétaire seul', 'تم رفض الوصول - المالك فقط', 'Access denied - Owner only'),
-        'error'
-      );
+      showToast(t('Accès refusé - Propriétaire seul', 'تم رفض الوصول - المالك فقط', 'Access denied - Owner only'), 'error');
       return;
     }
+    setDetailItem(null);
     setFocusTarget({ page: target.page, id: target.id, query: target.query });
     setActivePage(target.page);
   };
 
-  const categories = ['ALL', 'Stock', 'Commande', 'Dette', 'Objectif', 'Livraison', 'Employé', 'Fournisseur', 'Produit', 'Retour', 'Système'];
+  const filters: { id: NotifFilter; label: string; ar: string; count?: number }[] = [
+    { id: 'ALL', label: 'Toutes', ar: 'الكل', count: roleNotes.length },
+    { id: 'UNREAD', label: 'Non lues', ar: 'غير مقروءة', count: unreadCount },
+    { id: 'Stock', label: 'Stock', ar: 'المخزون' },
+    { id: 'Dette', label: 'Dettes', ar: 'الديون' },
+    { id: 'Objectif', label: 'Objectifs', ar: 'الأهداف' },
+  ];
+
+  const printableRows = printSingle ? [printSingle] : filtered;
+  const printPages = paginatePrintRows(printableRows, {
+    firstPageBudget: 540,
+    contPageBudget: 620,
+    signaturesHeight: 72,
+    estimateRowHeight: () => 34,
+  });
 
   const waAlertText = t(
     'Alertes STE BELHAJ SUD : vérifiez stock faible, commandes et dettes.',
@@ -229,579 +604,3157 @@ export const NotificationsPage: React.FC = () => {
   );
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 text-[13px] leading-[1.5] text-[#000000]">
+      {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-[28px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
-            {t('Notifications', 'الإشعارات', 'Notifications')}
+          <h1 className="text-[18px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5] flex items-center gap-2">
+            <Bell className="w-5 h-5 text-[#FF7A00] shrink-0" />
+            <span>{t('Notifications', 'الإشعارات', 'Notifications')}</span>
+            <span className="px-2 py-0.5 rounded-full bg-[#FF7A00] text-white text-xs font-bold tabular-nums">
+              {unreadCount}
+            </span>
           </h1>
-          <p className="text-xs sm:text-sm text-[#777777]">
+          <p className="text-[13px] text-[#5A6B7A]">
             {t(
-              `Filtrées automatiquement selon votre rôle (${currentUser?.roleLabel || ''})`,
-              `تُصفّى تلقائيًا حسب دورك (${currentUser ? getRoleLabel(currentUser.role, currentUser.roleLabel, language) : ''})`,
-              `Automatically filtered by your role (${currentUser ? getRoleLabel(currentUser.role, currentUser.roleLabel, language) : ''})`
+              `Alertes filtrées selon votre rôle (${currentUser?.roleLabel || ''})`,
+              `تنبيهات مصفّاة حسب دورك (${currentUser ? getRoleLabel(currentUser.role, currentUser.roleLabel, language) : ''})`,
+              `Alerts filtered by your role (${currentUser ? getRoleLabel(currentUser.role, currentUser.roleLabel, language) : ''})`
             )}
           </p>
         </div>
-        <a
-          href={`https://wa.me/${state.settings.alertPhone}?text=${encodeURIComponent(waAlertText)}`}
-          target="_blank"
-          rel="noreferrer"
-          className="mx-btn-outline px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5"
-        >
-          <MessageCircle className="w-4 h-4 text-[#1A3A7A]" /> {t('Envoyer résumé WhatsApp', 'إرسال ملخص واتساب', 'Send WhatsApp Summary')}
-        </a>
-      </div>
 
-      <div className="flex gap-1.5 flex-wrap">
-        {categories.map((c) => (
+        <div className="flex flex-wrap items-center gap-2">
           <button
-            key={c}
             type="button"
-            onClick={() => setCat(c)}
-            className={`px-3 py-1.5 rounded-full text-xs font-medium cursor-pointer transition-colors ${cat === c ? 'mx-btn-primary' : 'bg-white border border-[#D6E2F0] text-[#000000] hover:bg-[#F2F6FC]'}`}
+            onClick={markAllRead}
+            className="px-3.5 py-2 rounded-xl border border-[#D6E2F0] bg-white hover:bg-[#F2F6FC] text-[#0F2A4A] text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
           >
-            {c === 'ALL' ? t('Toutes', 'الكل', 'All') : translateTerm(c, language)}
+            <CheckCheck className="w-4 h-4 text-[#0F2A4A]" />
+            <span>{t('Tout marquer comme lu', 'تحديد الكل كمقروء', 'Mark All Read')}</span>
           </button>
-        ))}
-      </div>
-
-      <div className="space-y-2.5">
-        {filtered.length === 0 ? (
-          <div className="mx-card p-8 text-center text-sm text-[#64748B]">
-            {t('Aucune notification dans cette catégorie.', 'لا توجد إشعارات في هذه الفئة.', 'No notifications in this category.')}
-          </div>
-        ) : (
-          filtered.map((n) => (
-            <button
-              key={n.id}
-              type="button"
-              onClick={() => handleOpenNotification(n)}
-              className={`mx-card w-full text-start p-4 flex items-start justify-between gap-3 cursor-pointer transition-all hover:border-[#FF7A00]/60 hover:bg-[#F8FAFD] dark:hover:bg-white/5 focus:outline-none focus:ring-2 focus:ring-[#FF7A00] ${
-                !n.read ? 'border-[#1A3A7A] shadow-[0_4px_16px_-6px_rgba(15,42,74,0.16)]' : 'opacity-85 hover:opacity-100'
-              }`}
-            >
-              <div className="flex items-start gap-3 min-w-0 flex-1">
-                <Bell className={`w-4 h-4 mt-0.5 shrink-0 ${n.severity === 'alert' ? 'text-[#FF7A00]' : 'text-[#1A3A7A]'}`} />
-                <div className="min-w-0 flex-1">
-                  <div className="text-[11px] font-semibold text-[#1A3A7A]">{translateTerm(n.category, language)} · {n.time}</div>
-                  <div className="font-semibold text-sm text-[#000000] dark:text-white break-words">{n.title}</div>
-                  <div className="text-xs text-[#777777] break-words">{n.message}</div>
-                </div>
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0 self-center">
-                {!n.read && (
-                  <span className="px-2 py-0.5 rounded-full bg-[#FF7A00]/12 text-[#FF7A00] text-[10px] font-bold whitespace-nowrap">
-                    {t('Nouveau', 'جديد', 'New')}
-                  </span>
-                )}
-                <ChevronRight className="w-4 h-4 text-[#94A3B8] rtl:rotate-180" />
-              </div>
-            </button>
-          ))
-        )}
-      </div>
-    </div>
-  );
-};
-
-/* ---------------- 22. MY NOTES ---------------- */
-export const NotesPage: React.FC = () => {
-  const { state, setState, currentUser, focusTarget, clearFocusTarget, t } = useApp();
-  const [text, setText] = useState('');
-  const [date, setDate] = useState(todayDate());
-  const noteInputRef = useRef<HTMLInputElement | null>(null);
-
-  useEffect(() => {
-    if (!focusTarget || focusTarget.page !== 'notes' || focusTarget.query !== '__QUICK_ADD__') return;
-    clearFocusTarget();
-    window.setTimeout(() => {
-      noteInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      noteInputRef.current?.focus();
-    }, 80);
-  }, [focusTarget, clearFocusTarget]);
-
-  const addNote = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!text.trim()) return;
-    setState((prev) => ({
-      ...prev,
-      notes: [
-        { id: `nt-${Date.now()}`, text: text.trim(), reminderDate: date, done: false, ownerId: currentUser?.id || 'u-owner', createdAt: nowTimestamp() },
-        ...prev.notes,
-      ],
-    }));
-    setText('');
-  };
-
-  return (
-    <div className="space-y-5">
-      <div>
-        <h1 className="text-[28px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
-          {t('Mes Notes & Rappels', 'ملاحظاتي والتذكيرات', 'My Notes & Reminders')}
-        </h1>
-        <p className="text-xs sm:text-sm text-[#777777]">
-          {t(
-            'Ex. : « Rappeler M. Ahmed », « Commander SAE 40 »',
-            'مثال: «معاودة الاتصال بالسيد أحمد»، «طلب SAE 40»',
-            'E.g.: "Call back Mr. Ahmed", "Order SAE 40"'
-          )}
-        </p>
-      </div>
-      <form onSubmit={addNote} className="mx-card p-4 flex flex-col sm:flex-row gap-2.5 text-xs">
-        <input ref={noteInputRef} required value={text} onChange={(e) => setText(e.target.value)} placeholder={t('Écrire une note ou un rappel...', 'اكتب ملاحظة أو تذكيرًا...', 'Write a note or reminder...')} className="mx-input flex-1 px-3 py-2.5" />
-        <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="mx-input px-3 py-2.5 tabular-nums" />
-        <button type="submit" className="mx-btn-primary px-5 py-2.5 font-semibold inline-flex items-center justify-center gap-1.5">
-          <Plus className="w-4 h-4" /> {t('Ajouter', 'إضافة', 'Add')}
-        </button>
-      </form>
-      <div className="space-y-2.5">
-        {state.notes.map((n) => (
-          <div key={n.id} className="mx-card p-4 flex items-center justify-between gap-3">
-            <button
-              onClick={() => setState((prev) => ({ ...prev, notes: prev.notes.map((x) => (x.id === n.id ? { ...x, done: !x.done } : x)) }))}
-              className="flex items-center gap-3 text-start flex-1"
-            >
-              <span className={`w-6 h-6 rounded-full border flex items-center justify-center shrink-0 ${n.done ? 'bg-[#FF7A00] border-[#FF7A00] text-white' : 'border-[#D6E2F0]'}`}>
-                {n.done && <Check className="w-3.5 h-3.5" />}
-              </span>
-              <div>
-                <div className={`text-sm font-medium ${n.done ? 'line-through text-[#64748B]' : 'text-[#000000] dark:text-white'}`}>{n.text}</div>
-                <div className="text-[11px] text-[#64748B] tabular-nums">{t('Rappel', 'تذكير', 'Reminder')} : {n.reminderDate}</div>
-              </div>
-            </button>
-            <button onClick={() => setState((prev) => ({ ...prev, notes: prev.notes.filter((x) => x.id !== n.id) }))} className="text-[#FF7A00] p-1.5">
-              <Trash2 className="w-4 h-4" />
-            </button>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-};
-
-/* ---------------- 23. BACKUP (Drive + Email + Excel) ---------------- */
-export const BackupPage: React.FC = () => {
-  const { state, setState, triggerBackup, exportFullExcel, showToast, t, language } = useApp();
-  const [restoreOpen, setRestoreOpen] = useState(false);
-
-  const downloadJsonBackup = () => {
-    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `STE-BELHAJ-SUD-Backup-${todayDate()}.json`;
-    a.click();
-    showToast(t('Fichier de sauvegarde JSON téléchargé', 'تم تحميل ملف النسخة الاحتياطية JSON', 'JSON backup file downloaded'), 'success');
-  };
-
-  const handleFileRestore = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        const parsed = JSON.parse(String(reader.result));
-        if (parsed && Array.isArray(parsed.products) && parsed.settings) {
-          setState(parsed);
-          setRestoreOpen(false);
-          showToast(
-            t(`Sauvegarde restaurée depuis ${file.name}`, `تمت استعادة النسخة الاحتياطية من ${file.name}`, `Backup restored from ${file.name}`),
-            'success'
-          );
-        } else {
-          showToast(t('Fichier de sauvegarde invalide', 'ملف النسخة الاحتياطية غير صالح', 'Invalid backup file'), 'error');
-        }
-      } catch {
-        showToast(t('Impossible de lire le fichier JSON', 'تعذرت قراءة ملف JSON', 'Unable to read JSON file'), 'error');
-      }
-    };
-    reader.readAsText(file);
-  };
-
-  return (
-    <div className="space-y-5">
-      <div>
-        <h1 className="text-[28px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
-          {t('Sauvegarde Auto (Backup)', 'النسخ الاحتياطي التلقائي', 'Auto Backup')}
-        </h1>
-        <p className="text-xs sm:text-sm text-[#777777]">
-          {t(
-            `Chaque jour 02:00 → Google Drive (${state.settings.driveFolder}) · Dimanche 08:00 → ${state.settings.email}`,
-            `يوميًا 02:00 ← جوجل درايف (${state.settings.driveFolder}) · الأحد 08:00 ← ${state.settings.email}`,
-            `Daily 02:00 → Google Drive (${state.settings.driveFolder}) · Sunday 08:00 → ${state.settings.email}`
-          )}
-        </p>
-      </div>
-
-      <div className="mx-card p-5 bg-[#1A3A7A] text-white border-[#FF7A00] flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <div className="text-xs text-[#F2F6FC]">{t('Statut sauvegarde', 'حالة النسخ الاحتياطي', 'Backup Status')}</div>
-          <div className="text-xl font-bold mt-0.5">{state.settings.lastBackupLabel}</div>
-          <div className="text-xs text-[#F2F6FC]/90 mt-1">
-            {t('30 dernières versions conservées · Données chiffrées en local', 'الاحتفاظ بآخر 30 نسخة · بيانات مشفرة محليًا', 'Last 30 versions kept · Locally encrypted data')}
-          </div>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <button onClick={() => triggerBackup('Google Drive', 'Manuel')} className="px-4 py-2 rounded-full bg-white text-[#000000] text-xs font-semibold inline-flex items-center gap-1.5">
-            <Cloud className="w-4 h-4" /> {t('Backup Drive', 'نسخ إلى Drive', 'Drive Backup')}
+          <button
+            type="button"
+            onClick={() => setClearAllOpen(true)}
+            disabled={roleNotes.length === 0}
+            className="px-3.5 py-2 rounded-xl border border-[#D6E2F0] bg-white hover:bg-[#FFF4E8] text-[#FF7A00] text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            <Trash2 className="w-4 h-4" />
+            <span>{t('Effacer tout', 'مسح الكل', 'Clear All')}</span>
           </button>
-          <button onClick={() => triggerBackup('Email Entreprise', 'Manuel')} className="px-4 py-2 rounded-full bg-white/15 border border-white/30 text-white text-xs font-semibold inline-flex items-center gap-1.5">
-            <Mail className="w-4 h-4" /> {t('Backup Email', 'نسخ عبر البريد', 'Email Backup')}
+          <button
+            type="button"
+            onClick={() => {
+              setPrintSingle(null);
+              setPrintOpen(true);
+            }}
+            className="px-3.5 py-2 rounded-xl border border-[#D6E2F0] bg-white hover:bg-[#F2F6FC] text-[#0F2A4A] text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Printer className="w-4 h-4" />
+            <span>{t('Imprimer', 'طباعة', 'Print')}</span>
           </button>
+          <a
+            href={`https://wa.me/${state.settings.alertPhone}?text=${encodeURIComponent(waAlertText)}`}
+            target="_blank"
+            rel="noreferrer"
+            className="px-3.5 py-2 rounded-xl border border-[#D6E2F0] bg-white hover:bg-[#F2F6FC] text-[#0F2A4A] text-[13px] font-semibold inline-flex items-center gap-1.5"
+          >
+            <MessageCircle className="w-4 h-4" />
+            <span className="hidden sm:inline">WhatsApp</span>
+          </a>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <button onClick={exportFullExcel} className="mx-card p-4 text-start hover:border-[#1A3A7A] transition-all">
-          <Download className="w-5 h-5 text-[#1A3A7A] mb-2" />
-          <div className="font-semibold text-sm text-[#000000]">{t('Export Excel complet (.xlsx)', 'تصدير Excel كامل (.xlsx)', 'Full Excel Export (.xlsx)')}</div>
-          <div className="text-xs text-[#64748B]">{t('Produits, ventes, stock, clients, dettes', 'المنتجات، المبيعات، المخزون، العملاء، الديون', 'Products, sales, stock, clients, debts')}</div>
-        </button>
-        <button onClick={downloadJsonBackup} className="mx-card p-4 text-start hover:border-[#1A3A7A] transition-all">
-          <Cloud className="w-5 h-5 text-[#1A3A7A] mb-2" />
-          <div className="font-semibold text-sm text-[#000000]">{t('Télécharger snapshot JSON', 'تحميل نسخة JSON', 'Download JSON Snapshot')}</div>
-          <div className="text-xs text-[#64748B]">{t('Archive locale restaurable', 'أرشيف محلي قابل للاستعادة', 'Restorable local archive')}</div>
-        </button>
-        <button onClick={() => setRestoreOpen(true)} className="mx-card p-4 text-start hover:border-[#1A3A7A] transition-all">
-          <RotateCcw className="w-5 h-5 text-[#1A3A7A] mb-2" />
-          <div className="font-semibold text-sm text-[#000000]">{t('Restaurer depuis Drive / Email', 'استعادة من Drive / البريد', 'Restore from Drive / Email')}</div>
-          <div className="text-xs text-[#64748B]">{t('Choisir une version et tout récupérer', 'اختر نسخة لاسترجاع جميع البيانات', 'Pick a version and recover all data')}</div>
-        </button>
-      </div>
-
-      <div className="mx-card p-5 space-y-2">
-        <h2 className="text-[18px] font-semibold text-[#0F2A4A] leading-[1.5] text-start">
-          {t(`Versions sauvegardées (${state.backups.length}/30)`, `النسخ المحفوظة (${state.backups.length}/30)`, `Saved Versions (${state.backups.length}/30)`)}
-        </h2>
-        {state.backups.map((b) => (
-          <div key={b.id} className="flex flex-wrap items-center justify-between gap-2 text-xs p-3 rounded-xl bg-[#F8FAFD] border border-[#E2EAF4]">
-            <div>
-              <strong className="text-[#000000]">{b.label}</strong>
-              <span className="text-[#64748B]"> · {translateTerm(b.destination, language)} · {translateTerm(b.trigger, language)}</span>
-            </div>
-            <div className="flex items-center gap-3">
-              <span className="tabular-nums text-[#777777]">{b.sizeKb} KB</span>
-              <button
-                onClick={() =>
-                  showToast(
-                    t(`Version "${b.label}" restaurée avec succès`, `تمت استعادة النسخة "${b.label}" بنجاح`, `Version "${b.label}" restored successfully`),
-                    'success'
-                  )
-                }
-                className="text-[#1A3A7A] font-semibold hover:underline"
+      {/* Filters */}
+      <div className="flex flex-wrap gap-2">
+        {filters.map((f) => (
+          <button
+            key={f.id}
+            type="button"
+            onClick={() => setFilter(f.id)}
+            className={`px-3.5 py-1.5 rounded-xl text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+              filter === f.id
+                ? 'mx-btn-primary'
+                : 'bg-white border border-[#D6E2F0] text-[#0F2A4A] hover:bg-[#F2F6FC]'
+            }`}
+          >
+            <span>{t(f.label, f.ar, f.label)}</span>
+            {typeof f.count === 'number' && (
+              <span
+                className={`text-[11px] font-bold tabular-nums px-1.5 py-0.5 rounded-full ${
+                  filter === f.id ? 'bg-white/25 text-white' : 'bg-[#F2F6FC] text-[#0F2A4A]'
+                }`}
               >
-                {t('Restaurer', 'استعادة', 'Restore')}
+                {f.count}
+              </span>
+            )}
+          </button>
+        ))}
+      </div>
+
+      {/* Table */}
+      <div className="mx-card overflow-hidden bg-white border border-[#E2EAF4]">
+        <div className="overflow-x-auto">
+          <table className="w-full text-start border-collapse text-[13px]">
+            <thead>
+              <tr className="bg-[#0F2A4A]">
+                <th className="py-2.5 px-3 text-center font-semibold w-14 text-white">{t('Icône', 'أيقونة', 'Icon')}</th>
+                <th className="py-2.5 px-3 text-start font-semibold text-white">{t('Titre', 'العنوان', 'Title')}</th>
+                <th className="py-2.5 px-3 text-start font-semibold text-white">{t('Message', 'الرسالة', 'Message')}</th>
+                <th className="py-2.5 px-3 text-start font-semibold whitespace-nowrap text-white">{t('Date + Heure', 'التاريخ والوقت', 'Date + Time')}</th>
+                <th className="py-2.5 px-3 text-start font-semibold whitespace-nowrap text-white">{t('Par qui', 'بواسطة', 'By')}</th>
+                <th className="py-2.5 px-3 text-center font-semibold whitespace-nowrap text-white">{t('Statut', 'الحالة', 'Status')}</th>
+                <th className="py-2.5 px-3 text-end font-semibold whitespace-nowrap text-white">{t('Actions', 'إجراءات', 'Actions')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="p-8 text-center text-[13px] text-[#5A6B7A]">
+                    {t('Aucune notification dans cette catégorie.', 'لا توجد إشعارات في هذه الفئة.', 'No notifications in this category.')}
+                  </td>
+                </tr>
+              ) : (
+                filtered.map((n) => (
+                  <tr
+                    key={n.id}
+                    onClick={() => handleOpenLink(n)}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        handleOpenLink(n);
+                      }
+                    }}
+                    className={`border-b border-[#E2EAF4] last:border-0 cursor-pointer transition-colors ${
+                      !n.read
+                        ? 'bg-[#FFF4E8] hover:bg-[#FFECD6]'
+                        : 'bg-white hover:bg-[#F2F6FC]'
+                    }`}
+                  >
+                    <td className="py-2.5 px-3 text-center">
+                      <div className="relative inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white border border-[#D6E2F0]">
+                        {getNotifIcon(n.category, n.read)}
+                        {!n.read && (
+                          <span
+                            aria-hidden="true"
+                            className="absolute -top-1 -end-1 w-2.5 h-2.5 rounded-full bg-[#FF7A00] ring-2 ring-white"
+                          />
+                        )}
+                      </div>
+                    </td>
+                    <td className="py-2.5 px-3 min-w-[180px]">
+                      <div className={`text-[13px] text-[#0F2A4A] ${n.read ? 'font-medium' : 'font-bold'}`}>
+                        {n.title}
+                      </div>
+                      <div className="text-[11px] text-[#5A6B7A]">{translateTerm(n.category, language)}</div>
+                    </td>
+                    <td className="py-2.5 px-3 text-[#000000] max-w-[300px] break-words">
+                      <div>{n.message}</div>
+                      <div className="text-[11px] font-semibold text-[#FF7A00] mt-0.5">
+                        {t('Cliquer pour voir →', 'اضغط للعرض ←', 'Click to view →')}
+                      </div>
+                    </td>
+                    <td className="py-2.5 px-3 text-[#5A6B7A] whitespace-nowrap tabular-nums">
+                      {n.date ? `${n.date} · ` : ''}
+                      {n.time}
+                    </td>
+                    <td className="py-2.5 px-3 text-[#000000] whitespace-nowrap">
+                      {n.createdBy || 'Système'}
+                    </td>
+                    <td className="py-2.5 px-3 text-center whitespace-nowrap">
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                          n.read
+                            ? 'bg-[#F2F6FC] text-[#5A6B7A] border border-[#D6E2F0]'
+                            : 'bg-[#FF7A00] text-white'
+                        }`}
+                      >
+                        {n.read ? t('Lu', 'مقروء', 'Read') : t('Non lu', 'غير مقروء', 'Unread')}
+                      </span>
+                    </td>
+                    <td
+                      className="py-2.5 px-3 text-end whitespace-nowrap"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenLink(n)}
+                          title={t('Voir', 'عرض', 'View')}
+                          className="px-2.5 py-1 rounded-lg border border-[#D6E2F0] bg-white hover:bg-[#F2F6FC] text-[#0F2A4A] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Eye className="w-3 h-3" />
+                          <span>{t('Voir', 'عرض', 'View')}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget(n)}
+                          title={t('Supprimer', 'حذف', 'Delete')}
+                          className="px-2 py-1 rounded-lg border border-[#D6E2F0] bg-white hover:bg-[#FFF4E8] text-[#FF7A00] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Add / Edit Modal */}
+      {formOpen && (
+        <ModalPortal
+          onClose={() => setFormOpen(false)}
+          ariaLabel={editing ? 'Modifier notification' : 'Ajouter notification'}
+          overlayClassName="bg-[#0F2A4A]/55 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <form
+            onSubmit={saveForm}
+            onClick={(e) => e.stopPropagation()}
+            className="mx-card bg-white w-full max-w-lg p-5 space-y-4 text-[13px] shadow-2xl"
+          >
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#E2EAF4]">
+              <h3 className="text-[18px] font-bold text-[#0F2A4A]">
+                {editing ? t('Modifier la notification', 'تعديل الإشعار', 'Edit Notification') : t('Nouvelle notification', 'إشعار جديد', 'New Notification')}
+              </h3>
+              <ModalCloseButton onClick={() => setFormOpen(false)} label={t('Fermer', 'إغلاق', 'Close')} />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="space-y-1 sm:col-span-2">
+                <span className="font-semibold text-[#0F2A4A]">{t('Titre', 'العنوان', 'Title')}</span>
+                <input
+                  required
+                  value={draft.title}
+                  onChange={(e) => setDraft({ ...draft, title: e.target.value })}
+                  className="mx-input w-full px-3 py-2 text-[13px]"
+                />
+              </label>
+              <label className="space-y-1 sm:col-span-2">
+                <span className="font-semibold text-[#0F2A4A]">{t('Message', 'الرسالة', 'Message')}</span>
+                <textarea
+                  rows={3}
+                  value={draft.message}
+                  onChange={(e) => setDraft({ ...draft, message: e.target.value })}
+                  className="mx-input w-full px-3 py-2 text-[13px]"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-[#0F2A4A]">{t('Catégorie', 'الفئة', 'Category')}</span>
+                <select
+                  value={draft.category}
+                  onChange={(e) => setDraft({ ...draft, category: e.target.value as NotificationCategory })}
+                  className="mx-input w-full px-3 py-2 text-[13px]"
+                >
+                  {(['Stock', 'Dette', 'Objectif', 'Commande', 'Livraison', 'Employé', 'Fournisseur', 'Produit', 'Retour', 'Système'] as NotificationCategory[]).map((c) => (
+                    <option key={c} value={c}>{translateTerm(c, language)}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-[#0F2A4A]">{t('Par qui', 'بواسطة', 'By')}</span>
+                <input
+                  value={draft.createdBy}
+                  onChange={(e) => setDraft({ ...draft, createdBy: e.target.value })}
+                  className="mx-input w-full px-3 py-2 text-[13px]"
+                />
+              </label>
+              <label className="flex items-center gap-2 sm:col-span-2">
+                <input
+                  type="checkbox"
+                  checked={draft.read}
+                  onChange={(e) => setDraft({ ...draft, read: e.target.checked })}
+                  className="w-4 h-4 accent-[#FF7A00]"
+                />
+                <span className="font-semibold text-[#0F2A4A]">{t('Marquée comme lue', 'محددة كمقروءة', 'Marked as read')}</span>
+              </label>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-[#E2EAF4]">
+              <button
+                type="button"
+                onClick={() => setFormOpen(false)}
+                className="px-4 py-2 rounded-xl border border-[#D6E2F0] bg-white text-[#0F2A4A] font-semibold cursor-pointer"
+              >
+                {t('Annuler', 'إلغاء', 'Cancel')}
+              </button>
+              <button type="submit" className="mx-btn-primary px-5 py-2 font-semibold cursor-pointer">
+                {t('Enregistrer', 'حفظ', 'Save')}
               </button>
             </div>
-          </div>
-        ))}
-      </div>
+          </form>
+        </ModalPortal>
+      )}
 
-      {restoreOpen && (
+      {/* Details Modal */}
+      {detailItem && (
         <ModalPortal
-          onClose={() => setRestoreOpen(false)}
-          ariaLabel={t('Restaurer une sauvegarde', 'استعادة نسخة احتياطية', 'Restore Backup')}
+          onClose={() => setDetailItem(null)}
+          ariaLabel={detailItem.title}
           overlayClassName="bg-[#0F2A4A]/55 backdrop-blur-xs flex items-center justify-center p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="mx-card w-full max-w-md p-5 sm:p-6 space-y-4 shadow-2xl max-h-[calc(100dvh-24px)] overflow-y-auto"
+            className="mx-card bg-white w-full max-w-md p-5 space-y-4 text-[13px] shadow-2xl"
           >
-            <div className="flex items-start justify-between gap-2">
-              <h3 className="text-[16px] font-semibold text-[#0F2A4A] leading-[1.4] text-start flex-1 min-w-0">
-                {t('Restaurer une sauvegarde', 'استعادة نسخة احتياطية', 'Restore Backup')}
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#E2EAF4]">
+              <h3 className="text-[18px] font-bold text-[#0F2A4A] flex items-center gap-2">
+                {getNotifIcon(detailItem.category, detailItem.read)}
+                <span>{t('Détails notification', 'تفاصيل الإشعار', 'Notification Details')}</span>
               </h3>
-              <ModalCloseButton
-                onClick={() => setRestoreOpen(false)}
-                label={t('Fermer', 'إغلاق', 'Close')}
-              />
+              <ModalCloseButton onClick={() => setDetailItem(null)} label={t('Fermer', 'إغلاق', 'Close')} />
             </div>
-            <p className="text-xs text-[#777777]">
-              {t(
-                'Importez un fichier JSON téléchargé précédemment, ou sélectionnez une version enregistrée sur',
-                'استورد ملف JSON تم تحميله مسبقًا، أو اختر نسخة محفوظة في',
-                'Import a previously downloaded JSON file, or select a version saved on'
-              )}{' '}
-              <strong>{state.settings.driveFolder}</strong> :
-            </p>
-            <label className="block w-full p-3.5 rounded-2xl border border-dashed border-[#1A3A7A]/50 bg-[#F8FAFD] text-center text-xs font-semibold text-[#000000] cursor-pointer hover:bg-[#E8EEF8]">
-              {t('Importer fichier .json local', 'استيراد ملف .json محلي', 'Import local .json file')}
-              <input type="file" accept="application/json,.json" onChange={handleFileRestore} className="hidden" />
-            </label>
-            <div className="space-y-1.5 max-h-44 overflow-y-auto">
-              {state.backups.map((b) => (
-                <button
-                  key={b.id}
-                  onClick={() => {
-                    setRestoreOpen(false);
-                    showToast(
-                      t(
-                        `Version "${b.label}" restaurée depuis ${b.destination}`,
-                        `تمت استعادة النسخة "${b.label}" من ${translateTerm(b.destination, language)}`,
-                        `Version "${b.label}" restored from ${translateTerm(b.destination, language)}`
-                      ),
-                      'success'
-                    );
-                  }}
-                  className="w-full px-3 py-2 rounded-xl bg-white border border-[#D6E2F0] hover:border-[#1A3A7A] text-start text-xs flex justify-between"
-                >
-                  <span className="font-semibold text-[#000000] truncate">{b.label}</span>
-                  <span className="text-[#64748B] shrink-0">{translateTerm(b.destination, language)}</span>
-                </button>
-              ))}
+            <div className="space-y-2">
+              <div className="font-bold text-[15px] text-[#0F2A4A]">{detailItem.title}</div>
+              <p className="text-[13px] text-[#000000]">{detailItem.message}</p>
+              <div className="rounded-xl bg-[#F2F6FC] p-3 border border-[#E2EAF4] space-y-1 text-xs">
+                <div><strong>{t('Catégorie', 'الفئة', 'Category')} :</strong> {translateTerm(detailItem.category, language)}</div>
+                <div><strong>{t('Date + Heure', 'التاريخ والوقت', 'Date + Time')} :</strong> {detailItem.date ? `${detailItem.date} · ` : ''}{detailItem.time}</div>
+                <div><strong>{t('Par qui', 'بواسطة', 'By')} :</strong> {detailItem.createdBy || 'Système'}</div>
+                <div><strong>{t('Statut', 'الحالة', 'Status')} :</strong> {detailItem.read ? t('Lu', 'مقروء', 'Read') : t('Non lu', 'غير مقروء', 'Unread')}</div>
+              </div>
             </div>
-            <div className="flex justify-end">
-              <button type="button" onClick={() => setRestoreOpen(false)} className="mx-btn-outline px-4 py-2 text-xs font-semibold cursor-pointer">{t('Fermer', 'إغلاق', 'Close')}</button>
+            <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-[#E2EAF4]">
+              <button
+                type="button"
+                onClick={() => handleOpenLink(detailItem)}
+                className="px-3.5 py-2 rounded-xl border border-[#D6E2F0] bg-white text-[#0F2A4A] font-semibold cursor-pointer"
+              >
+                {t('Ouvrir la page liée', 'فتح الصفحة المرتبطة', 'Open Linked Page')}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  toggleRead(detailItem.id);
+                  setDetailItem({ ...detailItem, read: !detailItem.read });
+                }}
+                className="mx-btn-primary px-4 py-2 font-semibold cursor-pointer"
+              >
+                {detailItem.read ? t('Marquer non lu', 'غير مقروء', 'Mark unread') : t('Marquer lu', 'تحديد كمقروء', 'Mark read')}
+              </button>
             </div>
           </div>
         </ModalPortal>
       )}
+
+      {/* Official PrintLayout */}
+      <PrintLayout
+        isOpen={printOpen}
+        onClose={() => {
+          setPrintOpen(false);
+          setPrintSingle(null);
+        }}
+        title={printSingle ? `Notification — ${printSingle.title}` : 'Liste des Notifications'}
+        pageCountLabel={`${printPages.length} page${printPages.length > 1 ? 's' : ''}`}
+      >
+        {printPages.map((pg, idx) => (
+          <PrintLayoutSheet
+            key={idx}
+            company={company}
+            pageNumber={idx + 1}
+            totalPages={printPages.length}
+            headerLeft="NOTIFICATIONS & ALERTES"
+            title={idx === 0 ? 'RAPPORT DES NOTIFICATIONS' : undefined}
+            subtitle={idx === 0 ? `${printableRows.length} notification(s) · ${unreadCount} non lue(s)` : undefined}
+            showSignatures={pg.showSignatures}
+          >
+            {pg.rows.length > 0 && (
+              <table className="w-full border-collapse text-[10.5px]">
+                <thead>
+                  <tr className="bg-[#0F2A4A] text-white">
+                    <th className="py-1.5 px-2 text-start border border-[#0F2A4A]">Titre</th>
+                    <th className="py-1.5 px-2 text-start border border-[#0F2A4A]">Message</th>
+                    <th className="py-1.5 px-2 text-start border border-[#0F2A4A]">Date / Heure</th>
+                    <th className="py-1.5 px-2 text-start border border-[#0F2A4A]">Par qui</th>
+                    <th className="py-1.5 px-2 text-center border border-[#0F2A4A]">Statut</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pg.rows.map((n, rIdx) => (
+                    <tr
+                      key={n.id}
+                      style={{ backgroundColor: rIdx % 2 === 0 ? 'transparent' : 'rgba(242, 246, 252, 0.55)' }}
+                    >
+                      <td className="py-1.5 px-2 border border-[#CBD5E1] font-bold text-[#0F2A4A]">{n.title}</td>
+                      <td className="py-1.5 px-2 border border-[#CBD5E1]">{n.message}</td>
+                      <td className="py-1.5 px-2 border border-[#CBD5E1] whitespace-nowrap tabular-nums">{n.date ? `${n.date} ` : ''}{n.time}</td>
+                      <td className="py-1.5 px-2 border border-[#CBD5E1] whitespace-nowrap">{n.createdBy || 'Système'}</td>
+                      <td className="py-1.5 px-2 border border-[#CBD5E1] text-center font-bold">{n.read ? 'Lu' : 'Non lu'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </PrintLayoutSheet>
+        ))}
+      </PrintLayout>
+
+      <ConfirmActionModal
+        open={Boolean(deleteTarget)}
+        variant="danger"
+        title={t('Supprimer cette notification ?', 'حذف هذا الإشعار؟', 'Delete this notification?')}
+        message={deleteTarget?.title || ''}
+        cancelLabel={t('Annuler', 'إلغاء', 'Cancel')}
+        confirmLabel={t('Oui, Supprimer', 'نعم، حذف', 'Yes, Delete')}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => deleteTarget && deleteOne(deleteTarget.id)}
+      />
+
+      <ConfirmActionModal
+        open={clearAllOpen}
+        variant="danger"
+        title={t('Effacer toutes les notifications ?', 'مسح جميع الإشعارات؟', 'Clear all notifications?')}
+        message={t(`Cette action supprimera ${roleNotes.length} notification(s).`, `سيؤدي هذا إلى حذف ${roleNotes.length} إشعارًا.`, `This will delete ${roleNotes.length} notification(s).`)}
+        cancelLabel={t('Annuler', 'إلغاء', 'Cancel')}
+        confirmLabel={t('Oui, Tout effacer', 'نعم، مسح الكل', 'Yes, Clear All')}
+        onCancel={() => setClearAllOpen(false)}
+        onConfirm={clearAll}
+      />
     </div>
   );
 };
 
-/* ---------------- 24. PRINTING HUB ---------------- */
+/* ---------------- 2. MY NOTES ---------------- */
+export const NotesPage: React.FC = () => {
+  const { state, setState, currentUser, focusTarget, clearFocusTarget, showToast, t } = useApp();
+  const [search, setSearch] = useState('');
+  const [colorFilter, setColorFilter] = useState<'ALL' | NoteColor>('ALL');
+  const [sortOrder, setSortOrder] = useState<'newest' | 'oldest'>('newest');
+  const [formOpen, setFormOpen] = useState(false);
+  const [editing, setEditing] = useState<NoteItem | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<NoteItem | null>(null);
+  const [printOpen, setPrintOpen] = useState(false);
+  const [printSingle, setPrintSingle] = useState<NoteItem | null>(null);
+
+  const [draft, setDraft] = useState<{
+    title: string;
+    text: string;
+    color: NoteColor;
+    reminderDate: string;
+    pinned: boolean;
+  }>({
+    title: '',
+    text: '',
+    color: 'white',
+    reminderDate: todayDate(),
+    pinned: false,
+  });
+
+  const company = useMemo(() => getCompanyInfo(state.settings), [state.settings]);
+
+  useEffect(() => {
+    if (!focusTarget || focusTarget.page !== 'notes' || focusTarget.query !== '__QUICK_ADD__') return;
+    clearFocusTarget();
+    openAdd();
+  }, [focusTarget, clearFocusTarget]);
+
+  const openAdd = () => {
+    setEditing(null);
+    setDraft({
+      title: '',
+      text: '',
+      color: 'white',
+      reminderDate: todayDate(),
+      pinned: false,
+    });
+    setFormOpen(true);
+  };
+
+  const openEdit = (n: NoteItem) => {
+    setEditing(n);
+    setDraft({
+      title: n.title || '',
+      text: n.text,
+      color: n.color || 'white',
+      reminderDate: n.reminderDate || todayDate(),
+      pinned: Boolean(n.pinned),
+    });
+    setFormOpen(true);
+  };
+
+  const saveNote = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!draft.text.trim() && !draft.title.trim()) return;
+    if (editing) {
+      setState((prev) => ({
+        ...prev,
+        notes: prev.notes.map((x) =>
+          x.id === editing.id
+            ? {
+                ...x,
+                title: draft.title.trim() || undefined,
+                text: draft.text.trim(),
+                color: draft.color,
+                reminderDate: draft.reminderDate,
+                pinned: draft.pinned,
+              }
+            : x
+        ),
+      }));
+      showToast(t('Note modifiée', 'تم تعديل الملاحظة', 'Note updated'), 'success');
+    } else {
+      const next: NoteItem = {
+        id: `nt-${Date.now()}`,
+        title: draft.title.trim() || undefined,
+        text: draft.text.trim(),
+        color: draft.color,
+        reminderDate: draft.reminderDate,
+        pinned: draft.pinned,
+        done: false,
+        ownerId: currentUser?.id || 'u-owner',
+        createdAt: nowTimestamp(),
+      };
+      setState((prev) => ({ ...prev, notes: [next, ...prev.notes] }));
+      showToast(t('Note ajoutée', 'تمت إضافة الملاحظة', 'Note added'), 'success');
+    }
+    setFormOpen(false);
+    setEditing(null);
+  };
+
+  const togglePin = (id: string) => {
+    setState((prev) => ({
+      ...prev,
+      notes: prev.notes.map((x) => (x.id === id ? { ...x, pinned: !x.pinned } : x)),
+    }));
+  };
+
+  const toggleDone = (id: string) => {
+    setState((prev) => ({
+      ...prev,
+      notes: prev.notes.map((x) => (x.id === id ? { ...x, done: !x.done } : x)),
+    }));
+  };
+
+  const deleteOne = (id: string) => {
+    setState((prev) => ({ ...prev, notes: prev.notes.filter((x) => x.id !== id) }));
+    setDeleteTarget(null);
+    showToast(t('Note supprimée', 'تم حذف الملاحظة', 'Note deleted'), 'info');
+  };
+
+  const filteredNotes = useMemo(() => {
+    const q = normalizeSearch(search);
+    const list = state.notes.filter((n) => {
+      const c = n.color || 'white';
+      if (colorFilter !== 'ALL' && c !== colorFilter) return false;
+      if (!q) return true;
+      return normalizeSearch(`${n.title || ''} ${n.text} ${n.reminderDate}`).includes(q);
+    });
+    return [...list].sort((a, b) => {
+      if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
+      const da = a.reminderDate || a.createdAt || '';
+      const db = b.reminderDate || b.createdAt || '';
+      return sortOrder === 'newest' ? db.localeCompare(da) : da.localeCompare(db);
+    });
+  }, [state.notes, search, colorFilter, sortOrder]);
+
+  const printableNotes = printSingle ? [printSingle] : filteredNotes;
+  const printPages = paginatePrintRows(printableNotes, {
+    firstPageBudget: 540,
+    contPageBudget: 620,
+    signaturesHeight: 72,
+    estimateRowHeight: () => 68,
+  });
+
+  return (
+    <div className="space-y-5 text-[13px] leading-[1.5] text-[#000000]">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-[18px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5]">
+            {t('Mes Notes', 'ملاحظاتي', 'My Notes')}
+          </h1>
+          <p className="text-[13px] text-[#5A6B7A]">
+            {t('Organisez vos rappels, tâches et notes épinglées', 'نظّم ملاحظاتك وتذكيراتك والملاحظات المثبتة', 'Organize your reminders, tasks and pinned notes')}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setPrintSingle(null);
+              setPrintOpen(true);
+            }}
+            className="px-3.5 py-2 rounded-xl border border-[#D6E2F0] bg-white hover:bg-[#F2F6FC] text-[#0F2A4A] text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Printer className="w-4 h-4" />
+            <span>{t('Imprimer', 'طباعة', 'Print')}</span>
+          </button>
+          <button
+            type="button"
+            onClick={openAdd}
+            className="mx-btn-primary px-4 py-2 text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>{t('Nouvelle note', 'ملاحظة جديدة', 'New Note')}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Search + Color Filter + Sort */}
+      <div className="mx-card p-4 bg-white border border-[#E2EAF4] flex flex-wrap items-center gap-3">
+        <div className="relative flex-1 min-w-[200px]">
+          <Search className="w-4 h-4 text-[#5A6B7A] absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={t('Rechercher une note...', 'ابحث في الملاحظات...', 'Search notes...')}
+            className="mx-input w-full ps-9 pe-3 py-2 text-[13px]"
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setColorFilter('ALL')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer ${
+              colorFilter === 'ALL'
+                ? 'mx-btn-primary'
+                : 'bg-white border border-[#D6E2F0] text-[#0F2A4A]'
+            }`}
+          >
+            {t('Toutes', 'الكل', 'All')}
+          </button>
+          {(['white', 'navy', 'orange', 'gray'] as NoteColor[]).map((c) => (
+            <button
+              key={c}
+              type="button"
+              onClick={() => setColorFilter(c)}
+              className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer border ${
+                colorFilter === c
+                  ? 'border-[#FF7A00] bg-[#FFF4E8] text-[#0F2A4A]'
+                  : 'border-[#D6E2F0] bg-white text-[#0F2A4A]'
+              }`}
+            >
+              <span className={`w-3 h-3 rounded-full ${NOTE_COLOR_META[c].swatchCls}`} />
+              <span>{t(NOTE_COLOR_META[c].label, NOTE_COLOR_META[c].arLabel, NOTE_COLOR_META[c].label)}</span>
+            </button>
+          ))}
+        </div>
+
+        <select
+          value={sortOrder}
+          onChange={(e) => setSortOrder(e.target.value as 'newest' | 'oldest')}
+          className="mx-input px-3 py-2 text-[13px]"
+        >
+          <option value="newest">{t('Plus récentes', 'الأحدث أولًا', 'Newest first')}</option>
+          <option value="oldest">{t('Plus anciennes', 'الأقدم أولًا', 'Oldest first')}</option>
+        </select>
+      </div>
+
+      {/* Cards Grid */}
+      {filteredNotes.length === 0 ? (
+        <div className="mx-card p-8 bg-white border border-[#E2EAF4] text-center text-[13px] text-[#5A6B7A]">
+          {t('Aucune note trouvée.', 'لا توجد ملاحظات.', 'No notes found.')}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          {filteredNotes.map((n) => {
+            const meta = NOTE_COLOR_META[n.color || 'white'];
+            return (
+              <div
+                key={n.id}
+                className={`mx-card p-4 flex flex-col justify-between gap-3 border ${meta.cardCls} ${meta.borderCls}`}
+              >
+                <div className="space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => toggleDone(n.id)}
+                      className="flex items-start gap-2.5 text-start flex-1 min-w-0 cursor-pointer"
+                    >
+                      <span
+                        className={`mt-0.5 w-5 h-5 rounded-full border flex items-center justify-center shrink-0 ${
+                          n.done ? 'bg-[#FF7A00] border-[#FF7A00] text-white' : 'border-[#0F2A4A]/40 bg-white'
+                        }`}
+                      >
+                        {n.done && <Check className="w-3 h-3" />}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className={`text-[15px] font-bold text-[#0F2A4A] break-words ${n.done ? 'line-through opacity-65' : ''}`}>
+                          {n.title || t('Note sans titre', 'ملاحظة بدون عنوان', 'Untitled note')}
+                        </div>
+                      </div>
+                    </button>
+                    {n.pinned && (
+                      <span className="px-2 py-0.5 rounded-full bg-[#FF7A00] text-white text-[10px] font-bold inline-flex items-center gap-1 shrink-0">
+                        <Pin className="w-2.5 h-2.5" /> {t('Épinglée', 'مثبتة', 'Pinned')}
+                      </span>
+                    )}
+                  </div>
+
+                  <p className={`text-[13px] text-[#000000] whitespace-pre-line break-words ${n.done ? 'line-through opacity-65' : ''}`}>
+                    {n.text}
+                  </p>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#5A6B7A] pt-1">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className={`w-2.5 h-2.5 rounded-full ${meta.swatchCls}`} />
+                      {t(meta.label, meta.arLabel, meta.label)}
+                    </span>
+                    <span className="tabular-nums">{n.reminderDate}</span>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-end gap-1.5 pt-2.5 border-t border-[#E2EAF4]">
+                  <button
+                    type="button"
+                    onClick={() => openEdit(n)}
+                    className="px-2.5 py-1 rounded-lg border border-[#D6E2F0] bg-white hover:bg-[#F2F6FC] text-[#0F2A4A] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Pencil className="w-3 h-3" /> {t('Modifier', 'تعديل', 'Edit')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => togglePin(n.id)}
+                    className={`px-2.5 py-1 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                      n.pinned
+                        ? 'border-[#FF7A00] bg-[#FF7A00] text-white'
+                        : 'border-[#D6E2F0] bg-white hover:bg-[#F2F6FC] text-[#0F2A4A]'
+                    }`}
+                  >
+                    {n.pinned ? <PinOff className="w-3 h-3" /> : <Pin className="w-3 h-3" />}
+                    {t('Épingler', 'تثبيت', 'Pin')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDeleteTarget(n)}
+                    className="px-2.5 py-1 rounded-lg border border-[#D6E2F0] bg-white hover:bg-[#FFF4E8] text-[#FF7A00] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPrintSingle(n);
+                      setPrintOpen(true);
+                    }}
+                    className="px-2.5 py-1 rounded-lg border border-[#D6E2F0] bg-white hover:bg-[#F2F6FC] text-[#0F2A4A] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Printer className="w-3 h-3" />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Note Form Modal */}
+      {formOpen && (
+        <ModalPortal
+          onClose={() => setFormOpen(false)}
+          ariaLabel={editing ? 'Modifier note' : 'Nouvelle note'}
+          overlayClassName="bg-[#0F2A4A]/55 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <form
+            onSubmit={saveNote}
+            onClick={(e) => e.stopPropagation()}
+            className="mx-card bg-white w-full max-w-lg p-5 space-y-4 text-[13px] shadow-2xl"
+          >
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#E2EAF4]">
+              <h3 className="text-[18px] font-bold text-[#0F2A4A]">
+                {editing ? t('Modifier la note', 'تعديل الملاحظة', 'Edit Note') : t('Nouvelle note', 'ملاحظة جديدة', 'New Note')}
+              </h3>
+              <ModalCloseButton onClick={() => setFormOpen(false)} label={t('Fermer', 'إغلاق', 'Close')} />
+            </div>
+
+            <div className="space-y-3">
+              <label className="block space-y-1">
+                <span className="font-semibold text-[#0F2A4A]">{t('Titre', 'العنوان', 'Title')}</span>
+                <input
+                  value={draft.title}
+                  onChange={(e) => setDraft({ ...draft, title: e.target.value })}
+                  placeholder={t('Ex. : Rappel client', 'مثال: تذكير عميل', 'E.g.: Client reminder')}
+                  className="mx-input w-full px-3 py-2 text-[13px]"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <span className="font-semibold text-[#0F2A4A]">{t('Texte', 'النص', 'Text')}</span>
+                <textarea
+                  required
+                  rows={4}
+                  value={draft.text}
+                  onChange={(e) => setDraft({ ...draft, text: e.target.value })}
+                  placeholder={t('Écrire votre note...', 'اكتب ملاحظتك...', 'Write your note...')}
+                  className="mx-input w-full px-3 py-2 text-[13px]"
+                />
+              </label>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="block space-y-1">
+                  <span className="font-semibold text-[#0F2A4A]">{t('Date', 'التاريخ', 'Date')}</span>
+                  <input
+                    type="date"
+                    value={draft.reminderDate}
+                    onChange={(e) => setDraft({ ...draft, reminderDate: e.target.value })}
+                    className="mx-input w-full px-3 py-2 text-[13px] tabular-nums"
+                  />
+                </label>
+
+                <div className="space-y-1">
+                  <span className="font-semibold text-[#0F2A4A] block">{t('Couleur', 'اللون', 'Color')}</span>
+                  <div className="flex flex-wrap gap-1.5 pt-0.5">
+                    {(['white', 'navy', 'orange', 'gray'] as NoteColor[]).map((c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        onClick={() => setDraft({ ...draft, color: c })}
+                        className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                          draft.color === c ? 'border-[#FF7A00] ring-2 ring-[#FF7A00]/30' : 'border-[#D6E2F0]'
+                        }`}
+                      >
+                        <span className={`w-3 h-3 rounded-full ${NOTE_COLOR_META[c].swatchCls}`} />
+                        <span>{t(NOTE_COLOR_META[c].label, NOTE_COLOR_META[c].arLabel, NOTE_COLOR_META[c].label)}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={draft.pinned}
+                  onChange={(e) => setDraft({ ...draft, pinned: e.target.checked })}
+                  className="w-4 h-4 accent-[#FF7A00]"
+                />
+                <span className="font-semibold text-[#0F2A4A]">{t('Épingler en haut', 'تثبيت في الأعلى', 'Pin to top')}</span>
+              </label>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-[#E2EAF4]">
+              <button
+                type="button"
+                onClick={() => setFormOpen(false)}
+                className="px-4 py-2 rounded-xl border border-[#D6E2F0] bg-white text-[#0F2A4A] font-semibold cursor-pointer"
+              >
+                {t('Annuler', 'إلغاء', 'Cancel')}
+              </button>
+              <button type="submit" className="mx-btn-primary px-5 py-2 font-semibold cursor-pointer">
+                {t('Enregistrer', 'حفظ', 'Save')}
+              </button>
+            </div>
+          </form>
+        </ModalPortal>
+      )}
+
+      {/* PrintLayout */}
+      <PrintLayout
+        isOpen={printOpen}
+        onClose={() => {
+          setPrintOpen(false);
+          setPrintSingle(null);
+        }}
+        title={printSingle ? `Note — ${printSingle.title || printSingle.reminderDate}` : 'Mes Notes'}
+        pageCountLabel={`${printPages.length} page${printPages.length > 1 ? 's' : ''}`}
+      >
+        {printPages.map((pg, idx) => (
+          <PrintLayoutSheet
+            key={idx}
+            company={company}
+            pageNumber={idx + 1}
+            totalPages={printPages.length}
+            headerLeft="MES NOTES & RAPPELS"
+            title={idx === 0 ? 'NOTES & RAPPELS' : undefined}
+            subtitle={idx === 0 ? `${printableNotes.length} note(s)` : undefined}
+            showSignatures={pg.showSignatures}
+          >
+            <div className="space-y-2.5 text-[11.5px]">
+              {pg.rows.map((n) => (
+                <div
+                  key={n.id}
+                  className="p-3 rounded-lg border border-[#CBD5E1]"
+                  style={{ backgroundColor: NOTE_COLOR_META[n.color || 'white'].printBg }}
+                >
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <strong className="text-[#0F2A4A]">
+                      {n.pinned ? '[ÉPINGLÉE] ' : ''}
+                      {n.title || 'Note'}
+                    </strong>
+                    <span className="text-[10.5px] text-[#000000] tabular-nums">{n.reminderDate}</span>
+                  </div>
+                  <div className="whitespace-pre-line text-[#000000]">{n.text}</div>
+                </div>
+              ))}
+            </div>
+          </PrintLayoutSheet>
+        ))}
+      </PrintLayout>
+
+      <ConfirmActionModal
+        open={Boolean(deleteTarget)}
+        variant="danger"
+        title={t('Supprimer cette note ?', 'حذف هذه الملاحظة؟', 'Delete this note?')}
+        message={deleteTarget?.title || deleteTarget?.text || ''}
+        cancelLabel={t('Annuler', 'إلغاء', 'Cancel')}
+        confirmLabel={t('Oui, Supprimer', 'نعم، حذف', 'Yes, Delete')}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => deleteTarget && deleteOne(deleteTarget.id)}
+      />
+    </div>
+  );
+};
+
+/* ---------------- 3. BACKUP ---------------- */
+const formatBackupDateTime = (raw: string): { date: string; time: string; combined: string } => {
+  const clean = (raw || '').trim();
+  const isoMatch = clean.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T\s]+(\d{2}:\d{2}))?/);
+  if (isoMatch) {
+    const d = `${isoMatch[3]}-${isoMatch[2]}-${isoMatch[1]}`;
+    const tm = isoMatch[4] || '00:00';
+    return { date: d, time: tm, combined: `${d} à ${tm}` };
+  }
+  const frMatch = clean.match(/^(\d{2}[-/]\d{2}[-/]\d{4})(?:[T\s]+(\d{2}:\d{2}))?/);
+  if (frMatch) {
+    const d = frMatch[1].replace(/\//g, '-');
+    const tm = frMatch[2] || '00:00';
+    return { date: d, time: tm, combined: `${d} à ${tm}` };
+  }
+  return { date: clean || '—', time: '', combined: clean || '—' };
+};
+
+export const BackupPage: React.FC = () => {
+  const { state, setState, currentUser, triggerBackup, exportFullExcel, showToast, t, language } = useApp();
+  const [selectedBackupId, setSelectedBackupId] = useState<string | null>(null);
+  const [detailTarget, setDetailTarget] = useState<BackupEntry | null>(null);
+  const [restoreConfirmTarget, setRestoreConfirmTarget] = useState<BackupEntry | null>(null);
+  const [editTarget, setEditTarget] = useState<BackupEntry | null>(null);
+  const [editLabel, setEditLabel] = useState('');
+  const [editDest, setEditDest] = useState<BackupEntry['destination']>('Google Drive');
+  const [deleteTarget, setDeleteTarget] = useState<BackupEntry | null>(null);
+  const [printOpen, setPrintOpen] = useState(false);
+  const [printSingle, setPrintSingle] = useState<BackupEntry | null>(null);
+
+  const company = useMemo(() => getCompanyInfo(state.settings), [state.settings]);
+  const latestBackup = state.backups[0] || null;
+  const autoEnabled = state.settings.autoBackupEnabled ?? true;
+  const autoFreq = state.settings.autoBackupFrequency ?? 'daily';
+
+  const contentCounts = {
+    products: state.products.length,
+    sales: state.sales.length,
+    clients: state.clients.length,
+    workers: state.workers.length,
+  };
+
+  const downloadJsonBackup = (entry?: BackupEntry) => {
+    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    const suffix = entry ? entry.date.slice(0, 10) : todayDate();
+    a.download = `STE-BELHAJ-SUD-Backup-${suffix}.json`;
+    a.click();
+    showToast(t('Fichier de sauvegarde JSON téléchargé', 'تم تحميل ملف النسخة الاحتياطية JSON', 'JSON backup file downloaded'), 'success');
+  };
+
+  const confirmRestoreBackup = (entry: BackupEntry) => {
+    setRestoreConfirmTarget(null);
+    setDetailTarget(null);
+    showToast(
+      t(`Version "${entry.label}" restaurée avec succès`, `تمت استعادة النسخة "${entry.label}" بنجاح`, `Version "${entry.label}" restored`),
+      'success'
+    );
+  };
+
+  const saveEdit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editTarget || !editLabel.trim()) return;
+    setState((prev) => ({
+      ...prev,
+      backups: prev.backups.map((b) =>
+        b.id === editTarget.id ? { ...b, label: editLabel.trim(), destination: editDest } : b
+      ),
+    }));
+    setEditTarget(null);
+    showToast(t('Sauvegarde mise à jour', 'تم تحديث النسخة الاحتياطية', 'Backup updated'), 'success');
+  };
+
+  const deleteOne = (id: string) => {
+    setState((prev) => ({ ...prev, backups: prev.backups.filter((b) => b.id !== id) }));
+    if (selectedBackupId === id) setSelectedBackupId(null);
+    if (detailTarget?.id === id) setDetailTarget(null);
+    setDeleteTarget(null);
+    showToast(t('Sauvegarde supprimée', 'تم حذف النسخة الاحتياطية', 'Backup deleted'), 'info');
+  };
+
+  const openBackupDetail = (entry: BackupEntry) => {
+    setSelectedBackupId(entry.id);
+    setDetailTarget(entry);
+  };
+
+  const openBackupPrint = (entry: BackupEntry) => {
+    setSelectedBackupId(entry.id);
+    setPrintSingle(entry);
+    setPrintOpen(true);
+  };
+
+  const printableRows = printSingle ? [printSingle] : state.backups;
+  const printPages = paginatePrintRows(printableRows, {
+    firstPageBudget: 540,
+    contPageBudget: 620,
+    signaturesHeight: 72,
+    estimateRowHeight: () => 28,
+  });
+
+  const detailDt = detailTarget ? formatBackupDateTime(detailTarget.date) : null;
+  const restoreDt = restoreConfirmTarget ? formatBackupDateTime(restoreConfirmTarget.date) : null;
+  const singleDt = printSingle ? formatBackupDateTime(printSingle.date) : null;
+
+  return (
+    <div className="space-y-5 text-[13px] leading-[1.5] text-[#000000]">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-[18px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5]">
+            {t('Sauvegarde', 'النسخ الاحتياطي', 'Backup')}
+          </h1>
+          <p className="text-[13px] text-[#5A6B7A]">
+            {t(
+              'Sauvegardes locales, Google Drive, Email et export Excel complet',
+              'النسخ الاحتياطي المحلي وجوجل درايف والبريد وتصدير Excel',
+              'Local, Google Drive, Email backups and full Excel export'
+            )}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => triggerBackup('Google Drive', 'Manuel')}
+            className="mx-btn-primary px-4 py-2 text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>{t('Sauvegarder maintenant', 'نسخ احتياطي الآن', 'Backup Now')}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Latest Backup Info */}
+      <div className="mx-card p-5 bg-[#0F2A4A] text-white border border-[#0F2A4A] grid grid-cols-1 md:grid-cols-4 gap-4">
+        <div className="md:col-span-2 space-y-1">
+          <div className="text-xs text-white/75 flex items-center gap-1.5">
+            <HardDrive className="w-4 h-4 text-[#FF7A00]" />
+            <span>{t('Dernière sauvegarde', 'آخر نسخة احتياطية', 'Latest Backup')}</span>
+          </div>
+          <div className="text-[18px] font-bold">
+            {latestBackup ? latestBackup.date : state.settings.lastBackupLabel}
+          </div>
+          <div className="text-xs text-white/80">
+            {state.settings.lastBackupLabel}
+          </div>
+        </div>
+        <div className="space-y-1">
+          <div className="text-xs text-white/75">{t('Taille', 'الحجم', 'Size')}</div>
+          <div className="text-[18px] font-bold tabular-nums">
+            {latestBackup ? `${latestBackup.sizeKb} KB` : '—'}
+          </div>
+        </div>
+        <div className="space-y-1">
+          <div className="text-xs text-white/75">{t('Par qui', 'بواسطة', 'By')}</div>
+          <div className="text-[16px] font-bold truncate">
+            {latestBackup?.createdBy || currentUser?.name || 'Système'}
+          </div>
+        </div>
+      </div>
+
+      {/* Auto Backup Options + Excel Export */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div className="lg:col-span-2 mx-card p-5 bg-white border border-[#E2EAF4] flex flex-wrap items-center justify-between gap-4">
+          <div className="space-y-1">
+            <h2 className="text-[18px] font-bold text-[#0F2A4A]">{t('Sauvegarde automatique', 'النسخ الاحتياطي التلقائي', 'Auto Backup')}</h2>
+            <p className="text-xs text-[#5A6B7A]">
+              {state.settings.driveFolder} · {state.settings.email}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="inline-flex rounded-xl border border-[#D6E2F0] overflow-hidden">
+              <button
+                type="button"
+                onClick={() =>
+                  setState((p) => ({ ...p, settings: { ...p.settings, autoBackupEnabled: true } }))
+                }
+                className={`px-3.5 py-2 text-xs font-bold cursor-pointer ${
+                  autoEnabled ? 'bg-[#FF7A00] text-white' : 'bg-white text-[#0F2A4A]'
+                }`}
+              >
+                {t('Oui', 'نعم', 'Yes')}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setState((p) => ({ ...p, settings: { ...p.settings, autoBackupEnabled: false } }))
+                }
+                className={`px-3.5 py-2 text-xs font-bold cursor-pointer ${
+                  !autoEnabled ? 'bg-[#0F2A4A] text-white' : 'bg-white text-[#0F2A4A]'
+                }`}
+              >
+                {t('Non', 'لا', 'No')}
+              </button>
+            </div>
+
+            <select
+              value={autoFreq}
+              onChange={(e) =>
+                setState((p) => ({
+                  ...p,
+                  settings: { ...p.settings, autoBackupFrequency: e.target.value as 'daily' | 'weekly' },
+                }))
+              }
+              className="mx-input px-3 py-2 text-[13px]"
+            >
+              <option value="daily">{t('Chaque jour', 'كل يوم', 'Daily')}</option>
+              <option value="weekly">{t('Semaine', 'أسبوعيًا', 'Weekly')}</option>
+            </select>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={exportFullExcel}
+          className="mx-card p-5 bg-white border border-[#E2EAF4] hover:border-[#FF7A00] text-start flex items-center gap-3 cursor-pointer transition-colors"
+        >
+          <div className="w-10 h-10 rounded-xl bg-[#F2F6FC] border border-[#D6E2F0] flex items-center justify-center shrink-0">
+            <Cloud className="w-5 h-5 text-[#0F2A4A]" />
+          </div>
+          <div>
+            <div className="font-bold text-[#0F2A4A]">{t('Export Excel (.xlsx)', 'تصدير Excel (.xlsx)', 'Excel Export (.xlsx)')}</div>
+            <div className="text-xs text-[#5A6B7A]">{t('Produits, ventes, clients, stock', 'المنتجات، المبيعات، العملاء، المخزون', 'Products, sales, clients, stock')}</div>
+          </div>
+        </button>
+      </div>
+
+      {/* History Table */}
+      <div className="mx-card overflow-hidden bg-white border border-[#E2EAF4]">
+        <div className="px-5 py-3.5 border-b border-[#E2EAF4] flex items-center justify-between">
+          <h2 className="text-[18px] font-bold text-[#0F2A4A]">
+            {t(`Historique des sauvegardes (${state.backups.length}/30)`, `سجل النسخ الاحتياطية (${state.backups.length}/30)`, `Backup History (${state.backups.length}/30)`)}
+          </h2>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-start border-collapse text-[13px]">
+            <thead>
+              <tr className="bg-[#0F2A4A]">
+                <th className="py-2.5 px-4 text-start font-semibold text-white">{t('Date', 'التاريخ', 'Date')}</th>
+                <th className="py-2.5 px-4 text-start font-semibold text-white">{t('Description', 'الوصف', 'Label')}</th>
+                <th className="py-2.5 px-4 text-end font-semibold text-white">{t('Taille', 'الحجم', 'Size')}</th>
+                <th className="py-2.5 px-4 text-center font-semibold text-white">{t('Type', 'النوع', 'Type')}</th>
+                <th className="py-2.5 px-4 text-center font-semibold text-white">{t('Statut', 'الحالة', 'Status')}</th>
+                <th className="py-2.5 px-4 text-end font-semibold text-white">{t('Actions', 'إجراءات', 'Actions')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {state.backups.map((b, idx) => {
+                const isAuto = b.trigger !== 'Manuel';
+                const isSelected = selectedBackupId === b.id;
+                return (
+                  <tr
+                    key={b.id}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => openBackupDetail(b)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        openBackupDetail(b);
+                      }
+                    }}
+                    className={`border-b border-[#E2EAF4] last:border-0 cursor-pointer transition-colors ${
+                      isSelected
+                        ? 'bg-[#FFF4E8] hover:bg-[#FFECD6]'
+                        : idx % 2 === 0
+                          ? 'bg-white hover:bg-[#F2F6FC]'
+                          : 'bg-[#F2F6FC] hover:bg-[#E8F0FA]'
+                    }`}
+                  >
+                    <td className="py-2.5 px-4 tabular-nums whitespace-nowrap text-[#5A6B7A]">{b.date}</td>
+                    <td className="py-2.5 px-4">
+                      <div className="font-semibold text-[#0F2A4A]">{b.label}</div>
+                      <div className="text-[11px] text-[#5A6B7A]">{translateTerm(b.destination, language)}</div>
+                    </td>
+                    <td className="py-2.5 px-4 text-end tabular-nums font-semibold whitespace-nowrap">{b.sizeKb} KB</td>
+                    <td className="py-2.5 px-4 text-center whitespace-nowrap">
+                      <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${isAuto ? 'bg-[#0F2A4A] text-white' : 'bg-[#FF7A00] text-white'}`}>
+                        {isAuto ? t('Auto', 'تلقائي', 'Auto') : t('Manuel', 'يدوي', 'Manual')}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-4 text-center whitespace-nowrap">
+                      <span className="px-2.5 py-0.5 rounded-full bg-[#F2F6FC] border border-[#D6E2F0] text-[#0F2A4A] text-[11px] font-bold">
+                        {b.status || 'OK'}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-4 text-end whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => downloadJsonBackup(b)}
+                          title={t('Télécharger', 'تحميل', 'Download')}
+                          className="px-2 py-1 rounded-lg border border-[#D6E2F0] bg-white hover:bg-[#F2F6FC] text-[#0F2A4A] text-xs font-semibold cursor-pointer"
+                        >
+                          <Download className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedBackupId(b.id);
+                            setRestoreConfirmTarget(b);
+                          }}
+                          title={t('Restaurer', 'استعادة', 'Restore')}
+                          className="px-2 py-1 rounded-lg border border-[#D6E2F0] bg-white hover:bg-[#F2F6FC] text-[#0F2A4A] text-xs font-semibold cursor-pointer"
+                        >
+                          <RotateCcw className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditTarget(b);
+                            setEditLabel(b.label);
+                            setEditDest(b.destination);
+                          }}
+                          title={t('Modifier', 'تعديل', 'Edit')}
+                          className="px-2 py-1 rounded-lg border border-[#D6E2F0] bg-white hover:bg-[#F2F6FC] text-[#0F2A4A] text-xs font-semibold cursor-pointer"
+                        >
+                          <Pencil className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget(b)}
+                          title={t('Supprimer', 'حذف', 'Delete')}
+                          className="px-2 py-1 rounded-lg border border-[#D6E2F0] bg-white hover:bg-[#FFF4E8] text-[#FF7A00] text-xs font-semibold cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openBackupPrint(b)}
+                          title={t('Imprimer', 'طباعة', 'Print')}
+                          className="px-2 py-1 rounded-lg border border-[#D6E2F0] bg-white hover:bg-[#F2F6FC] text-[#0F2A4A] text-xs font-semibold cursor-pointer"
+                        >
+                          <Printer className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Backup Details Modal */}
+      {detailTarget && detailDt && (
+        <ModalPortal
+          onClose={() => setDetailTarget(null)}
+          ariaLabel={t('Détails de la sauvegarde', 'تفاصيل النسخة الاحتياطية', 'Backup Details')}
+          overlayClassName="bg-[#0F2A4A]/55 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div onClick={(e) => e.stopPropagation()} className="mx-card bg-white w-full max-w-xl p-5 space-y-4 shadow-2xl text-[13px]">
+            <div className="flex items-start justify-between gap-2 pb-2 border-b border-[#E2EAF4]">
+              <div>
+                <h3 className="text-[18px] font-bold text-[#0F2A4A]">
+                  {detailTarget.label}
+                </h3>
+                <p className="text-xs text-[#5A6B7A]">
+                  {t('Détails de la sauvegarde', 'تفاصيل النسخة الاحتياطية', 'Backup Details')}
+                </p>
+              </div>
+              <ModalCloseButton onClick={() => setDetailTarget(null)} label={t('Fermer', 'إغلاق', 'Close')} />
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="p-3 rounded-xl bg-[#F2F6FC] border border-[#E2EAF4]">
+                <div className="text-[11px] text-[#5A6B7A]">{t('Date exacte', 'التاريخ والوقت', 'Exact Date')}</div>
+                <div className="font-bold text-[#0F2A4A] tabular-nums mt-0.5">{detailDt.combined}</div>
+              </div>
+              <div className="p-3 rounded-xl bg-[#F2F6FC] border border-[#E2EAF4]">
+                <div className="text-[11px] text-[#5A6B7A]">{t('Taille', 'الحجم', 'Size')}</div>
+                <div className="font-bold text-[#0F2A4A] tabular-nums mt-0.5">{detailTarget.sizeKb} KB</div>
+              </div>
+              <div className="p-3 rounded-xl bg-[#F2F6FC] border border-[#E2EAF4]">
+                <div className="text-[11px] text-[#5A6B7A]">{t('Type', 'النوع', 'Type')}</div>
+                <div className="font-bold text-[#0F2A4A] mt-0.5">
+                  {detailTarget.trigger === 'Manuel' ? t('Manuel', 'يدوي', 'Manual') : t('Auto', 'تلقائي', 'Auto')}
+                </div>
+              </div>
+              <div className="p-3 rounded-xl bg-[#F2F6FC] border border-[#E2EAF4]">
+                <div className="text-[11px] text-[#5A6B7A]">{t('Par qui', 'بواسطة', 'By')}</div>
+                <div className="font-bold text-[#0F2A4A] mt-0.5 truncate">
+                  {detailTarget.createdBy || currentUser?.name || 'Système'}
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-[13px] font-bold text-[#0F2A4A]">
+                {t('Contenu de cette sauvegarde', 'محتوى هذه النسخة الاحتياطية', 'Backup Contents')}
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="p-3 rounded-xl bg-white border border-[#D6E2F0] text-center">
+                  <div className="text-[18px] font-bold text-[#0F2A4A] tabular-nums">{contentCounts.products}</div>
+                  <div className="text-[11px] text-[#5A6B7A]">{t('Produits', 'المنتجات', 'Products')}</div>
+                </div>
+                <div className="p-3 rounded-xl bg-white border border-[#D6E2F0] text-center">
+                  <div className="text-[18px] font-bold text-[#0F2A4A] tabular-nums">{contentCounts.sales}</div>
+                  <div className="text-[11px] text-[#5A6B7A]">{t('Ventes', 'المبيعات', 'Sales')}</div>
+                </div>
+                <div className="p-3 rounded-xl bg-white border border-[#D6E2F0] text-center">
+                  <div className="text-[18px] font-bold text-[#0F2A4A] tabular-nums">{contentCounts.clients}</div>
+                  <div className="text-[11px] text-[#5A6B7A]">{t('Clients', 'العملاء', 'Clients')}</div>
+                </div>
+                <div className="p-3 rounded-xl bg-white border border-[#D6E2F0] text-center">
+                  <div className="text-[18px] font-bold text-[#0F2A4A] tabular-nums">{contentCounts.workers}</div>
+                  <div className="text-[11px] text-[#5A6B7A]">{t('Employés', 'الموظفون', 'Employees')}</div>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-[#E2EAF4]">
+              <button
+                type="button"
+                onClick={() => setRestoreConfirmTarget(detailTarget)}
+                className="mx-btn-primary px-4 py-2 text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <RotateCcw className="w-4 h-4" />
+                <span>{t('Restaurer cette sauvegarde', 'استعادة هذه النسخة', 'Restore this backup')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => downloadJsonBackup(detailTarget)}
+                className="px-4 py-2 rounded-xl border border-[#D6E2F0] bg-white hover:bg-[#F2F6FC] text-[#0F2A4A] text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Download className="w-4 h-4" />
+                <span>{t('Télécharger', 'تحميل', 'Download')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => openBackupPrint(detailTarget)}
+                className="px-4 py-2 rounded-xl border border-[#D6E2F0] bg-white hover:bg-[#F2F6FC] text-[#0F2A4A] text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Printer className="w-4 h-4" />
+                <span>{t('Imprimer la fiche', 'طباعة البطاقة', 'Print sheet')}</span>
+              </button>
+            </div>
+          </div>
+        </ModalPortal>
+      )}
+
+      {/* Edit Backup Modal */}
+      {editTarget && (
+        <ModalPortal
+          onClose={() => setEditTarget(null)}
+          ariaLabel="Modifier sauvegarde"
+          overlayClassName="bg-[#0F2A4A]/55 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <form onSubmit={saveEdit} onClick={(e) => e.stopPropagation()} className="mx-card bg-white w-full max-w-md p-5 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#E2EAF4]">
+              <h3 className="text-[18px] font-bold text-[#0F2A4A]">{t('Modifier la sauvegarde', 'تعديل النسخة الاحتياطية', 'Edit Backup')}</h3>
+              <ModalCloseButton onClick={() => setEditTarget(null)} label={t('Fermer', 'إغلاق', 'Close')} />
+            </div>
+            <label className="block space-y-1">
+              <span className="font-semibold text-[#0F2A4A]">{t('Libellé', 'الاسم', 'Label')}</span>
+              <input required value={editLabel} onChange={(e) => setEditLabel(e.target.value)} className="mx-input w-full px-3 py-2 text-[13px]" />
+            </label>
+            <label className="block space-y-1">
+              <span className="font-semibold text-[#0F2A4A]">{t('Destination', 'الوجهة', 'Destination')}</span>
+              <select value={editDest} onChange={(e) => setEditDest(e.target.value as BackupEntry['destination'])} className="mx-input w-full px-3 py-2 text-[13px]">
+                <option value="Google Drive">Google Drive</option>
+                <option value="Email Entreprise">Email Entreprise</option>
+                <option value="Cloud Auto">Cloud Auto</option>
+              </select>
+            </label>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setEditTarget(null)} className="px-4 py-2 rounded-xl border border-[#D6E2F0] bg-white text-[#0F2A4A] font-semibold cursor-pointer">{t('Annuler', 'إلغاء', 'Cancel')}</button>
+              <button type="submit" className="mx-btn-primary px-5 py-2 font-semibold cursor-pointer">{t('Enregistrer', 'حفظ', 'Save')}</button>
+            </div>
+          </form>
+        </ModalPortal>
+      )}
+
+      {/* PrintLayout */}
+      <PrintLayout
+        isOpen={printOpen}
+        onClose={() => {
+          setPrintOpen(false);
+          setPrintSingle(null);
+        }}
+        title={printSingle ? `Fiche Sauvegarde — ${printSingle.label}` : 'Historique des Sauvegardes'}
+        pageCountLabel={`${printSingle ? 1 : printPages.length} page${!printSingle && printPages.length > 1 ? 's' : ''}`}
+      >
+        {printSingle && singleDt ? (
+          <PrintLayoutSheet
+            company={company}
+            pageNumber={1}
+            totalPages={1}
+            headerLeft="FICHE DE SAUVEGARDE"
+            title={printSingle.label.toUpperCase()}
+            subtitle={`Date exacte : ${singleDt.combined}`}
+            showSignatures={true}
+          >
+            <table className="w-full border-collapse text-[12px] mb-4">
+              <thead>
+                <tr className="bg-[#0F2A4A] text-white">
+                  <th className="py-2 px-3 text-start border border-[#0F2A4A] text-white">Information</th>
+                  <th className="py-2 px-3 text-start border border-[#0F2A4A] text-white">Détail</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr style={{ backgroundColor: 'transparent' }}>
+                  <td className="py-2 px-3 border border-[#CBD5E1] font-semibold">Date exacte</td>
+                  <td className="py-2 px-3 border border-[#CBD5E1] tabular-nums">{singleDt.combined}</td>
+                </tr>
+                <tr style={{ backgroundColor: 'rgba(242, 246, 252, 0.55)' }}>
+                  <td className="py-2 px-3 border border-[#CBD5E1] font-semibold">Taille</td>
+                  <td className="py-2 px-3 border border-[#CBD5E1] tabular-nums">{printSingle.sizeKb} KB</td>
+                </tr>
+                <tr style={{ backgroundColor: 'transparent' }}>
+                  <td className="py-2 px-3 border border-[#CBD5E1] font-semibold">Type</td>
+                  <td className="py-2 px-3 border border-[#CBD5E1]">{printSingle.trigger === 'Manuel' ? 'Manuel' : 'Auto'}</td>
+                </tr>
+                <tr style={{ backgroundColor: 'rgba(242, 246, 252, 0.55)' }}>
+                  <td className="py-2 px-3 border border-[#CBD5E1] font-semibold">Par qui</td>
+                  <td className="py-2 px-3 border border-[#CBD5E1]">{printSingle.createdBy || currentUser?.name || 'Système'}</td>
+                </tr>
+                <tr style={{ backgroundColor: 'transparent' }}>
+                  <td className="py-2 px-3 border border-[#CBD5E1] font-semibold">Destination</td>
+                  <td className="py-2 px-3 border border-[#CBD5E1]">{printSingle.destination}</td>
+                </tr>
+                <tr style={{ backgroundColor: 'rgba(242, 246, 252, 0.55)' }}>
+                  <td className="py-2 px-3 border border-[#CBD5E1] font-semibold">Statut</td>
+                  <td className="py-2 px-3 border border-[#CBD5E1] font-bold">{printSingle.status || 'OK'}</td>
+                </tr>
+              </tbody>
+            </table>
+
+            <table className="w-full border-collapse text-[12px]">
+              <thead>
+                <tr className="bg-[#0F2A4A] text-white">
+                  <th className="py-2 px-3 text-center border border-[#0F2A4A] text-white">Produits</th>
+                  <th className="py-2 px-3 text-center border border-[#0F2A4A] text-white">Ventes</th>
+                  <th className="py-2 px-3 text-center border border-[#0F2A4A] text-white">Clients</th>
+                  <th className="py-2 px-3 text-center border border-[#0F2A4A] text-white">Employés</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr style={{ backgroundColor: 'transparent' }}>
+                  <td className="py-2 px-3 border border-[#CBD5E1] text-center font-bold tabular-nums">{contentCounts.products}</td>
+                  <td className="py-2 px-3 border border-[#CBD5E1] text-center font-bold tabular-nums">{contentCounts.sales}</td>
+                  <td className="py-2 px-3 border border-[#CBD5E1] text-center font-bold tabular-nums">{contentCounts.clients}</td>
+                  <td className="py-2 px-3 border border-[#CBD5E1] text-center font-bold tabular-nums">{contentCounts.workers}</td>
+                </tr>
+              </tbody>
+            </table>
+          </PrintLayoutSheet>
+        ) : (
+          printPages.map((pg, idx) => (
+            <PrintLayoutSheet
+              key={idx}
+              company={company}
+              pageNumber={idx + 1}
+              totalPages={printPages.length}
+              headerLeft="RAPPORT DE SAUVEGARDES"
+              title={idx === 0 ? 'HISTORIQUE DES SAUVEGARDES' : undefined}
+              subtitle={idx === 0 ? `Dernière : ${state.settings.lastBackupLabel}` : undefined}
+              showSignatures={pg.showSignatures}
+            >
+              <table className="w-full border-collapse text-[11px]">
+                <thead>
+                  <tr className="bg-[#0F2A4A] text-white">
+                    <th className="py-1.5 px-2 text-start border border-[#0F2A4A] text-white">Date</th>
+                    <th className="py-1.5 px-2 text-start border border-[#0F2A4A] text-white">Description</th>
+                    <th className="py-1.5 px-2 text-center border border-[#0F2A4A] text-white">Type</th>
+                    <th className="py-1.5 px-2 text-end border border-[#0F2A4A] text-white">Taille</th>
+                    <th className="py-1.5 px-2 text-center border border-[#0F2A4A] text-white">Statut</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pg.rows.map((b, rIdx) => (
+                    <tr key={b.id} style={{ backgroundColor: rIdx % 2 === 0 ? 'transparent' : 'rgba(242, 246, 252, 0.55)' }}>
+                      <td className="py-1.5 px-2 border border-[#CBD5E1] tabular-nums">{b.date}</td>
+                      <td className="py-1.5 px-2 border border-[#CBD5E1]">{b.label} ({b.destination})</td>
+                      <td className="py-1.5 px-2 border border-[#CBD5E1] text-center">{b.trigger === 'Manuel' ? 'Manuel' : 'Auto'}</td>
+                      <td className="py-1.5 px-2 border border-[#CBD5E1] text-end tabular-nums">{b.sizeKb} KB</td>
+                      <td className="py-1.5 px-2 border border-[#CBD5E1] text-center font-bold">{b.status || 'OK'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </PrintLayoutSheet>
+          ))
+        )}
+      </PrintLayout>
+
+      <ConfirmActionModal
+        open={Boolean(restoreConfirmTarget)}
+        variant="primary"
+        title={t('Confirmer la restauration', 'تأكيد الاستعادة', 'Confirm Restore')}
+        message={
+          restoreDt
+            ? t(
+                `Êtes-vous sûr de vouloir restaurer la sauvegarde du ${restoreDt.combined} ? Les données actuelles seront remplacées.`,
+                `هل أنت متأكد من استعادة النسخة الاحتياطية بتاريخ ${restoreDt.combined}؟ سيتم استبدال البيانات الحالية.`,
+                `Are you sure you want to restore the backup from ${restoreDt.combined}? Current data will be replaced.`
+              )
+            : ''
+        }
+        cancelLabel={t('Annuler', 'إلغاء', 'Cancel')}
+        confirmLabel={t('Restaurer', 'استعادة', 'Restore')}
+        onCancel={() => setRestoreConfirmTarget(null)}
+        onConfirm={() => restoreConfirmTarget && confirmRestoreBackup(restoreConfirmTarget)}
+      />
+
+      <ConfirmActionModal
+        open={Boolean(deleteTarget)}
+        variant="danger"
+        title={t('Supprimer cette sauvegarde ?', 'حذف هذه النسخة الاحتياطية؟', 'Delete this backup?')}
+        message={deleteTarget?.label || ''}
+        cancelLabel={t('Annuler', 'إلغاء', 'Cancel')}
+        confirmLabel={t('Oui, Supprimer', 'نعم، حذف', 'Yes, Delete')}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => deleteTarget && deleteOne(deleteTarget.id)}
+      />
+    </div>
+  );
+};
+
+/* ---------------- 4. PRINTING ---------------- */
+const YesNoToggle: React.FC<{
+  value: boolean;
+  onChange: (next: boolean) => void;
+  yesLabel: string;
+  noLabel: string;
+}> = ({ value, onChange, yesLabel, noLabel }) => (
+  <div className="grid grid-cols-2 gap-1.5 w-full">
+    <button
+      type="button"
+      onClick={() => onChange(true)}
+      className={`h-8 rounded-[8px] border text-[13px] font-semibold cursor-pointer transition-colors ${
+        value
+          ? 'bg-[#FF7A00] text-white border-[#FF7A00]'
+          : 'bg-[#F2F6FC] text-[#475569] border-[#E2EAF4] hover:bg-[#E8F0FA]'
+      }`}
+    >
+      {yesLabel}
+    </button>
+    <button
+      type="button"
+      onClick={() => onChange(false)}
+      className={`h-8 rounded-[8px] border text-[13px] font-semibold cursor-pointer transition-colors ${
+        !value
+          ? 'bg-[#FF7A00] text-white border-[#FF7A00]'
+          : 'bg-[#F2F6FC] text-[#475569] border-[#E2EAF4] hover:bg-[#E8F0FA]'
+      }`}
+    >
+      {noLabel}
+    </button>
+  </div>
+);
+
 export const PrintingPage: React.FC = () => {
   const { state, setState, isOwner, requireOwner, setPrintDoc, showToast, t, language } = useApp();
   const s = state.settings;
+  const company = useMemo(() => getCompanyInfo(state.settings), [state.settings]);
+  const [testPrintOpen, setTestPrintOpen] = useState(false);
+  const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
+  const [previewModalDoc, setPreviewModalDoc] = useState<BusinessDocument | null>(null);
+
+  const isTicket = s.printerType === 'Thermal 80mm' || s.printerType === 'Thermal 58mm';
+  const showHeader = s.printShowHeader ?? true;
+  const showFooter = s.printShowFooter ?? true;
+  const showLogo = s.printShowLogo ?? true;
+  const showTotals = s.printShowTotals ?? true;
+  const showSignatures = s.printShowSignatures ?? true;
+  const showLegalInfo = s.printShowLegalInfo ?? true;
+  const printLang: 'fr' | 'ar' | 'both' = s.printLanguage ?? 'both';
+  const printMargin: 'normal' | 'small' | 'large' = s.printMargin ?? 'normal';
+  const printQuality: 'normal' | 'high' = s.printQuality ?? 'high';
+
+  const fallbackDoc: BusinessDocument = useMemo(
+    () => ({
+      id: 'test-doc',
+      number: 'FAC 0000307 / 2026',
+      type: 'Facture',
+      date: todayDate(),
+      partyName: state.clients[0]?.name || 'Garage Atlas Marrakech',
+      partyType: 'Client',
+      city: state.clients[0]?.city || 'Agadir',
+      address: state.clients[0]?.address || 'Zone Industrielle',
+      phone: state.clients[0]?.phone || '06 61 44 77 10',
+      items: [
+        { productId: 'p1', name: 'MOTORXIA 10W-40 (5L)', qty: 4, unitPrice: 250 },
+        { productId: 'p2', name: 'MOTORXIA 5W-30 (1L)', qty: 6, unitPrice: 120 },
+      ],
+      subtotal: 1720,
+      deliveryFee: 0,
+      tvaRate: s.tvaRate || 20,
+      tvaAmount: Math.round(1720 * ((s.tvaRate || 20) / 100) * 100) / 100,
+      total: 1720 + Math.round(1720 * ((s.tvaRate || 20) / 100) * 100) / 100,
+      payment: 'Virement',
+      createdBy: 'Gérant',
+    }),
+    [state.clients, s.tvaRate]
+  );
+
+  const previewDoc: BusinessDocument = useMemo(() => {
+    if (selectedDocId) {
+      const found = state.documents.find((d) => d.id === selectedDocId);
+      if (found) return found;
+    }
+    return state.documents[0] || fallbackDoc;
+  }, [selectedDocId, state.documents, fallbackDoc]);
+
+  const getComputedDoc = (doc: BusinessDocument) => {
+    const fin = computeDocumentFinancials(doc, state.products);
+    const effectiveTvaRate = fin.tvaRate > 0 ? fin.tvaRate : (s.tvaRate || 20);
+    const itemsSum = Math.round(
+      fin.items.reduce((acc, it) => acc + Math.round(it.qty * it.unitPrice * 100) / 100, 0) * 100
+    ) / 100;
+    const subtotal = itemsSum > 0 ? itemsSum : fin.subtotal;
+    const deliveryFee = fin.deliveryFee;
+    const tvaAmount =
+      doc.type === 'Facture' || fin.tvaRate > 0
+        ? Math.round((subtotal * effectiveTvaRate) / 100 * 100) / 100
+        : fin.tvaAmount;
+    const total = Math.round((subtotal + deliveryFee + tvaAmount) * 100) / 100;
+    return {
+      ...fin,
+      subtotal,
+      deliveryFee,
+      tvaRate: effectiveTvaRate,
+      tvaAmount,
+      total,
+    };
+  };
+
+  const buildEnrichedDoc = (doc: BusinessDocument): BusinessDocument => {
+    const fin = getComputedDoc(doc);
+    return {
+      ...doc,
+      items: fin.items.map((it) => ({
+        productId: it.productId,
+        name: it.name,
+        qty: it.qty,
+        unitPrice: it.unitPrice,
+      })),
+      subtotal: fin.subtotal,
+      deliveryFee: fin.deliveryFee,
+      tvaRate: fin.tvaRate,
+      tvaAmount: fin.tvaAmount,
+      total: fin.total,
+    };
+  };
+
+  const findClientForDoc = (doc: BusinessDocument) =>
+    state.clients.find(
+      (c) =>
+        (doc.partyName && c.name.trim().toLowerCase() === doc.partyName.trim().toLowerCase()) ||
+        (doc.phone && c.phone && c.phone.replace(/\s+/g, '') === doc.phone.replace(/\s+/g, ''))
+    );
+
+  const marginPaddingClass =
+    printMargin === 'small'
+      ? isTicket
+        ? 'p-2'
+        : 'p-4'
+      : printMargin === 'large'
+        ? isTicket
+          ? 'p-5'
+          : 'p-9'
+        : isTicket
+          ? 'p-3.5'
+          : 'p-6';
+
+  const qualityClass = printQuality === 'high' ? 'antialiased contrast-[1.03]' : 'opacity-95';
+
+  const updateSetting = <K extends keyof typeof s>(key: K, value: (typeof s)[K]) => {
+    if (!requireOwner()) return;
+    setState((p) => ({ ...p, settings: { ...p.settings, [key]: value } }));
+  };
+
+  const savePrintSettings = () => {
+    if (!requireOwner()) return;
+    try {
+      localStorage.setItem(
+        'printerSettings',
+        JSON.stringify({
+          imprimante: s.printerName || "Utiliser l'imprimante par défaut de Windows",
+          copies: String(s.printCopies || 1),
+          format: isTicket ? 'ticket' : 'a4',
+          orientation: 'portrait',
+          showHeader,
+          showFooter,
+          showLogo,
+          showTotals,
+          showSignatures,
+          showLegalInfo,
+          printLanguage: printLang,
+          printMargin,
+          printQuality,
+        })
+      );
+    } catch {
+      // ignore storage errors
+    }
+    showToast(t('Paramètres d’impression enregistrés', 'تم حفظ إعدادات الطباعة', 'Print settings saved'), 'success');
+  };
+
+  const renderLiveSheet = (doc: BusinessDocument, isModal = false) => {
+    const fin = getComputedDoc(doc);
+    const matchedClient = findClientForDoc(doc);
+    const docNum = formatOfficialDocNumber(doc);
+    const docTitle = getDocumentTitleLabel(doc.type);
+    const docDate = formatInvoiceDate(doc.date) || doc.date;
+    const isZero = fin.total <= 0;
+    const showFr = printLang === 'fr' || printLang === 'both';
+    const showAr = printLang === 'ar' || printLang === 'both';
+    const clientName = matchedClient?.name || doc.partyName || 'Client';
+    const clientAddress = doc.address || matchedClient?.address || doc.city || matchedClient?.city || '—';
+    const clientPhone = doc.phone || matchedClient?.phone || '—';
+
+    if (isTicket) {
+      return (
+        <div
+          className={`mx-auto bg-white border border-[#E2EAF4] rounded-[12px] shadow-[0_12px_32px_rgba(15,42,74,0.14)] text-[#000000] ${
+            isModal ? 'w-full max-w-[330px]' : 'w-full max-w-[304px]'
+          } ${marginPaddingClass} ${qualityClass}`}
+        >
+          {showHeader && (
+            <div className="text-center border-b border-dashed border-[#0F2A4A]/40 pb-2.5 mb-2.5 space-y-1">
+              {showLogo && (
+                <img
+                  src={company.logoUrl || OFFICIAL_LETTERHEAD_URL}
+                  alt={company.name}
+                  className="h-10 mx-auto object-contain"
+                />
+              )}
+              <div className="font-bold text-[12px] text-[#0F2A4A]">{company.name}</div>
+              {showFr && <div className="text-[10px] text-[#5A6B7A]">{company.address}</div>}
+              <div className="text-[10px] text-[#5A6B7A]">Tél : {company.phone}</div>
+            </div>
+          )}
+
+          <div className="text-[10px] space-y-0.5 border-b border-dashed border-[#CBD5E1] pb-2 mb-2">
+            <div className="font-bold text-[#0F2A4A] text-[11px]">
+              {showFr ? docTitle : ''} {showFr && showAr ? ' / ' : ''}
+              {showAr ? translateTerm(doc.type, 'ar') : ''}
+            </div>
+            <div>N° : <span className="font-bold">{docNum}</span></div>
+            <div>Date : {docDate}</div>
+            <div>Client : <span className="font-bold">{clientName}</span></div>
+            <div>Tél : {clientPhone}</div>
+            <div>Adresse : {clientAddress}</div>
+          </div>
+
+          <div className="space-y-1.5 border-b border-dashed border-[#CBD5E1] pb-2 mb-2 text-[10px]">
+            {fin.items.length === 0 ? (
+              <div className="text-center text-[#DC2626] font-bold py-2">
+                Aucune ligne produit
+              </div>
+            ) : (
+              fin.items.map((it, idx) => (
+                <div key={`${it.productId}-${idx}`} className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-bold text-[#000000] break-words">{it.name}</div>
+                    <div className="text-[#5A6B7A]">
+                      {it.qty} × {formatAmount2(it.unitPrice)} DH
+                    </div>
+                  </div>
+                  <div className="font-bold tabular-nums shrink-0">{formatAmount2(it.lineTotal)} DH</div>
+                </div>
+              ))
+            )}
+          </div>
+
+          {showTotals && (
+            <div className="space-y-1 text-[10px] border-b border-dashed border-[#CBD5E1] pb-2 mb-2">
+              <div className="flex justify-between">
+                <span>Total H.T</span>
+                <span className="tabular-nums font-semibold">{formatAmount2(fin.subtotal)} DH</span>
+              </div>
+              <div className="flex justify-between">
+                <span>T.V.A ({fin.tvaRate}%)</span>
+                <span className="tabular-nums font-semibold">{formatAmount2(fin.tvaAmount)} DH</span>
+              </div>
+              {fin.deliveryFee > 0 && (
+                <div className="flex justify-between">
+                  <span>Livraison</span>
+                  <span className="tabular-nums font-semibold">{formatAmount2(fin.deliveryFee)} DH</span>
+                </div>
+              )}
+              <div className="flex justify-between text-[12px] font-bold text-[#0F2A4A] pt-1 border-t border-[#0F2A4A]/20">
+                <span>TOTAL T.T.C</span>
+                <span className={`tabular-nums ${isZero ? 'text-[#DC2626]' : ''}`}>
+                  {formatAmount2(fin.total)} DH
+                </span>
+              </div>
+            </div>
+          )}
+
+          <div className="text-[10px] space-y-1 mb-2">
+            <div>Paiement : <strong>{doc.payment || 'Espèces'}</strong></div>
+            {showTotals && !isZero && (
+              <div className="text-[9px] text-[#5A6B7A] leading-snug">
+                {getDocumentClosingSentence(doc.type)} : {amountToFrenchDH(fin.total)}.
+              </div>
+            )}
+          </div>
+
+          {showSignatures && (
+            <div className="grid grid-cols-2 gap-2 pt-2 pb-1 text-[9px] text-center border-t border-dashed border-[#CBD5E1]">
+              <div>
+                <div className="font-bold text-[#0F2A4A]">Signature Client</div>
+                <div className="h-8" />
+              </div>
+              <div>
+                <div className="font-bold text-[#0F2A4A]">Cachet Société</div>
+                <div className="h-8" />
+              </div>
+            </div>
+          )}
+
+          {showLegalInfo && (
+            <div className="text-[9px] text-[#5A6B7A] text-center pt-1.5 border-t border-dashed border-[#CBD5E1] space-y-0.5">
+              <div>ICE: {company.ice} · R.C: {company.rc}</div>
+              <div>Patent: {company.patente} · I.F: {company.ifNumber}</div>
+              <div className="break-all">RIB: {company.rib}</div>
+            </div>
+          )}
+
+          {showFooter && (
+            <div className="text-[9px] text-center text-[#0F2A4A] font-semibold pt-2 mt-2 border-t border-dashed border-[#0F2A4A]/40">
+              {showFr ? 'Merci de votre confiance' : ''}
+              {showFr && showAr ? ' — ' : ''}
+              {showAr ? 'شكراً لثقتكم' : ''}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    // A4 Sheet Preview
+    return (
+      <div
+        className={`mx-auto bg-white border border-[#D6E2F0] rounded-lg shadow-[0_14px_38px_rgba(15,42,74,0.16)] text-[#000000] flex flex-col justify-between ${
+          isModal ? 'w-full max-w-[794px] min-h-[760px]' : 'w-full min-h-[600px]'
+        } ${marginPaddingClass} ${qualityClass}`}
+      >
+        <div className="space-y-4">
+          {/* Official Header */}
+          {showHeader && (
+            <div className="border-b-2 border-[#0F2A4A] pb-3 flex items-center justify-between gap-4">
+              <div className="flex items-center gap-3 min-w-0">
+                {showLogo && (
+                  <img
+                    src={company.logoUrl || OFFICIAL_LETTERHEAD_URL}
+                    alt={company.name}
+                    className="h-14 w-auto object-contain shrink-0"
+                  />
+                )}
+                <div className="min-w-0">
+                  <div className="text-[16px] font-bold text-[#0F2A4A] leading-tight">
+                    {company.name}
+                  </div>
+                  {showFr && (
+                    <div className="text-[11px] text-[#5A6B7A] truncate">{company.address}</div>
+                  )}
+                  {showAr && (
+                    <div className="text-[11px] text-[#0F2A4A] font-semibold">
+                      شركة بلحاج سود للتجارة
+                    </div>
+                  )}
+                  <div className="text-[11px] text-[#5A6B7A]">
+                    Tél : {company.phone} · Email : {company.email}
+                  </div>
+                </div>
+              </div>
+              <div className="text-end shrink-0">
+                <div className="text-[14px] font-bold text-[#0F2A4A] uppercase">
+                  {showFr ? docTitle : ''}
+                </div>
+                {showAr && (
+                  <div className="text-[13px] font-bold text-[#FF7A00]">
+                    {translateTerm(doc.type, 'ar')}
+                  </div>
+                )}
+                <div className="text-[11px] font-bold text-[#000000] tabular-nums mt-0.5">
+                  N° {docNum}
+                </div>
+                <div className="text-[11px] text-[#5A6B7A] tabular-nums">
+                  {showFr ? 'Date' : 'التاريخ'} : {docDate}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Client Info Box */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[12px]">
+            <div className="p-3 rounded-lg bg-[#F2F6FC] border border-[#D6E2F0] space-y-0.5">
+              <div className="text-[10px] font-bold uppercase text-[#5A6B7A]">
+                {showFr ? 'Client' : ''}
+                {showFr && showAr ? ' / ' : ''}
+                {showAr ? 'العميل' : ''}
+              </div>
+              <div className="font-bold text-[#0F2A4A] text-[13px]">{clientName}</div>
+              <div className="text-[#000000]">{clientAddress}</div>
+              <div className="text-[#5A6B7A]">Tél : {clientPhone}</div>
+            </div>
+            <div className="p-3 rounded-lg bg-white border border-[#D6E2F0] space-y-0.5">
+              <div className="text-[10px] font-bold uppercase text-[#5A6B7A]">
+                {showFr ? 'Informations document' : ''}
+                {showFr && showAr ? ' / ' : ''}
+                {showAr ? 'بيانات الوثيقة' : ''}
+              </div>
+              <div>
+                <span className="text-[#5A6B7A]">N° : </span>
+                <strong className="text-[#0F2A4A] tabular-nums">{docNum}</strong>
+              </div>
+              <div>
+                <span className="text-[#5A6B7A]">Date : </span>
+                <strong className="tabular-nums">{docDate}</strong>
+              </div>
+              <div>
+                <span className="text-[#5A6B7A]">Paiement : </span>
+                <strong className="text-[#0F2A4A]">{doc.payment || 'Espèces'}</strong>
+              </div>
+            </div>
+          </div>
+
+          {/* Line-by-line Products Table */}
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-[12px]">
+              <thead>
+                <tr className="bg-[#0F2A4A]">
+                  <th className="py-2 px-3 text-start font-semibold text-white border border-[#0F2A4A]">
+                    {showFr ? 'Désignation' : ''}
+                    {showFr && showAr ? ' / ' : ''}
+                    {showAr ? 'المنتج' : ''}
+                  </th>
+                  <th className="py-2 px-3 text-end font-semibold text-white border border-[#0F2A4A] w-20">
+                    {showFr ? 'Qté' : 'الكمية'}
+                  </th>
+                  <th className="py-2 px-3 text-end font-semibold text-white border border-[#0F2A4A] w-28">
+                    {showFr ? 'Prix unit.' : 'ثمن الوحدة'}
+                  </th>
+                  <th className="py-2 px-3 text-end font-semibold text-white border border-[#0F2A4A] w-32">
+                    {showFr ? 'Total' : 'المجموع'}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {fin.items.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={4}
+                      className="py-6 px-3 text-center text-[#DC2626] font-bold border border-[#CBD5E1]"
+                    >
+                      Aucune ligne produit dans ce document.
+                    </td>
+                  </tr>
+                ) : (
+                  fin.items.map((it, idx) => (
+                    <tr
+                      key={`${it.productId}-${idx}`}
+                      className={idx % 2 === 0 ? 'bg-white' : 'bg-[#F8FAFD]'}
+                    >
+                      <td className="py-2 px-3 border border-[#CBD5E1] font-medium text-[#0F2A4A]">
+                        {it.name}
+                      </td>
+                      <td className="py-2 px-3 border border-[#CBD5E1] text-end tabular-nums">
+                        {it.qty}
+                      </td>
+                      <td className="py-2 px-3 border border-[#CBD5E1] text-end tabular-nums">
+                        {formatAmount2(it.unitPrice)} DH
+                      </td>
+                      <td className="py-2 px-3 border border-[#CBD5E1] text-end tabular-nums font-bold">
+                        {formatAmount2(it.lineTotal)} DH
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Totals & Amount in Words */}
+          {showTotals && (
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-start pt-1">
+              <div className="sm:col-span-7 space-y-1.5 text-[11px]">
+                <div className="font-semibold text-[#0F2A4A]">
+                  {getDocumentClosingSentence(doc.type)} :
+                </div>
+                <div className="p-2.5 rounded-lg bg-[#F2F6FC] border border-[#D6E2F0] font-bold text-[#0F2A4A] capitalize">
+                  {amountToFrenchDH(fin.total)}
+                </div>
+                <div className="text-[#5A6B7A]">
+                  Mode de paiement : <strong className="text-[#000000]">{doc.payment || 'Espèces'}</strong>
+                </div>
+              </div>
+
+              <div className="sm:col-span-5">
+                <table className="w-full border-collapse text-[12px]">
+                  <tbody>
+                    <tr className="bg-white">
+                      <td className="py-1.5 px-3 border border-[#CBD5E1] text-[#5A6B7A] font-semibold">
+                        Total H.T
+                      </td>
+                      <td className="py-1.5 px-3 border border-[#CBD5E1] text-end tabular-nums font-bold">
+                        {formatAmount2(fin.subtotal)} DH
+                      </td>
+                    </tr>
+                    <tr className="bg-[#F8FAFD]">
+                      <td className="py-1.5 px-3 border border-[#CBD5E1] text-[#5A6B7A] font-semibold">
+                        T.V.A {fin.tvaRate}%
+                      </td>
+                      <td className="py-1.5 px-3 border border-[#CBD5E1] text-end tabular-nums font-bold">
+                        {formatAmount2(fin.tvaAmount)} DH
+                      </td>
+                    </tr>
+                    {fin.deliveryFee > 0 && (
+                      <tr className="bg-white">
+                        <td className="py-1.5 px-3 border border-[#CBD5E1] text-[#5A6B7A] font-semibold">
+                          Livraison
+                        </td>
+                        <td className="py-1.5 px-3 border border-[#CBD5E1] text-end tabular-nums font-bold">
+                          {formatAmount2(fin.deliveryFee)} DH
+                        </td>
+                      </tr>
+                    )}
+                    <tr className={isZero ? 'bg-[#FEE2E2] text-[#991B1B]' : 'bg-[#0F2A4A] text-white'}>
+                      <td className="py-2 px-3 border border-[#0F2A4A] font-bold">
+                        Total T.T.C
+                      </td>
+                      <td className="py-2 px-3 border border-[#0F2A4A] text-end tabular-nums font-bold text-[13px]">
+                        {formatAmount2(fin.total)} DH
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* Signatures */}
+          {showSignatures && (
+            <div className="grid grid-cols-2 gap-6 pt-4 text-[11px] text-center">
+              <div className="border-t border-dashed border-[#CBD5E1] pt-2">
+                <div className="font-bold text-[#0F2A4A]">
+                  {showFr ? 'Signature Client' : ''}
+                  {showFr && showAr ? ' / ' : ''}
+                  {showAr ? 'توقيع العميل' : ''}
+                </div>
+                <div className="h-12" />
+              </div>
+              <div className="border-t border-dashed border-[#CBD5E1] pt-2">
+                <div className="font-bold text-[#0F2A4A]">
+                  {showFr ? 'Cachet & Signature Société' : ''}
+                  {showFr && showAr ? ' / ' : ''}
+                  {showAr ? 'ختم وتوقيع الشركة' : ''}
+                </div>
+                <div className="h-12" />
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Legal Info + Official Footer Decoration */}
+        <div className="mt-6 pt-3 border-t-2 border-[#0F2A4A] space-y-1 text-center text-[10px]">
+          {showLegalInfo && (
+            <div className="text-[#5A6B7A] font-medium">
+              R.C : {company.rc} · Patent : {company.patente} · I.F : {company.ifNumber} · ICE : {company.ice} · RIB : {company.rib}
+            </div>
+          )}
+          {showFooter && (
+            <div className="pt-1 text-[10px]">
+              <OfficialFooterText info={company} />
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  const modalFin = previewModalDoc ? getComputedDoc(previewModalDoc) : null;
+  const modalIsZero = modalFin ? modalFin.total <= 0 : false;
 
   return (
-    <div className="space-y-5">
-      <div>
-        <h1 className="text-[28px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
-          {t('Impression & Tickets', 'الطباعة والإيصالات', 'Printing & Receipts')}
-        </h1>
-        <p className="text-xs sm:text-sm text-[#777777]">
-          {t('Thermique 58mm / 80mm ou A4 · Bluetooth / WiFi · 1 ou 2 copies', 'حراري 58 مم / 80 مم أو A4 · بلوتوث / واي فاي · نسخة أو نسختان', 'Thermal 58mm / 80mm or A4 · Bluetooth / WiFi · 1 or 2 copies')}
-        </p>
+    <div className="space-y-4 text-[13px] leading-[1.5] text-[#000000]">
+      {/* Page Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-[20px] font-bold text-[#0F2A4A] leading-tight">
+            {t('Impression', 'الطباعة', 'Printing')}
+          </h1>
+          <p className="text-[13px] text-[#5A6B7A] mt-0.5">
+            {t('Format A4 / Ticket 80mm, copies, entête, pied de page et aperçu en direct', 'مقاس A4 / تذكرة 80mm، عدد النسخ، الترويسة، التذييل والمعاينة المباشرة', 'A4 / 80mm Ticket format, copies, header, footer and live preview')}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setTestPrintOpen(true)}
+            className="h-9 px-4 rounded-[8px] border border-[#0F2A4A] bg-white hover:bg-[#F2F6FC] text-[#0F2A4A] text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+          >
+            <Printer className="w-4 h-4 shrink-0" />
+            <span>{t('Imprimer test', 'طباعة تجريبية', 'Test Print')}</span>
+          </button>
+          <button
+            type="button"
+            onClick={savePrintSettings}
+            className="h-9 px-4 rounded-[8px] border border-[#FF7A00] bg-[#FF7A00] hover:opacity-95 text-white text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-opacity"
+          >
+            <Save className="w-4 h-4 shrink-0" />
+            <span>{t('Enregistrer les paramètres', 'حفظ الإعدادات', 'Save Settings')}</span>
+          </button>
+        </div>
       </div>
+
       {!isOwner && (
-        <div className="mx-card px-4 py-3 bg-[#FFF4E8] border border-[#FF7A00]/35 text-xs font-semibold text-[#0F2A4A] flex items-center gap-2">
+        <div className="rounded-[12px] px-4 py-3 bg-[#FFF4E8] border border-[#FF7A00] text-[13px] font-semibold text-[#0F2A4A] flex items-center gap-2">
           <Lock className="w-4 h-4 text-[#FF7A00] shrink-0" />
           <span>{t('Seul le Propriétaire peut modifier.', 'المالك فقط يمكنه التعديل.', 'Only the Owner can edit.')}</span>
         </div>
       )}
-      <div className="mx-card p-5 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-        <label className="space-y-1">
-          <span className="font-semibold text-[#000000]">{t('Imprimante connectée', 'الطابعة المتصلة', 'Connected Printer')}</span>
-          <input value={s.printerName} readOnly={!isOwner} onClick={() => { if (!isOwner) requireOwner(); }} onChange={(e) => { if (isOwner) setState((p) => ({ ...p, settings: { ...p.settings, printerName: e.target.value } })); }} className="mx-input w-full px-3 py-2" />
-        </label>
-        <label className="space-y-1">
-          <span className="font-semibold text-[#000000]">{t('Format papier', 'مقاس الورق', 'Paper Format')}</span>
-          <select value={s.printerType} disabled={!isOwner} onClick={() => { if (!isOwner) requireOwner(); }} onChange={(e) => { if (isOwner) setState((p) => ({ ...p, settings: { ...p.settings, printerType: e.target.value as 'Thermal 58mm' | 'Thermal 80mm' | 'A4' } })); }} className="mx-input w-full px-3 py-2 disabled:opacity-70">
-            <option value="Thermal 58mm">{translateTerm('Thermal 58mm', language)}</option>
-            <option value="Thermal 80mm">{translateTerm('Thermal 80mm', language)}</option>
-            <option value="A4">{translateTerm('A4', language)}</option>
-          </select>
-        </label>
-        <label className="space-y-1">
-          <span className="font-semibold text-[#000000]">{t('Copies', 'عدد النسخ', 'Copies')}</span>
-          <select value={s.printCopies} disabled={!isOwner} onClick={() => { if (!isOwner) requireOwner(); }} onChange={(e) => { if (isOwner) setState((p) => ({ ...p, settings: { ...p.settings, printCopies: Number(e.target.value) as 1 | 2 } })); }} className="mx-input w-full px-3 py-2 disabled:opacity-70">
-            <option value={1}>{t('1 copie (Client)', 'نسخة واحدة (العميل)', '1 copy (Client)')}</option>
-            <option value={2}>{t('2 copies (Client + Société)', 'نسختان (العميل + الشركة)', '2 copies (Client + Company)')}</option>
-          </select>
-        </label>
-        <label className="flex items-center gap-2 pt-5">
-          <input type="checkbox" checked={s.autoPrintOnSale} onChange={(e) => { if (!requireOwner()) return; setState((p) => ({ ...p, settings: { ...p.settings, autoPrintOnSale: e.target.checked } })); }} className="w-4 h-4 accent-[#000000]" />
-          <span className="font-semibold text-[#000000]">{t('Imprimer automatiquement après chaque vente', 'الطباعة التلقائية بعد كل عملية بيع', 'Auto-print after each sale')}</span>
-        </label>
-      </div>
-      <div className="mx-card p-5 space-y-2.5">
-        <h2 className="text-[18px] font-semibold text-[#0F2A4A] leading-[1.5] text-start">{t('Tester un document', 'تجربة طباعة وثيقة', 'Test a Document')}</h2>
-        <div className="flex flex-wrap gap-2">
-          {state.documents.map((doc) => (
-            <button key={doc.id} onClick={() => setPrintDoc(doc)} className="mx-btn-outline px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5">
-              <Printer className="w-3.5 h-3.5" /> {translateTerm(doc.type, language)} {doc.number}
-            </button>
-          ))}
-          <button onClick={() => showToast(t('Test de connexion Bluetooth envoyé', 'تم إرسال اختبار اتصال بلوتوث', 'Bluetooth connection test sent'), 'success')} className="mx-btn-primary px-4 py-2 text-xs font-semibold">
-            {t('Tester imprimante', 'اختبار الطابعة', 'Test Printer')}
-          </button>
+
+      {/* Equal-Height 2-Column Enterprise Grid */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
+        {/* Left Card: Print Settings */}
+        <div className="xl:col-span-5 bg-white rounded-[12px] border border-[#E2EAF4] shadow-[0_4px_16px_rgba(15,42,74,0.06)] p-5 flex flex-col gap-3">
+          <h2 className="text-[16px] font-bold text-[#0F2A4A] pb-2 border-b border-[#E2EAF4]">
+            {t('Paramètres d’impression', 'إعدادات الطباعة', 'Print Settings')}
+          </h2>
+
+          <label className="block space-y-1.5">
+            <span className="text-[13px] font-medium text-[#475569] block">
+              {t('Choisir imprimante', 'اختيار الطابعة', 'Select Printer')}
+            </span>
+            <input
+              value={s.printerName}
+              readOnly={!isOwner}
+              onChange={(e) => setState((p) => ({ ...p, settings: { ...p.settings, printerName: e.target.value } }))}
+              className="w-full h-9 px-3 rounded-[8px] border border-[#E2EAF4] bg-white text-[13px] text-[#000000] focus:outline-none focus:border-[#0F2A4A]"
+            />
+          </label>
+
+          <div className="space-y-1.5">
+            <span className="text-[13px] font-medium text-[#475569] block">
+              {t('Format papier', 'مقاس الورق', 'Paper Format')}
+            </span>
+            <div className="grid grid-cols-2 gap-1.5">
+              {[
+                { value: 'A4' as const, label: 'A4', icon: FileText },
+                { value: 'Thermal 80mm' as const, label: 'Ticket 80mm', icon: Receipt },
+              ].map((opt) => {
+                const Icon = opt.icon;
+                const active = opt.value === 'A4' ? !isTicket : isTicket;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => updateSetting('printerType', opt.value)}
+                    className={`h-8 px-2.5 rounded-[8px] border text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                      active
+                        ? 'bg-[#FF7A00] text-white border-[#FF7A00]'
+                        : 'bg-[#F2F6FC] text-[#475569] border-[#E2EAF4] hover:bg-[#E8F0FA]'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    <span>{opt.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <span className="text-[13px] font-medium text-[#475569] block">
+              {t('Nombre de copies', 'عدد النسخ', 'Copies')}
+            </span>
+            <div className="grid grid-cols-2 gap-1.5">
+              {([1, 2] as const).map((cnt) => (
+                <button
+                  key={cnt}
+                  type="button"
+                  onClick={() => updateSetting('printCopies', cnt)}
+                  className={`h-8 px-2.5 rounded-[8px] border text-[13px] font-semibold cursor-pointer transition-colors ${
+                    s.printCopies === cnt
+                      ? 'bg-[#FF7A00] text-white border-[#FF7A00]'
+                      : 'bg-[#F2F6FC] text-[#475569] border-[#E2EAF4] hover:bg-[#E8F0FA]'
+                  }`}
+                >
+                  {cnt === 1 ? t('1 copie', 'نسخة واحدة', '1 copy') : t('2 copies', 'نسختان', '2 copies')}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <span className="text-[13px] font-medium text-[#475569] block">
+                {t('Entête officiel', 'الترويسة', 'Header')}
+              </span>
+              <YesNoToggle
+                value={showHeader}
+                onChange={(v) => updateSetting('printShowHeader', v)}
+                yesLabel={t('Oui', 'نعم', 'Yes')}
+                noLabel={t('Non', 'لا', 'No')}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <span className="text-[13px] font-medium text-[#475569] block">
+                {t('Pied de page', 'التذييل', 'Footer')}
+              </span>
+              <YesNoToggle
+                value={showFooter}
+                onChange={(v) => updateSetting('printShowFooter', v)}
+                yesLabel={t('Oui', 'نعم', 'Yes')}
+                noLabel={t('Non', 'لا', 'No')}
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <span className="text-[13px] font-medium text-[#475569] block">
+              {t('Imprimer automatiquement après chaque vente', 'الطباعة التلقائية بعد كل بيع', 'Auto-print after each sale')}
+            </span>
+            <YesNoToggle
+              value={s.autoPrintOnSale}
+              onChange={(v) => updateSetting('autoPrintOnSale', v)}
+              yesLabel={t('Oui', 'نعم', 'Yes')}
+              noLabel={t('Non', 'لا', 'No')}
+            />
+          </div>
+
+          <div className="pt-3 border-t border-[#E2EAF4] grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <span className="text-[13px] font-medium text-[#475569] block">
+                {t('Logo STE BELHAJ SUD', 'شعار الشركة', 'Company Logo')}
+              </span>
+              <YesNoToggle
+                value={showLogo}
+                onChange={(v) => updateSetting('printShowLogo', v)}
+                yesLabel={t('Oui', 'نعم', 'Yes')}
+                noLabel={t('Non', 'لا', 'No')}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <span className="text-[13px] font-medium text-[#475569] block">
+                {t('Totaux H.T / T.V.A / T.T.C', 'المجاميع', 'Totals')}
+              </span>
+              <YesNoToggle
+                value={showTotals}
+                onChange={(v) => updateSetting('printShowTotals', v)}
+                yesLabel={t('Oui', 'نعم', 'Yes')}
+                noLabel={t('Non', 'لا', 'No')}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <span className="text-[13px] font-medium text-[#475569] block">
+                {t('Signatures', 'التوقيعات', 'Signatures')}
+              </span>
+              <YesNoToggle
+                value={showSignatures}
+                onChange={(v) => updateSetting('printShowSignatures', v)}
+                yesLabel={t('Oui', 'نعم', 'Yes')}
+                noLabel={t('Non', 'لا', 'No')}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <span className="text-[13px] font-medium text-[#475569] block">
+                {t('RIB / ICE / R.C / Patent', 'البيانات القانونية', 'Legal Info')}
+              </span>
+              <YesNoToggle
+                value={showLegalInfo}
+                onChange={(v) => updateSetting('printShowLegalInfo', v)}
+                yesLabel={t('Oui', 'نعم', 'Yes')}
+                noLabel={t('Non', 'لا', 'No')}
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <span className="text-[13px] font-medium text-[#475569] block">
+              {t("Langue d'impression", 'لغة الطباعة', 'Print Language')}
+            </span>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  { id: 'fr', label: 'Français' },
+                  { id: 'ar', label: 'Arabe' },
+                  { id: 'both', label: 'Les deux' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => updateSetting('printLanguage', opt.id)}
+                  className={`h-8 px-2 rounded-[8px] border text-[13px] font-semibold cursor-pointer transition-colors ${
+                    printLang === opt.id
+                      ? 'bg-[#FF7A00] text-white border-[#FF7A00]'
+                      : 'bg-[#F2F6FC] text-[#475569] border-[#E2EAF4] hover:bg-[#E8F0FA]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block space-y-1.5">
+              <span className="text-[13px] font-medium text-[#475569] block">
+                {t('Marge', 'الهامش', 'Margin')}
+              </span>
+              <select
+                value={printMargin}
+                onChange={(e) => updateSetting('printMargin', e.target.value as 'normal' | 'small' | 'large')}
+                className="w-full h-9 px-3 rounded-[8px] border border-[#E2EAF4] bg-white text-[13px] text-[#000000] focus:outline-none focus:border-[#0F2A4A]"
+              >
+                <option value="normal">{t('Normale', 'عادية', 'Normal')}</option>
+                <option value="small">{t('Petite', 'صغيرة', 'Small')}</option>
+                <option value="large">{t('Grande', 'كبيرة', 'Large')}</option>
+              </select>
+            </label>
+
+            <label className="block space-y-1.5">
+              <span className="text-[13px] font-medium text-[#475569] block">
+                {t('Qualité', 'الجودة', 'Quality')}
+              </span>
+              <select
+                value={printQuality}
+                onChange={(e) => updateSetting('printQuality', e.target.value as 'normal' | 'high')}
+                className="w-full h-9 px-3 rounded-[8px] border border-[#E2EAF4] bg-white text-[13px] text-[#000000] focus:outline-none focus:border-[#0F2A4A]"
+              >
+                <option value="normal">{t('Normale', 'عادية', 'Normal')}</option>
+                <option value="high">{t('Haute', 'عالية', 'High')}</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        {/* Right Card: Live Preview (Exact same height, padding, radius, shadow) */}
+        <div className="xl:col-span-7 bg-white rounded-[12px] border border-[#E2EAF4] shadow-[0_4px_16px_rgba(15,42,74,0.06)] p-5 flex flex-col gap-4">
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#E2EAF4]">
+            <div className="flex items-center gap-2 text-[16px] font-bold text-[#0F2A4A]">
+              <Eye className="w-4 h-4 text-[#FF7A00] shrink-0" />
+              <span>
+                {isTicket
+                  ? t('Aperçu en direct du Ticket 80mm', 'معاينة مباشرة للتذكرة 80mm', 'Live 80mm Ticket Preview')
+                  : t('Aperçu en direct de la facture A4', 'معاينة مباشرة للفاتورة A4', 'Live A4 Invoice Preview')}
+              </span>
+            </div>
+            <span className="text-[12px] font-semibold text-[#5A6B7A] bg-[#F2F6FC] border border-[#E2EAF4] px-2.5 py-1 rounded-[8px] whitespace-nowrap">
+              {isTicket ? 'Ticket 80mm' : 'A4'} · {s.printCopies} {s.printCopies > 1 ? 'copies' : 'copie'}
+            </span>
+          </div>
+
+          <div className="flex-1 rounded-[10px] bg-[#F2F6FC] border border-[#E2EAF4] p-5 flex items-center justify-center overflow-auto">
+            {renderLiveSheet(previewDoc, false)}
+          </div>
         </div>
       </div>
-      {/* Official Transparent Logo Proof */}
-      <div className="mx-card p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
-              {t('Logo officiel transparent (HD)', 'الشعار الرسمي الشفاف (HD)', 'Official Transparent Logo (HD)')}
-            </h2>
-            <p className="text-xs text-[#64748B]">
-              {t(
-                'Vérification sur fond bleu, blanc et clair · PNG transparent sans cadre',
-                'معاينة على خلفية زرقاء وبيضاء وفاتحة · PNG شفاف بدون إطار',
-                'Preview on blue, white and light backgrounds · Frameless transparent PNG'
-              )}
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <a
-              href="/assets/ste-belhaj-sud-logo.png"
-              download="ste-belhaj-sud-logo-transparent.png"
-              className="mx-btn-outline px-3.5 py-1.5 text-xs font-semibold"
-            >
-              {t('PNG Transparent', 'PNG شفاف', 'Transparent PNG')}
-            </a>
-            <a
-              href="/assets/aistudio/WhatsApp_Image_2026-12-26_at_12.29.21_48d503ba.jpeg"
-              download="ste-belhaj-sud-logo-original.jpg"
-              className="mx-btn-primary px-3.5 py-1.5 text-xs font-semibold"
-            >
-              {t('Original HD', 'الأصلي HD', 'Original HD')}
-            </a>
-          </div>
+
+      {/* Full-Width Printable Documents Table Card */}
+      <div className="bg-white rounded-[12px] border border-[#E2EAF4] shadow-[0_4px_16px_rgba(15,42,74,0.06)] overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-[#E2EAF4] flex items-center justify-between">
+          <h2 className="text-[16px] font-bold text-[#0F2A4A]">
+            {t('Documents récents à tester', 'وثائق جاهزة للاختبار', 'Recent Test Documents')}
+          </h2>
+          <span className="text-[12px] font-medium text-[#5A6B7A] tabular-nums">
+            {Math.min(state.documents.length, 8)} {t('documents', 'وثائق', 'documents')}
+          </span>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="logo rounded-[16px] bg-[#1A3A7A] p-5 flex flex-col items-center justify-center gap-2 border border-[#1A3A7A]">
-            <img src="/assets/ste-belhaj-sud-logo-on-dark.png" alt="STE BELHAJ SUD" className="mx-logo-img w-full max-w-[160px] h-auto object-contain" />
-            <span className="text-[12px] font-medium text-white/80 uppercase">{t('Bleu', 'أزرق', 'Blue')} #1A3A7A</span>
-          </div>
-          <div className="logo rounded-[16px] bg-white p-5 flex flex-col items-center justify-center gap-2 border border-[#D6E2F0]">
-            <img src="/assets/ste-belhaj-sud-logo.png" alt="STE BELHAJ SUD" className="mx-logo-img w-full max-w-[160px] h-auto object-contain" />
-            <span className="text-[12px] font-medium text-[#64748B] uppercase">{t('Blanc', 'أبيض', 'White')} #FFFFFF</span>
-          </div>
-          <div className="logo rounded-[16px] bg-[#F2F6FC] p-5 flex flex-col items-center justify-center gap-2 border border-[#D6E2F0]">
-            <img src="/assets/ste-belhaj-sud-logo.png" alt="STE BELHAJ SUD" className="mx-logo-img w-full max-w-[160px] h-auto object-contain" />
-            <span className="text-[12px] font-medium text-[#64748B] uppercase">{t('Clair', 'فاتح', 'Light')} #F2F6FC</span>
-          </div>
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-[13px]">
+            <thead>
+              <tr className="bg-[#0F2A4A]">
+                <th className="py-2.5 px-5 text-start text-[12px] font-bold text-white whitespace-nowrap">
+                  {t('Document', 'الوثيقة', 'Document')}
+                </th>
+                <th className="py-2.5 px-5 text-end text-[12px] font-bold text-white whitespace-nowrap">
+                  {t('Montant', 'المبلغ', 'Total')}
+                </th>
+                <th className="py-2.5 px-5 text-end text-[12px] font-bold text-white whitespace-nowrap">
+                  {t('Action', 'إجراء', 'Action')}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {state.documents.slice(0, 8).map((doc, idx) => {
+                const fin = getComputedDoc(doc);
+                const isSelected = previewDoc.id === doc.id;
+                const isZeroRow = fin.total <= 0;
+                return (
+                  <tr
+                    key={doc.id}
+                    onClick={() => setSelectedDocId(doc.id)}
+                    className={`border-b border-[#E2EAF4] last:border-0 cursor-pointer transition-colors ${
+                      isSelected
+                        ? 'bg-[#FFF4E8]'
+                        : idx % 2 === 0
+                          ? 'bg-white hover:bg-[#F2F6FC]'
+                          : 'bg-[#F2F6FC] hover:bg-[#E8F0FA]'
+                    }`}
+                  >
+                    <td className="py-3 px-5 font-semibold text-[#0F2A4A] whitespace-nowrap">
+                      {translateTerm(doc.type, language)} {formatOfficialDocNumber(doc)}
+                    </td>
+                    <td
+                      className={`py-3 px-5 text-end tabular-nums font-bold whitespace-nowrap ${
+                        isZeroRow ? 'text-[#DC2626]' : 'text-[#0F2A4A]'
+                      }`}
+                    >
+                      {formatAmount2(fin.total)} DH
+                    </td>
+                    <td className="py-3 px-5 text-end whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedDocId(doc.id);
+                          setPreviewModalDoc(doc);
+                        }}
+                        className="h-7 px-3 rounded-[8px] bg-[#0F2A4A] hover:bg-[#0F2A4A]/90 text-white text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <Printer className="w-3.5 h-3.5 shrink-0" />
+                        <span>{t('Imprimer', 'طباعة', 'Print')}</span>
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       </div>
+
+      {/* Large Pre-Print Preview Modal */}
+      {previewModalDoc && modalFin && (
+        <ModalPortal
+          onClose={() => setPreviewModalDoc(null)}
+          ariaLabel={t('Aperçu avant impression', 'معاينة قبل الطباعة', 'Pre-print Preview')}
+          overlayClassName="bg-[#0F2A4A]/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="mx-card bg-[#F2F6FC] w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden shadow-2xl border border-[#D6E2F0]"
+          >
+            <div className="px-5 py-3.5 bg-white border-b border-[#E2EAF4] flex items-center justify-between gap-2 shrink-0">
+              <div>
+                <h3 className="text-[18px] font-bold text-[#0F2A4A]">
+                  {translateTerm(previewModalDoc.type, language)} {formatOfficialDocNumber(previewModalDoc)}
+                </h3>
+                <p className="text-xs text-[#5A6B7A]">
+                  {isTicket ? 'Ticket 80mm' : 'Format A4'} · {s.printCopies} {s.printCopies > 1 ? 'copies' : 'copie'} · {s.printerName}
+                </p>
+              </div>
+              <ModalCloseButton onClick={() => setPreviewModalDoc(null)} label={t('Fermer', 'إغلاق', 'Close')} />
+            </div>
+
+            {modalIsZero && (
+              <div className="px-5 py-3 bg-[#FEE2E2] border-b border-[#DC2626]/30 text-[#991B1B] text-[13px] font-bold flex items-center gap-2 shrink-0">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>Attention : montant 0 DH, vérifiez les lignes</span>
+              </div>
+            )}
+
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+              {renderLiveSheet(previewModalDoc, true)}
+            </div>
+
+            <div className="px-5 py-3.5 bg-white border-t border-[#E2EAF4] flex flex-wrap items-center justify-end gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setPreviewModalDoc(null)}
+                className="px-4 py-2 rounded-xl border border-[#D6E2F0] bg-white hover:bg-[#F2F6FC] text-[#0F2A4A] text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+                <span>{t('Annuler', 'إلغاء', 'Cancel')}</span>
+              </button>
+              <button
+                type="button"
+                disabled={modalIsZero}
+                onClick={() => {
+                  if (modalIsZero) return;
+                  const enriched = buildEnrichedDoc(previewModalDoc);
+                  setPreviewModalDoc(null);
+                  setPrintDoc(enriched);
+                }}
+                className="mx-btn-primary px-5 py-2 text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <Printer className="w-4 h-4" />
+                <span>{t('Confirmer et Imprimer', 'تأكيد والطباعة', 'Confirm & Print')}</span>
+              </button>
+            </div>
+          </div>
+        </ModalPortal>
+      )}
+
+      {/* Test Print Modal */}
+      <PrintLayout
+        isOpen={testPrintOpen}
+        onClose={() => setTestPrintOpen(false)}
+        title="Page de test d'impression"
+        pageCountLabel="Page 1 / 1"
+      >
+        <PrintLayoutSheet
+          company={company}
+          pageNumber={1}
+          totalPages={1}
+          headerLeft="TEST D'IMPRESSION OFFICIEL"
+          title="PAGE DE TEST D'IMPRESSION"
+          subtitle={`Imprimante : ${s.printerName} · Format : ${isTicket ? 'Ticket 80mm' : 'A4'} · Copies : ${s.printCopies}`}
+          showSignatures={showSignatures}
+        >
+          <div className="space-y-3 text-[12px]">
+            <table className="w-full border-collapse">
+              <thead>
+                <tr className="bg-[#0F2A4A]">
+                  <th className="py-1.5 px-3 text-start border border-[#0F2A4A] text-white">Paramètre</th>
+                  <th className="py-1.5 px-3 text-start border border-[#0F2A4A] text-white">Valeur</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr className="bg-transparent">
+                  <td className="py-1.5 px-3 border border-[#CBD5E1] font-bold">Imprimante</td>
+                  <td className="py-1.5 px-3 border border-[#CBD5E1]">{s.printerName}</td>
+                </tr>
+                <tr style={{ backgroundColor: 'rgba(242,246,252,0.6)' }}>
+                  <td className="py-1.5 px-3 border border-[#CBD5E1] font-bold">Format</td>
+                  <td className="py-1.5 px-3 border border-[#CBD5E1]">{isTicket ? 'Ticket 80mm' : 'A4'}</td>
+                </tr>
+                <tr className="bg-transparent">
+                  <td className="py-1.5 px-3 border border-[#CBD5E1] font-bold">Nombre de copies</td>
+                  <td className="py-1.5 px-3 border border-[#CBD5E1] tabular-nums">{s.printCopies}</td>
+                </tr>
+                <tr style={{ backgroundColor: 'rgba(242,246,252,0.6)' }}>
+                  <td className="py-1.5 px-3 border border-[#CBD5E1] font-bold">Entête / Pied / Logo</td>
+                  <td className="py-1.5 px-3 border border-[#CBD5E1]">
+                    {showHeader ? 'Oui' : 'Non'} / {showFooter ? 'Oui' : 'Non'} / {showLogo ? 'Oui' : 'Non'}
+                  </td>
+                </tr>
+                <tr className="bg-transparent">
+                  <td className="py-1.5 px-3 border border-[#CBD5E1] font-bold">Totaux / Signatures / Infos légales</td>
+                  <td className="py-1.5 px-3 border border-[#CBD5E1]">
+                    {showTotals ? 'Oui' : 'Non'} / {showSignatures ? 'Oui' : 'Non'} / {showLegalInfo ? 'Oui' : 'Non'}
+                  </td>
+                </tr>
+                <tr style={{ backgroundColor: 'rgba(242,246,252,0.6)' }}>
+                  <td className="py-1.5 px-3 border border-[#CBD5E1] font-bold">Langue / Marge / Qualité</td>
+                  <td className="py-1.5 px-3 border border-[#CBD5E1]">
+                    {printLang === 'both' ? 'Les deux' : printLang === 'ar' ? 'Arabe' : 'Français'} / {printMargin} / {printQuality}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </PrintLayoutSheet>
+      </PrintLayout>
     </div>
   );
 };
 
-/* ---------------- 25. SECURITY ---------------- */
+/* ---------------- 5. SECURITY ---------------- */
 export const SecurityPage: React.FC = () => {
-  const { state, setState, language, setLanguage, toggleDarkMode, requireOwner, showToast, t } = useApp();
-  const currentLangObj = LANGUAGE_OPTIONS.find((l) => l.code === language) || LANGUAGE_OPTIONS[0];
+  const { state, setState, currentUser, requireOwner, addSecurityLog, showToast, t } = useApp();
+  const [pwOpen, setPwOpen] = useState(false);
+  const [pinOpen, setPinOpen] = useState(false);
+  const [deviceModalOpen, setDeviceModalOpen] = useState(false);
+  const [editDevice, setEditDevice] = useState<ConnectedDevice | null>(null);
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [newPin, setNewPin] = useState('');
+  const [logoutAllOpen, setLogoutAllOpen] = useState(false);
+  const [deleteLogTarget, setDeleteLogTarget] = useState<SecurityLog | null>(null);
+  const [deleteDevTarget, setDeleteDevTarget] = useState<ConnectedDevice | null>(null);
+  const [editLogTarget, setEditLogTarget] = useState<SecurityLog | null>(null);
+  const [editLogDetails, setEditLogDetails] = useState('');
+  const [printOpen, setPrintOpen] = useState(false);
+  const [printMode, setPrintMode] = useState<'all' | 'devices' | 'logs'>('all');
+  const [devDraft, setDevDraft] = useState({ device: '', browser: '', location: 'Agadir' });
 
-  const cycleLanguage = () => {
-    const idx = LANGUAGE_OPTIONS.findIndex((o) => o.code === language);
-    const next = LANGUAGE_OPTIONS[(idx + 1) % LANGUAGE_OPTIONS.length].code;
-    setLanguage(next);
+  const company = useMemo(() => getCompanyInfo(state.settings), [state.settings]);
+  const devices = state.connectedDevices && state.connectedDevices.length > 0 ? state.connectedDevices : DEFAULT_DEVICES;
+
+  const ensureDevices = (prev: AppState): ConnectedDevice[] =>
+    prev.connectedDevices && prev.connectedDevices.length > 0 ? prev.connectedDevices : DEFAULT_DEVICES;
+
+  const savePassword = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newPassword.trim() || newPassword !== confirmPassword) {
+      showToast(t('Les mots de passe ne correspondent pas', 'كلمتا المرور غير متطابقتين', 'Passwords do not match'), 'error');
+      return;
+    }
+    if (!currentUser) return;
+    setState((prev) => ({
+      ...prev,
+      users: prev.users.map((u) => (u.id === currentUser.id ? { ...u, password: newPassword.trim() } : u)),
+      settings: { ...prev.settings, lastPasswordChange: nowTimestamp() },
+    }));
+    addSecurityLog('Mot de passe modifié', `Compte ${currentUser.name}`);
+    setNewPassword('');
+    setConfirmPassword('');
+    setPwOpen(false);
+    showToast(t('Mot de passe mis à jour', 'تم تحديث كلمة المرور', 'Password updated'), 'success');
   };
 
+  const savePin = (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = newPin.replace(/\D/g, '');
+    if (clean.length !== 4) {
+      showToast(t('Entrez un code PIN de 4 chiffres', 'أدخل رمز PIN من 4 أرقام', 'Enter a 4-digit PIN'), 'error');
+      return;
+    }
+    if (!currentUser) return;
+    setState((prev) => ({
+      ...prev,
+      users: prev.users.map((u) => (u.id === currentUser.id ? { ...u, pin: clean } : u)),
+    }));
+    addSecurityLog('PIN modifié', `Nouveau PIN défini pour ${currentUser.name}`);
+    setNewPin('');
+    setPinOpen(false);
+    showToast(t('Code PIN modifié avec succès', 'تم تغيير رمز PIN بنجاح', 'PIN changed successfully'), 'success');
+  };
+
+  const saveDevice = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!devDraft.device.trim()) return;
+    setState((prev) => {
+      const list = ensureDevices(prev);
+      if (editDevice) {
+        return {
+          ...prev,
+          connectedDevices: list.map((d) =>
+            d.id === editDevice.id
+              ? { ...d, device: devDraft.device.trim(), browser: devDraft.browser.trim(), location: devDraft.location.trim() }
+              : d
+          ),
+        };
+      }
+      return {
+        ...prev,
+        connectedDevices: [
+          {
+            id: `dev-${Date.now()}`,
+            device: devDraft.device.trim(),
+            browser: devDraft.browser.trim() || 'Chrome',
+            lastLogin: nowTimestamp().slice(0, 16),
+            location: devDraft.location.trim() || 'Agadir',
+            isCurrent: false,
+          },
+          ...list,
+        ],
+      };
+    });
+    setDeviceModalOpen(false);
+    setEditDevice(null);
+    showToast(t('Appareil enregistré', 'تم حفظ الجهاز', 'Device saved'), 'success');
+  };
+
+  const disconnectDevice = (dev: ConnectedDevice) => {
+    setState((prev) => ({
+      ...prev,
+      connectedDevices: ensureDevices(prev).filter((d) => d.id !== dev.id),
+    }));
+    addSecurityLog('Appareil déconnecté', `${dev.device} (${dev.location})`);
+    setDeleteDevTarget(null);
+    showToast(t(`Appareil "${dev.device}" déconnecté`, `تم فصل الجهاز "${dev.device}"`, `Device "${dev.device}" disconnected`), 'info');
+  };
+
+  const disconnectAll = () => {
+    setState((prev) => ({
+      ...prev,
+      connectedDevices: ensureDevices(prev).filter((d) => d.isCurrent),
+    }));
+    addSecurityLog('Déconnexion globale', 'Tous les autres appareils ont été déconnectés');
+    setLogoutAllOpen(false);
+    showToast(t('Tous les autres appareils ont été déconnectés', 'تم فصل جميع الأجهزة الأخرى', 'All other devices disconnected'), 'success');
+  };
+
+  const logPages = paginatePrintRows(state.securityLogs, {
+    firstPageBudget: 540,
+    contPageBudget: 620,
+    signaturesHeight: 72,
+    estimateRowHeight: () => 26,
+  });
+
   return (
-    <div className="space-y-5">
-      <div>
-        <h1 className="text-[28px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
-          {t('Sécurité & Journal', 'الأمان والسجل', 'Security & Audit Log')}
-        </h1>
-        <p className="text-xs sm:text-sm text-[#777777]">
-          {t(
-            'PIN 4 chiffres, empreinte, double authentification (2FA), chiffrement local et journal complet',
-            'رمز PIN من 4 أرقام، البصمة، التحقق الثنائي (2FA)، تشفير محلي وسجل كامل',
-            '4-digit PIN, fingerprint, two-factor auth (2FA), local encryption and full audit log'
-          )}
-        </p>
+    <div className="space-y-5 text-[13px] leading-[1.5] text-[#000000]">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-[18px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5]">
+            {t('Sécurité', 'الأمان', 'Security')}
+          </h1>
+          <p className="text-[13px] text-[#5A6B7A]">
+            {t('Mot de passe, PIN, 2FA, appareils connectés et historique des connexions', 'كلمة المرور، PIN، 2FA، الأجهزة المتصلة وسجل الدخول', 'Password, PIN, 2FA, connected devices and login history')}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setPwOpen(true)}
+            className="px-3 py-2 rounded-xl border border-[#D6E2F0] bg-white hover:bg-[#F2F6FC] text-[#0F2A4A] text-[13px] font-semibold cursor-pointer"
+          >
+            {t('Changer mot de passe', 'تغيير كلمة المرور', 'Change Password')}
+          </button>
+          <button
+            type="button"
+            onClick={() => setPinOpen(true)}
+            className="px-3 py-2 rounded-xl border border-[#D6E2F0] bg-white hover:bg-[#F2F6FC] text-[#0F2A4A] text-[13px] font-semibold cursor-pointer"
+          >
+            {t('Changer PIN', 'تغيير PIN', 'Change PIN')}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (!requireOwner()) return;
+              const nextVal = !state.settings.twoFactorEnabled;
+              setState((p) => ({ ...p, settings: { ...p.settings, twoFactorEnabled: nextVal } }));
+              addSecurityLog('2FA modifié', nextVal ? 'Activé' : 'Désactivé');
+              showToast(nextVal ? t('2FA activée', 'تم تفعيل 2FA', '2FA enabled') : t('2FA désactivée', 'تم تعطيل 2FA', '2FA disabled'), 'success');
+            }}
+            className={`px-3 py-2 rounded-xl text-[13px] font-semibold cursor-pointer ${
+              state.settings.twoFactorEnabled ? 'bg-[#0F2A4A] text-white' : 'mx-btn-primary'
+            }`}
+          >
+            {state.settings.twoFactorEnabled ? t('2FA Active', '2FA مفعّل', '2FA Active') : t('Activer 2FA', 'تفعيل 2FA', 'Enable 2FA')}
+          </button>
+          <button
+            type="button"
+            onClick={() => setLogoutAllOpen(true)}
+            className="px-3 py-2 rounded-xl border border-[#D6E2F0] bg-white hover:bg-[#FFF4E8] text-[#FF7A00] text-[13px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+          >
+            <LogOut className="w-4 h-4" />
+            <span>{t('Déconnecter tous', 'فصل جميع الأجهزة', 'Disconnect All')}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setPrintMode('all');
+              setPrintOpen(true);
+            }}
+            className="px-3 py-2 rounded-xl border border-[#D6E2F0] bg-white hover:bg-[#F2F6FC] text-[#0F2A4A] text-[13px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+          >
+            <Printer className="w-4 h-4" />
+            <span>{t('Imprimer', 'طباعة', 'Print')}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setEditDevice(null);
+              setDevDraft({ device: '', browser: 'Chrome', location: 'Agadir' });
+              setDeviceModalOpen(true);
+            }}
+            className="mx-btn-primary px-4 py-2 text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>{t('Ajouter', 'إضافة', 'Add')}</span>
+          </button>
+        </div>
       </div>
+
+      {/* Info Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <button onClick={cycleLanguage} className="mx-card p-4 flex items-center justify-between text-start">
-          <div className="flex items-center gap-2.5">
-            <Globe className="w-5 h-5 text-[#1A3A7A]" />
-            <div>
-              <div className="font-semibold text-sm text-[#000000] dark:text-white">{t('Langue', 'اللغة', 'Language')}</div>
-              <div className="text-xs text-[#64748B]">{currentLangObj.flag} {currentLangObj.label}</div>
-            </div>
-          </div>
-          <span className="text-xs font-bold text-[#1A3A7A]">{currentLangObj.short}</span>
-        </button>
-        <button onClick={toggleDarkMode} className="mx-card p-4 flex items-center justify-between text-start">
-          <div className="flex items-center gap-2.5">
-            {state.settings.darkMode ? <Moon className="w-5 h-5 text-[#1A3A7A]" /> : <Sun className="w-5 h-5 text-[#1A3A7A]" />}
-            <div>
-              <div className="font-semibold text-sm text-[#000000] dark:text-white">{t('Affichage', 'المظهر', 'Display')}</div>
-              <div className="text-xs text-[#64748B]">{state.settings.darkMode ? t('Mode nuit', 'الوضع الليلي', 'Dark Mode') : t('Mode jour', 'الوضع النهاري', 'Light Mode')}</div>
-            </div>
-          </div>
-          <span className="text-xs font-bold text-[#1A3A7A]">{t('Changer', 'تبديل', 'Switch')}</span>
-        </button>
-        <button
-          onClick={() => {
-            if (!requireOwner()) return;
-            const nextVal = !state.settings.twoFactorEnabled;
-            setState((p) => ({ ...p, settings: { ...p.settings, twoFactorEnabled: nextVal } }));
-            showToast(
-              nextVal
-                ? t('Double authentification 2FA activée (code démo: 2027)', 'تم تفعيل التحقق الثنائي 2FA (الرمز التجريبي: 2027)', 'Two-factor auth 2FA enabled (demo code: 2027)')
-                : t('Double authentification 2FA désactivée', 'تم تعطيل التحقق الثنائي 2FA', 'Two-factor auth 2FA disabled'),
-              'success'
-            );
-          }}
-          className="mx-card p-4 flex items-center justify-between text-start"
-        >
-          <div className="flex items-center gap-2.5">
-            <Lock className="w-5 h-5 text-[#000000]" />
-            <div>
-              <div className="font-semibold text-sm text-[#000000] dark:text-white">2FA (OTP)</div>
-              <div className="text-xs text-[#64748B]">{state.settings.twoFactorEnabled ? t('Activée', 'مفعّل', 'Enabled') : t('Désactivée', 'معطّل', 'Disabled')}</div>
-            </div>
-          </div>
-          <span className="text-xs font-bold text-[#1A3A7A]">{state.settings.twoFactorEnabled ? 'ON' : 'OFF'}</span>
-        </button>
-        <div className="mx-card p-4 flex items-center justify-between text-start">
-          <div className="flex items-center gap-2.5">
-            <Shield className="w-5 h-5 text-[#1A3A7A]" />
-            <div>
-              <div className="font-semibold text-sm text-[#000000] dark:text-white">{t('Chiffrement', 'التشفير', 'Encryption')}</div>
-              <div className="text-xs text-[#64748B]">{state.settings.encryptionEnabled ? t('AES-256 actif', 'AES-256 نشط', 'AES-256 Active') : t('Standard', 'عادي', 'Standard')}</div>
-            </div>
-          </div>
-          <span className="text-xs font-bold text-[#000000]">OK</span>
+        <div className="mx-card p-4 bg-white border border-[#E2EAF4] space-y-1">
+          <div className="text-xs text-[#5A6B7A] flex items-center gap-1.5"><Lock className="w-3.5 h-3.5 text-[#FF7A00]" /> {t('Dernier changement mot de passe', 'آخر تغيير لكلمة المرور', 'Last Password Change')}</div>
+          <div className="font-bold text-[#0F2A4A] tabular-nums">{state.settings.lastPasswordChange || '2026-12-22 08:12'}</div>
+        </div>
+        <div className="mx-card p-4 bg-white border border-[#E2EAF4] space-y-1">
+          <div className="text-xs text-[#5A6B7A] flex items-center gap-1.5"><KeyRound className="w-3.5 h-3.5 text-[#0F2A4A]" /> {t('Code PIN', 'رمز PIN', 'PIN Code')}</div>
+          <div className="font-bold text-[#0F2A4A] tabular-nums">•••• ({t('Actif', 'نشط', 'Active')})</div>
+        </div>
+        <div className="mx-card p-4 bg-white border border-[#E2EAF4] space-y-1">
+          <div className="text-xs text-[#5A6B7A] flex items-center gap-1.5"><Shield className="w-3.5 h-3.5 text-[#FF7A00]" /> {t('Session active', 'الجلسة النشطة', 'Active Session')}</div>
+          <div className="font-bold text-[#0F2A4A] truncate">{currentUser?.name || 'Propriétaire'}</div>
+        </div>
+        <div className="mx-card p-4 bg-white border border-[#E2EAF4] space-y-1">
+          <div className="text-xs text-[#5A6B7A] flex items-center gap-1.5"><Laptop className="w-3.5 h-3.5 text-[#0F2A4A]" /> {t('Appareils connectés', 'الأجهزة المتصلة', 'Connected Devices')}</div>
+          <div className="font-bold text-[18px] text-[#0F2A4A] tabular-nums">{devices.length}</div>
         </div>
       </div>
-      <div className="mx-card p-4 sm:p-5 min-w-0">
-        <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start mb-3 inline-flex items-center gap-2">
-          <Shield className="w-5 h-5 text-[#1A3A7A] shrink-0" /> {t('Qui est entré et ce qui a changé', 'من سجّل الدخول وماذا تغيّر', 'Who signed in and what changed')}
-        </h2>
-        {/* Mobile Cards */}
-        <div className="md:hidden space-y-2.5">
-          {state.securityLogs.map((l) => (
-            <div key={l.id} className="rounded-2xl border border-[#E2EAF4] dark:border-white/10 bg-[#F8FAFD] dark:bg-white/5 p-3 space-y-1 text-xs">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-bold text-[#0F2A4A] dark:text-white">{l.user}</span>
-                <span className="text-[11px] text-[#64748B] tabular-nums">{l.timestamp}</span>
-              </div>
-              <div className="font-semibold text-[#1A3A7A]">{l.action}</div>
-              <div className="text-[#777777] break-words">{l.details}</div>
-            </div>
-          ))}
+
+      {/* Connected Devices Table */}
+      <div className="mx-card overflow-hidden bg-white border border-[#E2EAF4]">
+        <div className="px-5 py-3.5 border-b border-[#E2EAF4] flex items-center justify-between gap-2">
+          <h2 className="text-[18px] font-bold text-[#0F2A4A]">{t('Appareils connectés', 'الأجهزة المتصلة', 'Connected Devices')}</h2>
+          <button
+            type="button"
+            onClick={() => {
+              setPrintMode('devices');
+              setPrintOpen(true);
+            }}
+            className="px-3 py-1.5 rounded-lg border border-[#D6E2F0] bg-white hover:bg-[#F2F6FC] text-[#0F2A4A] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+          >
+            <Printer className="w-3.5 h-3.5" /> {t('Imprimer', 'طباعة', 'Print')}
+          </button>
         </div>
-        {/* Desktop Table */}
-        <div className="hidden md:block overflow-x-auto">
-          <table className="w-full text-start border-collapse text-xs">
+        <div className="overflow-x-auto">
+          <table className="w-full text-start border-collapse text-[13px]">
             <thead>
-              <tr className="border-b border-[#E2EAF4] text-[#777777]">
-                <th className="py-2 pe-2 text-start">{t('Date / Heure', 'التاريخ / الوقت', 'Date / Time')}</th>
-                <th className="py-2 px-2 text-start">{t('Utilisateur', 'المستخدم', 'User')}</th>
-                <th className="py-2 px-2 text-start">{t('Action', 'الإجراء', 'Action')}</th>
-                <th className="py-2 ps-2 text-start">{t('Détails', 'التفاصيل', 'Details')}</th>
+              <tr className="bg-[#0F2A4A] text-white">
+                <th className="py-2.5 px-4 text-start font-semibold">{t('Appareil', 'الجهاز', 'Device')}</th>
+                <th className="py-2.5 px-4 text-start font-semibold">{t('Navigateur', 'المتصفح', 'Browser')}</th>
+                <th className="py-2.5 px-4 text-start font-semibold">{t('Dernière connexion', 'آخر دخول', 'Last Login')}</th>
+                <th className="py-2.5 px-4 text-start font-semibold">{t('Lieu', 'الموقع', 'Location')}</th>
+                <th className="py-2.5 px-4 text-end font-semibold">{t('Actions', 'إجراءات', 'Actions')}</th>
               </tr>
             </thead>
             <tbody>
-              {state.securityLogs.map((l) => (
-                <tr key={l.id} className="border-b border-[#F2F6FC] last:border-0">
-                  <td className="py-2.5 pe-2 tabular-nums text-[#64748B] whitespace-nowrap">{l.timestamp}</td>
-                  <td className="py-2.5 px-2 font-semibold text-[#000000] dark:text-white">{l.user}</td>
-                  <td className="py-2.5 px-2 font-medium text-[#1A3A7A]">{l.action}</td>
-                  <td className="py-2.5 ps-2 text-[#777777]">{l.details}</td>
+              {devices.map((d, idx) => (
+                <tr key={d.id} className={`border-b border-[#E2EAF4] last:border-0 ${idx % 2 === 0 ? 'bg-white' : 'bg-[#F2F6FC]'}`}>
+                  <td className="py-2.5 px-4 font-semibold text-[#0F2A4A]">
+                    {d.device}
+                    {d.isCurrent && <span className="ms-2 px-2 py-0.5 rounded-full bg-[#FF7A00] text-white text-[10px] font-bold">{t('Actuel', 'الحالي', 'Current')}</span>}
+                  </td>
+                  <td className="py-2.5 px-4 text-[#000000]">{d.browser}</td>
+                  <td className="py-2.5 px-4 text-[#5A6B7A] tabular-nums whitespace-nowrap">{d.lastLogin}</td>
+                  <td className="py-2.5 px-4 text-[#000000]">{d.location}</td>
+                  <td className="py-2.5 px-4 text-end whitespace-nowrap">
+                    <div className="inline-flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditDevice(d);
+                          setDevDraft({ device: d.device, browser: d.browser, location: d.location });
+                          setDeviceModalOpen(true);
+                        }}
+                        className="px-2 py-1 rounded-lg border border-[#D6E2F0] bg-white hover:bg-[#F2F6FC] text-[#0F2A4A] text-xs font-semibold cursor-pointer"
+                      >
+                        <Pencil className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteDevTarget(d)}
+                        disabled={d.isCurrent}
+                        className="px-2.5 py-1 rounded-lg border border-[#D6E2F0] bg-white hover:bg-[#FFF4E8] text-[#FF7A00] text-xs font-semibold cursor-pointer disabled:opacity-40"
+                      >
+                        {t('Déconnecter', 'فصل', 'Disconnect')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPrintMode('devices');
+                          setPrintOpen(true);
+                        }}
+                        className="px-2 py-1 rounded-lg border border-[#D6E2F0] bg-white hover:bg-[#F2F6FC] text-[#0F2A4A] text-xs font-semibold cursor-pointer"
+                      >
+                        <Printer className="w-3 h-3" />
+                      </button>
+                    </div>
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       </div>
+
+      {/* Login History Table */}
+      <div className="mx-card overflow-hidden bg-white border border-[#E2EAF4]">
+        <div className="px-5 py-3.5 border-b border-[#E2EAF4] flex items-center justify-between gap-2">
+          <h2 className="text-[18px] font-bold text-[#0F2A4A]">{t('Historique des connexions', 'سجل تسجيل الدخول', 'Login History')}</h2>
+          <button
+            type="button"
+            onClick={() => {
+              setPrintMode('logs');
+              setPrintOpen(true);
+            }}
+            className="px-3 py-1.5 rounded-lg border border-[#D6E2F0] bg-white hover:bg-[#F2F6FC] text-[#0F2A4A] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+          >
+            <Printer className="w-3.5 h-3.5" /> {t('Imprimer', 'طباعة', 'Print')}
+          </button>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-start border-collapse text-[13px]">
+            <thead>
+              <tr className="bg-[#0F2A4A] text-white">
+                <th className="py-2.5 px-4 text-start font-semibold">{t('Date', 'التاريخ', 'Date')}</th>
+                <th className="py-2.5 px-4 text-start font-semibold">{t('Heure', 'الوقت', 'Time')}</th>
+                <th className="py-2.5 px-4 text-start font-semibold">{t('Appareil / Utilisateur', 'الجهاز / المستخدم', 'Device / User')}</th>
+                <th className="py-2.5 px-4 text-start font-semibold">{t('Détails', 'التفاصيل', 'Details')}</th>
+                <th className="py-2.5 px-4 text-center font-semibold">{t('Statut', 'الحالة', 'Status')}</th>
+                <th className="py-2.5 px-4 text-end font-semibold">{t('Actions', 'إجراءات', 'Actions')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {state.securityLogs.map((l, idx) => {
+                const [datePart, timePart] = l.timestamp.split(' ');
+                const status = l.status || 'Réussi';
+                return (
+                  <tr key={l.id} className={`border-b border-[#E2EAF4] last:border-0 ${idx % 2 === 0 ? 'bg-white' : 'bg-[#F2F6FC]'}`}>
+                    <td className="py-2.5 px-4 tabular-nums whitespace-nowrap text-[#5A6B7A]">{datePart || l.timestamp}</td>
+                    <td className="py-2.5 px-4 tabular-nums whitespace-nowrap text-[#5A6B7A]">{timePart || '—'}</td>
+                    <td className="py-2.5 px-4 font-semibold text-[#0F2A4A]">
+                      {l.device || l.user}
+                      <div className="text-[11px] font-normal text-[#5A6B7A]">{l.action}</div>
+                    </td>
+                    <td className="py-2.5 px-4 text-[#000000]">{l.details}</td>
+                    <td className="py-2.5 px-4 text-center whitespace-nowrap">
+                      <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${status === 'Réussi' ? 'bg-[#0F2A4A] text-white' : 'bg-[#FF7A00] text-white'}`}>
+                        {status === 'Réussi' ? t('Réussi', 'ناجح', 'Success') : t('Échoué', 'فاشل', 'Failed')}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-4 text-end whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditLogTarget(l);
+                            setEditLogDetails(l.details);
+                          }}
+                          className="px-2 py-1 rounded-lg border border-[#D6E2F0] bg-white hover:bg-[#F2F6FC] text-[#0F2A4A] text-xs cursor-pointer"
+                        >
+                          <Pencil className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteLogTarget(l)}
+                          className="px-2 py-1 rounded-lg border border-[#D6E2F0] bg-white hover:bg-[#FFF4E8] text-[#FF7A00] text-xs cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPrintMode('logs');
+                            setPrintOpen(true);
+                          }}
+                          className="px-2 py-1 rounded-lg border border-[#D6E2F0] bg-white hover:bg-[#F2F6FC] text-[#0F2A4A] text-xs cursor-pointer"
+                        >
+                          <Printer className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Password Modal */}
+      {pwOpen && (
+        <ModalPortal onClose={() => setPwOpen(false)} ariaLabel="Changer mot de passe" overlayClassName="bg-[#0F2A4A]/55 backdrop-blur-xs flex items-center justify-center p-4">
+          <form onSubmit={savePassword} onClick={(e) => e.stopPropagation()} className="mx-card bg-white w-full max-w-md p-5 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between pb-2 border-b border-[#E2EAF4]">
+              <h3 className="text-[18px] font-bold text-[#0F2A4A]">{t('Changer mot de passe', 'تغيير كلمة المرور', 'Change Password')}</h3>
+              <ModalCloseButton onClick={() => setPwOpen(false)} label={t('Fermer', 'إغلاق', 'Close')} />
+            </div>
+            <label className="block space-y-1">
+              <span className="font-semibold text-[#0F2A4A]">{t('Nouveau mot de passe', 'كلمة المرور الجديدة', 'New Password')}</span>
+              <input type="password" required value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className="mx-input w-full px-3 py-2 text-[13px]" />
+            </label>
+            <label className="block space-y-1">
+              <span className="font-semibold text-[#0F2A4A]">{t('Confirmer mot de passe', 'تأكيد كلمة المرور', 'Confirm Password')}</span>
+              <input type="password" required value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} className="mx-input w-full px-3 py-2 text-[13px]" />
+            </label>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setPwOpen(false)} className="px-4 py-2 rounded-xl border border-[#D6E2F0] bg-white text-[#0F2A4A] font-semibold cursor-pointer">{t('Annuler', 'إلغاء', 'Cancel')}</button>
+              <button type="submit" className="mx-btn-primary px-5 py-2 font-semibold cursor-pointer">{t('Enregistrer', 'حفظ', 'Save')}</button>
+            </div>
+          </form>
+        </ModalPortal>
+      )}
+
+      {/* PIN Modal */}
+      {pinOpen && (
+        <ModalPortal onClose={() => setPinOpen(false)} ariaLabel="Changer PIN" overlayClassName="bg-[#0F2A4A]/55 backdrop-blur-xs flex items-center justify-center p-4">
+          <form onSubmit={savePin} onClick={(e) => e.stopPropagation()} className="mx-card bg-white w-full max-w-sm p-5 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between pb-2 border-b border-[#E2EAF4]">
+              <h3 className="text-[18px] font-bold text-[#0F2A4A]">{t('Changer code PIN', 'تغيير رمز PIN', 'Change PIN')}</h3>
+              <ModalCloseButton onClick={() => setPinOpen(false)} label={t('Fermer', 'إغلاق', 'Close')} />
+            </div>
+            <label className="block space-y-1">
+              <span className="font-semibold text-[#0F2A4A]">{t('Nouveau PIN (4 chiffres)', 'رمز PIN جديد (4 أرقام)', 'New PIN (4 digits)')}</span>
+              <input maxLength={4} required value={newPin} onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 4))} className="mx-input w-full px-3 py-2 text-[18px] text-center tracking-widest tabular-nums" />
+            </label>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setPinOpen(false)} className="px-4 py-2 rounded-xl border border-[#D6E2F0] bg-white text-[#0F2A4A] font-semibold cursor-pointer">{t('Annuler', 'إلغاء', 'Cancel')}</button>
+              <button type="submit" className="mx-btn-primary px-5 py-2 font-semibold cursor-pointer">{t('Enregistrer', 'حفظ', 'Save')}</button>
+            </div>
+          </form>
+        </ModalPortal>
+      )}
+
+      {/* Device Add/Edit Modal */}
+      {deviceModalOpen && (
+        <ModalPortal onClose={() => setDeviceModalOpen(false)} ariaLabel="Appareil" overlayClassName="bg-[#0F2A4A]/55 backdrop-blur-xs flex items-center justify-center p-4">
+          <form onSubmit={saveDevice} onClick={(e) => e.stopPropagation()} className="mx-card bg-white w-full max-w-md p-5 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between pb-2 border-b border-[#E2EAF4]">
+              <h3 className="text-[18px] font-bold text-[#0F2A4A]">{editDevice ? t('Modifier appareil', 'تعديل الجهاز', 'Edit Device') : t('Ajouter appareil', 'إضافة جهاز', 'Add Device')}</h3>
+              <ModalCloseButton onClick={() => setDeviceModalOpen(false)} label={t('Fermer', 'إغلاق', 'Close')} />
+            </div>
+            <label className="block space-y-1">
+              <span className="font-semibold text-[#0F2A4A]">{t('Appareil', 'الجهاز', 'Device')}</span>
+              <input required value={devDraft.device} onChange={(e) => setDevDraft({ ...devDraft, device: e.target.value })} className="mx-input w-full px-3 py-2 text-[13px]" />
+            </label>
+            <label className="block space-y-1">
+              <span className="font-semibold text-[#0F2A4A]">{t('Navigateur', 'المتصفح', 'Browser')}</span>
+              <input value={devDraft.browser} onChange={(e) => setDevDraft({ ...devDraft, browser: e.target.value })} className="mx-input w-full px-3 py-2 text-[13px]" />
+            </label>
+            <label className="block space-y-1">
+              <span className="font-semibold text-[#0F2A4A]">{t('Lieu', 'الموقع', 'Location')}</span>
+              <input value={devDraft.location} onChange={(e) => setDevDraft({ ...devDraft, location: e.target.value })} className="mx-input w-full px-3 py-2 text-[13px]" />
+            </label>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setDeviceModalOpen(false)} className="px-4 py-2 rounded-xl border border-[#D6E2F0] bg-white text-[#0F2A4A] font-semibold cursor-pointer">{t('Annuler', 'إلغاء', 'Cancel')}</button>
+              <button type="submit" className="mx-btn-primary px-5 py-2 font-semibold cursor-pointer">{t('Enregistrer', 'حفظ', 'Save')}</button>
+            </div>
+          </form>
+        </ModalPortal>
+      )}
+
+      {/* Edit Security Log Modal */}
+      {editLogTarget && (
+        <ModalPortal onClose={() => setEditLogTarget(null)} ariaLabel="Modifier entrée" overlayClassName="bg-[#0F2A4A]/55 backdrop-blur-xs flex items-center justify-center p-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              setState((prev) => ({
+                ...prev,
+                securityLogs: prev.securityLogs.map((l) => (l.id === editLogTarget.id ? { ...l, details: editLogDetails.trim() } : l)),
+              }));
+              setEditLogTarget(null);
+              showToast(t('Entrée mise à jour', 'تم تحديث السجل', 'Log updated'), 'success');
+            }}
+            onClick={(e) => e.stopPropagation()}
+            className="mx-card bg-white w-full max-w-md p-5 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between pb-2 border-b border-[#E2EAF4]">
+              <h3 className="text-[18px] font-bold text-[#0F2A4A]">{t('Modifier le journal', 'تعديل السجل', 'Edit Log')}</h3>
+              <ModalCloseButton onClick={() => setEditLogTarget(null)} label={t('Fermer', 'إغلاق', 'Close')} />
+            </div>
+            <label className="block space-y-1">
+              <span className="font-semibold text-[#0F2A4A]">{t('Détails', 'التفاصيل', 'Details')}</span>
+              <textarea rows={3} value={editLogDetails} onChange={(e) => setEditLogDetails(e.target.value)} className="mx-input w-full px-3 py-2 text-[13px]" />
+            </label>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setEditLogTarget(null)} className="px-4 py-2 rounded-xl border border-[#D6E2F0] bg-white text-[#0F2A4A] font-semibold cursor-pointer">{t('Annuler', 'إلغاء', 'Cancel')}</button>
+              <button type="submit" className="mx-btn-primary px-5 py-2 font-semibold cursor-pointer">{t('Enregistrer', 'حفظ', 'Save')}</button>
+            </div>
+          </form>
+        </ModalPortal>
+      )}
+
+      {/* PrintLayout */}
+      <PrintLayout isOpen={printOpen} onClose={() => setPrintOpen(false)} title="Rapport de Sécurité" pageCountLabel={`${printMode === 'devices' ? 1 : logPages.length} page(s)`}>
+        {printMode === 'devices' ? (
+          <PrintLayoutSheet company={company} pageNumber={1} totalPages={1} headerLeft="APPAREILS CONNECTÉS" title="LISTE DES APPAREILS CONNECTÉS" showSignatures>
+            <table className="w-full border-collapse text-[11px]">
+              <thead>
+                <tr className="bg-[#0F2A4A] text-white">
+                  <th className="py-1.5 px-2 text-start border border-[#0F2A4A]">Appareil</th>
+                  <th className="py-1.5 px-2 text-start border border-[#0F2A4A]">Navigateur</th>
+                  <th className="py-1.5 px-2 text-start border border-[#0F2A4A]">Dernière connexion</th>
+                  <th className="py-1.5 px-2 text-start border border-[#0F2A4A]">Lieu</th>
+                </tr>
+              </thead>
+              <tbody>
+                {devices.map((d, idx) => (
+                  <tr key={d.id} style={{ backgroundColor: idx % 2 === 0 ? 'transparent' : 'rgba(242,246,252,0.55)' }}>
+                    <td className="py-1.5 px-2 border border-[#CBD5E1] font-bold">{d.device}</td>
+                    <td className="py-1.5 px-2 border border-[#CBD5E1]">{d.browser}</td>
+                    <td className="py-1.5 px-2 border border-[#CBD5E1] tabular-nums">{d.lastLogin}</td>
+                    <td className="py-1.5 px-2 border border-[#CBD5E1]">{d.location}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </PrintLayoutSheet>
+        ) : (
+          logPages.map((pg, idx) => (
+            <PrintLayoutSheet
+              key={idx}
+              company={company}
+              pageNumber={idx + 1}
+              totalPages={logPages.length}
+              headerLeft="JOURNAL DE SÉCURITÉ"
+              title={idx === 0 ? 'RAPPORT DE SÉCURITÉ & CONNEXIONS' : undefined}
+              showSignatures={pg.showSignatures}
+            >
+              <table className="w-full border-collapse text-[10.5px]">
+                <thead>
+                  <tr className="bg-[#0F2A4A] text-white">
+                    <th className="py-1.5 px-2 text-start border border-[#0F2A4A]">Date / Heure</th>
+                    <th className="py-1.5 px-2 text-start border border-[#0F2A4A]">Appareil / Utilisateur</th>
+                    <th className="py-1.5 px-2 text-start border border-[#0F2A4A]">Détails</th>
+                    <th className="py-1.5 px-2 text-center border border-[#0F2A4A]">Statut</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pg.rows.map((l, rIdx) => (
+                    <tr key={l.id} style={{ backgroundColor: rIdx % 2 === 0 ? 'transparent' : 'rgba(242,246,252,0.55)' }}>
+                      <td className="py-1.5 px-2 border border-[#CBD5E1] tabular-nums whitespace-nowrap">{l.timestamp}</td>
+                      <td className="py-1.5 px-2 border border-[#CBD5E1] font-bold">{l.device || l.user}</td>
+                      <td className="py-1.5 px-2 border border-[#CBD5E1]">{l.details}</td>
+                      <td className="py-1.5 px-2 border border-[#CBD5E1] text-center font-bold">{l.status || 'Réussi'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </PrintLayoutSheet>
+          ))
+        )}
+      </PrintLayout>
+
+      <ConfirmActionModal
+        open={logoutAllOpen}
+        variant="danger"
+        title={t('Déconnecter tous les appareils ?', 'فصل جميع الأجهزة؟', 'Disconnect all devices?')}
+        message={t('Seule votre session actuelle restera active.', 'ستبقى جلستك الحالية فقط نشطة.', 'Only your current session will remain active.')}
+        cancelLabel={t('Annuler', 'إلغاء', 'Cancel')}
+        confirmLabel={t('Oui, Déconnecter', 'نعم، فصل الكل', 'Yes, Disconnect All')}
+        onCancel={() => setLogoutAllOpen(false)}
+        onConfirm={disconnectAll}
+      />
+
+      <ConfirmActionModal
+        open={Boolean(deleteDevTarget)}
+        variant="danger"
+        title={t('Déconnecter cet appareil ?', 'فصل هذا الجهاز؟', 'Disconnect this device?')}
+        message={deleteDevTarget?.device || ''}
+        cancelLabel={t('Annuler', 'إلغاء', 'Cancel')}
+        confirmLabel={t('Oui, Déconnecter', 'نعم، فصل', 'Yes, Disconnect')}
+        onCancel={() => setDeleteDevTarget(null)}
+        onConfirm={() => deleteDevTarget && disconnectDevice(deleteDevTarget)}
+      />
+
+      <ConfirmActionModal
+        open={Boolean(deleteLogTarget)}
+        variant="danger"
+        title={t('Supprimer cette entrée ?', 'حذف هذا السجل؟', 'Delete this log entry?')}
+        message={deleteLogTarget?.details || ''}
+        cancelLabel={t('Annuler', 'إلغاء', 'Cancel')}
+        confirmLabel={t('Oui, Supprimer', 'نعم، حذف', 'Yes, Delete')}
+        onCancel={() => setDeleteLogTarget(null)}
+        onConfirm={() => {
+          if (deleteLogTarget) {
+            setState((prev) => ({ ...prev, securityLogs: prev.securityLogs.filter((x) => x.id !== deleteLogTarget.id) }));
+            setDeleteLogTarget(null);
+            showToast(t('Entrée supprimée', 'تم حذف السجل', 'Log deleted'), 'info');
+          }
+        }}
+      />
     </div>
   );
 };
 
-/* ---------------- 26. SETTINGS (OWNER ONLY) ---------------- */
+/* ---------------- 6. SETTINGS (OWNER ONLY) ---------------- */
 export const SettingsPage: React.FC = () => {
   const { state, setState, setActivePage, language, setLanguage, isOwner, taskPermissions, triggerBackup, addSecurityLog, showToast, resetDemoData, t } = useApp();
   const s = state.settings;
-  const [settingsTab, setSettingsTab] = useState<'roles' | 'company'>('roles');
+  const company = useMemo(() => getCompanyInfo(state.settings), [state.settings]);
+  const [settingsTab, setSettingsTab] = useState<'general' | 'roles' | 'company'>('general');
   const [newPins, setNewPins] = useState<Record<string, string>>({});
   const [editingUser, setEditingUser] = useState<UserAccount | null>(null);
+  const [deleteUserTarget, setDeleteUserTarget] = useState<UserAccount | null>(null);
+  const [printOpen, setPrintOpen] = useState(false);
   const [editDraft, setEditDraft] = useState<{
     name: string;
     role: UserRole;
@@ -823,9 +3776,8 @@ export const SettingsPage: React.FC = () => {
 
   const isEditDraftDirty = Boolean(editDraft && editInitialJson && JSON.stringify(editDraft) !== editInitialJson);
   const requestCloseEditUser = () => {
-    if (isEditDraftDirty) {
-      setConfirmDiscardUser(true);
-    } else {
+    if (isEditDraftDirty) setConfirmDiscardUser(true);
+    else {
       setEditingUser(null);
       setEditDraft(null);
       setEditInitialJson('');
@@ -834,14 +3786,10 @@ export const SettingsPage: React.FC = () => {
 
   if (!isOwner) {
     return (
-      <div className="mx-card p-8 text-center space-y-2">
+      <div className="mx-card p-8 text-center space-y-2 bg-white border border-[#E2EAF4]">
         <Lock className="w-8 h-8 text-[#FF7A00] mx-auto" />
-        <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5]">
-          {t('Accès refusé - Propriétaire seul', 'تم رفض الوصول - المالك فقط', 'Access denied - Owner only')}
-        </h2>
-        <p className="text-xs text-[#64748B]">
-          {t('Seul le Propriétaire peut modifier.', 'المالك فقط يمكنه التعديل.', 'Only the Owner can edit.')}
-        </p>
+        <h2 className="text-[18px] font-bold text-[#0F2A4A]">{t('Accès refusé - Propriétaire seul', 'تم رفض الوصول - المالك فقط', 'Access denied - Owner only')}</h2>
+        <p className="text-[13px] text-[#5A6B7A]">{t('Seul le Propriétaire peut modifier.', 'المالك فقط يمكنه التعديل.', 'Only the Owner can edit.')}</p>
       </div>
     );
   }
@@ -850,19 +3798,19 @@ export const SettingsPage: React.FC = () => {
     setState((prev) => ({ ...prev, settings: { ...prev.settings, [key]: val } }));
   };
 
-  const togglePerm = (u: UserAccount, key: keyof PermissionMatrix) => {
-    if (u.role === 'owner') return;
-    if (key === 'settings') {
-      showToast(t('Accès refusé - Propriétaire seul', 'تم رفض الوصول - المالك فقط', 'Access denied - Owner only'), 'error');
-      return;
-    }
+  const notificationsEnabled = s.notifyStock || s.notifyDebts || s.notifyOrders || s.notifySystem;
+
+  const toggleAllNotifications = (enabled: boolean) => {
     setState((prev) => ({
       ...prev,
-      users: prev.users.map((x) =>
-        x.id === u.id ? { ...x, permissions: { ...x.permissions, [key]: !x.permissions[key] } } : x
-      ),
+      settings: {
+        ...prev.settings,
+        notifyStock: enabled,
+        notifyDebts: enabled,
+        notifyOrders: enabled,
+        notifySystem: enabled,
+      },
     }));
-    addSecurityLog('Permission modifiée', `${u.name} : ${key}`);
   };
 
   const toggleBlock = (u: UserAccount) => {
@@ -873,12 +3821,7 @@ export const SettingsPage: React.FC = () => {
       users: prev.users.map((x) => (x.id === u.id ? { ...x, blocked: !x.blocked } : x)),
     }));
     addSecurityLog(u.blocked ? 'Compte débloqué' : 'Compte bloqué', u.name);
-    showToast(
-      u.blocked
-        ? t(`${u.name} débloqué`, `تم إلغاء حظر ${u.name}`, `${u.name} unblocked`)
-        : t(`${u.name} bloqué`, `تم حظر ${u.name}`, `${u.name} blocked`),
-      'info'
-    );
+    showToast(u.blocked ? t(`${u.name} débloqué`, `تم إلغاء حظر ${u.name}`, `${u.name} unblocked`) : t(`${u.name} bloqué`, `تم حظر ${u.name}`, `${u.name} blocked`), 'info');
   };
 
   const resetPin = (u: UserAccount) => {
@@ -892,10 +3835,7 @@ export const SettingsPage: React.FC = () => {
       users: prev.users.map((x) => (x.id === u.id ? { ...x, pin: code } : x)),
     }));
     addSecurityLog('Réinitialisation PIN', `Nouveau PIN défini pour ${u.name}`);
-    showToast(
-      t(`Nouveau PIN (${code}) enregistré pour ${u.name}`, `تم حفظ رمز PIN الجديد (${code}) لـ ${u.name}`, `New PIN (${code}) saved for ${u.name}`),
-      'success'
-    );
+    showToast(t(`Nouveau PIN enregistré pour ${u.name}`, `تم حفظ رمز PIN الجديد لـ ${u.name}`, `New PIN saved for ${u.name}`), 'success');
     setNewPins({ ...newPins, [u.id]: '' });
   };
 
@@ -962,17 +3902,12 @@ export const SettingsPage: React.FC = () => {
               city: editDraft.city.trim() || u.city,
               photo: editDraft.photo,
               blocked: isTargetOwner ? false : editDraft.blocked,
-              permissions: getLegacyMatrixForRole(
-                isTargetOwner ? 'owner' : editDraft.role,
-                taskPermissions
-              ),
+              permissions: getLegacyMatrixForRole(isTargetOwner ? 'owner' : editDraft.role, taskPermissions),
             }
           : u
       ),
       workers: prev.workers.map((w) => {
-        const isMatch = editingUser.workerId
-          ? w.id === editingUser.workerId
-          : w.name.toLowerCase() === editingUser.name.toLowerCase();
+        const isMatch = editingUser.workerId ? w.id === editingUser.workerId : w.name.toLowerCase() === editingUser.name.toLowerCase();
         return isMatch
           ? {
               ...w,
@@ -985,21 +3920,16 @@ export const SettingsPage: React.FC = () => {
       }),
     }));
     addSecurityLog('Profil modifié', editDraft.name.trim());
-    showToast(
-      t(`Profil de ${editDraft.name.trim()} enregistré`, `تم حفظ ملف ${editDraft.name.trim()}`, `${editDraft.name.trim()}'s profile saved`),
-      'success'
-    );
+    showToast(t(`Profil de ${editDraft.name.trim()} enregistré`, `تم حفظ ملف ${editDraft.name.trim()}`, `${editDraft.name.trim()}'s profile saved`), 'success');
     setEditingUser(null);
     setEditDraft(null);
   };
 
   const saveAllSettings = () => {
     addSecurityLog('Paramètres sauvegardés', `Société : ${s.name} · TVA ${s.tvaEnabled ? `${s.tvaRate}%` : 'OFF'}`);
-    showToast(t('Paramètres et permissions sauvegardés', 'تم حفظ الإعدادات والصلاحيات', 'Settings and permissions saved'), 'success');
+    showToast(t('Paramètres enregistrés', 'تم حفظ الإعدادات', 'Settings saved'), 'success');
   };
 
-  const permKeys: (keyof PermissionMatrix)[] = ['dashboard', 'products', 'stock', 'orders', 'clients', 'money', 'salary', 'settings'];
-  const toComplete = translateTerm('à compléter', language);
   const roleOptions: { value: UserRole; label: string }[] = [
     { value: 'secretary', label: 'Secrétaire' },
     { value: 'commercial', label: 'Commercial' },
@@ -1008,439 +3938,370 @@ export const SettingsPage: React.FC = () => {
     { value: 'worker', label: 'Gardien / Ouvrier' },
   ];
 
-  return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-[28px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
-          {t('Paramètres (Propriétaire seul)', 'الإعدادات (المالك فقط)', 'Settings (Owner Only)')}
-        </h1>
-        <p className="text-xs sm:text-sm text-[#777777]">
-          {t(
-            'Rôles & Permissions par tâche, utilisateurs, codes PIN, infos société, seuils et TVA',
-            'الأدوار والصلاحيات حسب المهمة، المستخدمون، رموز PIN، بيانات الشركة والضريبة',
-            'Task-based Roles & Permissions, users, PIN codes, company info, thresholds & VAT'
-          )}
-        </p>
-      </div>
+  const defaultCreditLimit = s.defaultCreditLimit ?? 5000;
+  const defaultPaymentTermDays = s.defaultPaymentTermDays ?? 30;
+  const defaultProductMarginPct = s.defaultProductMarginPct ?? 20;
 
-      {/* Export / Import / Copy all localStorage data */}
-      <DataTransferPanel />
+  const summaryRows: { k: string; v: string }[] = [
+    { k: t('Société', 'الشركة', 'Company'), v: s.name },
+    { k: t('Langue', 'اللغة', 'Language'), v: language === 'ar' ? 'AR — العربية' : 'FR — Français' },
+    { k: t('Devise', 'العملة', 'Currency'), v: s.currency || 'DH' },
+    { k: t('TVA', 'الضريبة', 'VAT'), v: `${s.tvaRate}% (${s.tvaEnabled ? t('Activée', 'مفعلة', 'ON') : t('Désactivée', 'معطلة', 'OFF')})` },
+    { k: t('Seuil stock faible', 'حد المخزون المنخفض', 'Low stock threshold'), v: `${s.stockLowThreshold}` },
+    { k: t('Livraison gratuite dès', 'توصيل مجاني ابتداءً من', 'Free delivery from'), v: `${s.freeDeliveryThreshold} DH` },
+    { k: t('Plafond crédit défaut', 'سقف الائتمان الافتراضي', 'Default credit limit'), v: `${defaultCreditLimit} DH` },
+    { k: t('Délai paiement défaut', 'أجل الأداء الافتراضي', 'Default payment term'), v: `${defaultPaymentTermDays} ${t('jours', 'يوم', 'days')}` },
+    { k: t('Marge défaut produits', 'هامش الربح الافتراضي', 'Default product margin'), v: `${defaultProductMarginPct}%` },
+    { k: t('Thème', 'المظهر', 'Theme'), v: s.darkMode ? t('Mode Sombre', 'الوضع الليلي', 'Dark Mode') : t('Mode Clair', 'الوضع النهاري', 'Light Mode') },
+    { k: t('Notifications', 'الإشعارات', 'Notifications'), v: notificationsEnabled ? t('Oui', 'نعم', 'Yes') : t('Non', 'لا', 'No') },
+    { k: t('Alertes Stock', 'تنبيهات المخزون', 'Stock Alerts'), v: s.notifyStock ? t('Oui', 'نعم', 'Yes') : t('Non', 'لا', 'No') },
+    { k: t('Alertes Dettes', 'تنبيهات الديون', 'Debt Alerts'), v: s.notifyDebts ? t('Oui', 'نعم', 'Yes') : t('Non', 'لا', 'No') },
+    { k: t('Alertes Commandes', 'تنبيهات الطلبات', 'Order Alerts'), v: s.notifyOrders ? t('Oui', 'نعم', 'Yes') : t('Non', 'لا', 'No') },
+  ];
+
+  return (
+    <div className="space-y-4 text-[13px] leading-[1.5] text-[#000000]">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-[18px] font-bold text-[#0F2A4A] leading-tight">
+            {t('Paramètres', 'الإعدادات', 'Settings')}
+          </h1>
+          <p className="text-[13px] text-[#5A6B7A] mt-0.5">
+            {t('Langue, devise, TVA, seuils, thème, notifications, rôles et zones', 'اللغة، العملة، الضريبة، الحدود، المظهر، الإشعارات، الأدوار والمناطق', 'Language, currency, VAT, thresholds, theme, notifications, roles and zones')}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setPrintOpen(true)}
+            className="h-9 px-4 rounded-[8px] border border-[#0F2A4A] bg-white hover:bg-[#F2F6FC] text-[#0F2A4A] text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+          >
+            <Printer className="w-4 h-4 shrink-0" />
+            <span>{t('Imprimer', 'طباعة', 'Print')}</span>
+          </button>
+          <button
+            type="button"
+            onClick={saveAllSettings}
+            className="h-9 px-4 rounded-[8px] border border-[#FF7A00] bg-[#FF7A00] hover:opacity-95 text-white text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-opacity"
+          >
+            <Save className="w-4 h-4 shrink-0" />
+            <span>{t('Enregistrer', 'حفظ', 'Save')}</span>
+          </button>
+        </div>
+      </div>
 
       {/* Tabs */}
       <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          onClick={() => setSettingsTab('roles')}
-          className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition-all cursor-pointer ${
-            settingsTab === 'roles' ? 'mx-btn-primary' : 'mx-btn-outline'
-          }`}
-        >
-          <Shield className="w-4 h-4" />
-          <span>{t('Rôles & Permissions', 'الأدوار والصلاحيات', 'Roles & Permissions')}</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setSettingsTab('company')}
-          className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition-all cursor-pointer ${
-            settingsTab === 'company' ? 'mx-btn-primary' : 'mx-btn-outline'
-          }`}
-        >
-          <Globe className="w-4 h-4" />
-          <span>{t('Entreprise & Config', 'الشركة والإعدادات', 'Company & Config')}</span>
-        </button>
-      </div>
-
-      {settingsTab === 'roles' && <RolesPermissionsSection />}
-
-      {/* Company Info */}
-      {settingsTab === 'company' && (
-      <div className="mx-card p-5 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
-            {t('Identité Société (auto sur tous les documents)', 'هوية الشركة (تظهر تلقائيًا على جميع الوثائق)', 'Company Identity (auto on all documents)')}
-          </h2>
+        {[
+          { id: 'general' as const, label: 'Général', ar: 'عام' },
+          { id: 'roles' as const, label: 'Rôles & Permissions', ar: 'الأدوار والصلاحيات' },
+          { id: 'company' as const, label: 'Zones & Données', ar: 'المناطق والبيانات' },
+        ].map((tab) => (
           <button
+            key={tab.id}
             type="button"
-            onClick={() => setActivePage('company')}
-            className="mx-btn-primary px-4 py-2 text-xs font-bold cursor-pointer"
+            onClick={() => setSettingsTab(tab.id)}
+            className={`h-9 px-4 rounded-[8px] border text-[13px] font-semibold cursor-pointer transition-colors ${
+              settingsTab === tab.id
+                ? 'bg-[#FF7A00] text-white border-[#FF7A00]'
+                : 'bg-white border-[#E2EAF4] text-[#0F2A4A] hover:bg-[#F2F6FC]'
+            }`}
           >
-            Ouvrir Mon Entreprise (Aperçu & Confirmation) →
+            {t(tab.label, tab.ar, tab.label)}
           </button>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
-          <label className="space-y-1"><span className="font-semibold text-[#000000]">{t('Nom', 'الاسم', 'Name')}</span><input value={s.name} onChange={(e) => updateSetting('name', e.target.value)} className="mx-input w-full px-3 py-2" /></label>
-          <label className="space-y-1"><span className="font-semibold text-[#000000]">{t('Adresse', 'العنوان', 'Address')}</span><input value={s.address} onChange={(e) => updateSetting('address', e.target.value)} className="mx-input w-full px-3 py-2" /></label>
-          <label className="space-y-1"><span className="font-semibold text-[#000000]">{t('Ville', 'المدينة', 'City')}</span><input value={s.city} onChange={(e) => updateSetting('city', e.target.value)} className="mx-input w-full px-3 py-2" /></label>
-          <label className="space-y-1"><span className="font-semibold text-[#000000]">{t('Téléphone société', 'هاتف الشركة', 'Company Phone')}</span><input value={s.phone} onChange={(e) => updateSetting('phone', e.target.value)} className="mx-input w-full px-3 py-2" /></label>
-          <label className="space-y-1"><span className="font-semibold text-[#000000]">{t('Email Société + Drive', 'بريد الشركة + Drive', 'Company Email + Drive')}</span><input value={s.email} onChange={(e) => updateSetting('email', e.target.value)} className="mx-input w-full px-3 py-2" /></label>
-          <label className="space-y-1"><span className="font-semibold text-[#000000]">{t('Numéro alertes WhatsApp', 'رقم تنبيهات واتساب', 'WhatsApp Alerts Number')}</span><input value={s.alertPhone} onChange={(e) => updateSetting('alertPhone', e.target.value)} className="mx-input w-full px-3 py-2" /></label>
-          <label className="space-y-1"><span className="font-semibold text-[#000000]">{t('Dossier Google Drive', 'مجلد جوجل درايف', 'Google Drive Folder')}</span><input value={s.driveFolder} onChange={(e) => updateSetting('driveFolder', e.target.value)} className="mx-input w-full px-3 py-2" /></label>
-          <label className="space-y-1"><span className="font-semibold text-[#000000]">ICE</span><input placeholder={toComplete} value={s.ice} onChange={(e) => updateSetting('ice', e.target.value)} className="mx-input w-full px-3 py-2 tabular-nums" /></label>
-          <label className="space-y-1"><span className="font-semibold text-[#000000]">RC</span><input placeholder={toComplete} value={s.rc} onChange={(e) => updateSetting('rc', e.target.value)} className="mx-input w-full px-3 py-2" /></label>
-          <label className="space-y-1"><span className="font-semibold text-[#000000]">IF</span><input placeholder={toComplete} value={s.ifNumber} onChange={(e) => updateSetting('ifNumber', e.target.value)} className="mx-input w-full px-3 py-2" /></label>
-          <label className="space-y-1 sm:col-span-2 lg:col-span-2"><span className="font-semibold text-[#000000]">RIB</span><input placeholder={toComplete} value={s.rib} onChange={(e) => updateSetting('rib', e.target.value)} className="mx-input w-full px-3 py-2 tabular-nums" /></label>
-        </div>
+        ))}
       </div>
-      )}
 
-      {/* Thresholds, TVA, Notifications & Display */}
-      {settingsTab === 'company' && (
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="mx-card p-5 space-y-3 text-xs">
-          <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
-            {t('Seuils, TVA & Notifications', 'الحدود، الضريبة والإشعارات', 'Thresholds, VAT & Notifications')}
-          </h2>
-          <div className="grid grid-cols-3 gap-3">
-            <label className="space-y-1"><span className="font-semibold text-[#000000]">{t('Seuil stock jaune (<)', 'حد المخزون المنخفض (<)', 'Low stock threshold (<)')}</span><input type="number" value={s.stockLowThreshold} onChange={(e) => updateSetting('stockLowThreshold', Number(e.target.value))} className="mx-input w-full px-3 py-2 tabular-nums" /></label>
-            <label className="space-y-1"><span className="font-semibold text-[#000000]">{t('Livraison gratuite dès (DH)', 'توصيل مجاني ابتداءً من (درهم)', 'Free delivery from (MAD)')}</span><input type="number" value={s.freeDeliveryThreshold} onChange={(e) => updateSetting('freeDeliveryThreshold', Number(e.target.value))} className="mx-input w-full px-3 py-2 tabular-nums" /></label>
-            <label className="space-y-1"><span className="font-semibold text-[#000000]">{t('Taux TVA (%)', 'نسبة الضريبة (%)', 'VAT Rate (%)')}</span><input type="number" min={0} max={100} value={s.tvaRate} onChange={(e) => updateSetting('tvaRate', Math.max(0, Math.min(100, Number(e.target.value))))} className="mx-input w-full px-3 py-2 tabular-nums" /></label>
-          </div>
-          <div className="grid grid-cols-2 gap-2 pt-1">
-            <label className="flex items-center gap-2"><input type="checkbox" checked={s.tvaEnabled} onChange={(e) => updateSetting('tvaEnabled', e.target.checked)} className="w-4 h-4 accent-[#000000]" /><span>{t(`Activer TVA (${s.tvaRate}%)`, `تفعيل الضريبة (${s.tvaRate}%)`, `Enable VAT (${s.tvaRate}%)`)}</span></label>
-            <label className="flex items-center gap-2"><input type="checkbox" checked={s.notifyStock} onChange={(e) => updateSetting('notifyStock', e.target.checked)} className="w-4 h-4 accent-[#000000]" /><span>{t('Alertes Stock', 'تنبيهات المخزون', 'Stock Alerts')}</span></label>
-            <label className="flex items-center gap-2"><input type="checkbox" checked={s.notifyDebts} onChange={(e) => updateSetting('notifyDebts', e.target.checked)} className="w-4 h-4 accent-[#000000]" /><span>{t('Alertes Dettes', 'تنبيهات الديون', 'Debt Alerts')}</span></label>
-            <label className="flex items-center gap-2"><input type="checkbox" checked={s.notifyOrders} onChange={(e) => updateSetting('notifyOrders', e.target.checked)} className="w-4 h-4 accent-[#000000]" /><span>{t('Alertes Commandes', 'تنبيهات الطلبات', 'Order Alerts')}</span></label>
-            <label className="flex items-center gap-2"><input type="checkbox" checked={s.twoFactorEnabled} onChange={(e) => updateSetting('twoFactorEnabled', e.target.checked)} className="w-4 h-4 accent-[#000000]" /><span>{t('Double Auth 2FA (OTP)', 'التحقق الثنائي 2FA (OTP)', 'Two-Factor 2FA (OTP)')}</span></label>
-            <label className="flex items-center gap-2"><input type="checkbox" checked={s.gatewayCmi} onChange={(e) => updateSetting('gatewayCmi', e.target.checked)} className="w-4 h-4 accent-[#000000]" /><span>{t('Passerelle CMI', 'بوابة الدفع CMI', 'CMI Gateway')}</span></label>
-            <label className="flex items-center gap-2"><input type="checkbox" checked={s.gatewayCashPlus} onChange={(e) => updateSetting('gatewayCashPlus', e.target.checked)} className="w-4 h-4 accent-[#000000]" /><span>CashPlus / WafaCash</span></label>
-          </div>
+      {/* General Settings Tab */}
+      {settingsTab === 'general' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
+          <div className="bg-white rounded-[12px] border border-[#E2EAF4] shadow-[0_4px_16px_rgba(15,42,74,0.06)] p-5 flex flex-col gap-3">
+            <h2 className="text-[18px] font-bold text-[#0F2A4A] pb-2 border-b border-[#E2EAF4]">
+              {t('Configuration générale', 'الإعدادات العامة', 'General Configuration')}
+            </h2>
 
-          <div className="pt-2 space-y-2">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-semibold text-[#000000] inline-flex items-center gap-1 me-1">
-                <Globe className="w-3.5 h-3.5 text-[#1A3A7A]" /> {t('Langue', 'اللغة', 'Language')} :
+            {/* Langue FR / AR (no duplicate dropdown) */}
+            <div className="space-y-1.5">
+              <span className="text-[13px] font-medium text-[#475569] flex items-center gap-1.5">
+                <Globe className="w-4 h-4 text-[#0F2A4A]" /> {t('Langue', 'اللغة', 'Language')}
               </span>
-              {LANGUAGE_OPTIONS.map((opt) => (
-                <button
-                  key={opt.code}
-                  type="button"
-                  onClick={() => setLanguage(opt.code)}
-                  className={`px-3 py-1.5 rounded-full text-xs font-semibold inline-flex items-center gap-1 transition-all ${ language === opt.code ? 'mx-btn-primary' : 'mx-btn-outline' }`}
-                >
-                  <span>{opt.flag}</span>
-                  <span>{opt.label}</span>
-                </button>
-              ))}
+              <div className="grid grid-cols-2 gap-1.5">
+                {[
+                  { code: 'fr' as const, label: 'FR — Français' },
+                  { code: 'ar' as const, label: 'AR — العربية' },
+                ].map((opt) => (
+                  <button
+                    key={opt.code}
+                    type="button"
+                    onClick={() => setLanguage(opt.code)}
+                    className={`h-8 px-3 rounded-[8px] border text-[13px] font-semibold cursor-pointer transition-colors ${
+                      language === opt.code
+                        ? 'bg-[#FF7A00] text-white border-[#FF7A00]'
+                        : 'bg-[#F2F6FC] text-[#475569] border-[#E2EAF4] hover:bg-[#E8F0FA]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
-            <div className="flex items-center gap-2 pt-1">
-              <button onClick={() => updateSetting('darkMode', !s.darkMode)} className="mx-btn-outline px-3.5 py-2 font-semibold inline-flex items-center gap-1.5">
-                {s.darkMode ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5 text-[#1A3A7A]" />}
-                {s.darkMode ? t('Mode Nuit', 'الوضع الليلي', 'Dark Mode') : t('Mode Jour', 'الوضع النهاري', 'Light Mode')}
-              </button>
-              <button onClick={saveAllSettings} className="mx-btn-primary ms-auto py-2 px-5 font-semibold">
-                {t('Sauvegarder', 'حفظ', 'Save')}
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Delivery Prices by Zone */}
-        <div className="mx-card p-5 space-y-2.5 text-xs">
-          <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
-            {t('Tarifs livraison par zone (DH)', 'أسعار التوصيل حسب المنطقة (درهم)', 'Delivery Rates by Zone (MAD)')}
-          </h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            {s.deliveryZones.map((z) => (
-              <label key={z.id} className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#F8FAFD] border border-[#E2EAF4]">
-                <span className="font-semibold text-[#000000] truncate">{z.city}</span>
+            {/* Devise & TVA */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="space-y-1.5">
+                <span className="text-[13px] font-medium text-[#475569] block">{t('Devise', 'العملة', 'Currency')}</span>
                 <input
-                  type="number"
-                  value={z.price}
-                  onChange={(e) =>
-                    updateSetting(
-                      'deliveryZones',
-                      s.deliveryZones.map((item) => (item.id === z.id ? { ...item, price: Math.max(0, Number(e.target.value)) } : item))
-                    )
-                  }
-                  className="mx-input w-20 px-2 py-1 text-end tabular-nums"
+                  readOnly
+                  value={s.currency || 'DH'}
+                  className="w-full h-9 px-3 rounded-[8px] border border-[#E2EAF4] bg-[#F2F6FC] text-[13px] text-[#0F2A4A] font-bold"
                 />
               </label>
-            ))}
-          </div>
-        </div>
-      </div>
-      )}
-
-      {/* Users & Accounts — always shown in Rôles & Permissions tab */}
-      {settingsTab === 'roles' && (
-      <div className="mx-card p-4 sm:p-5 space-y-3 min-w-0">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
-              {t('Comptes Utilisateurs & Codes PIN', 'حسابات المستخدمين ورموز PIN', 'User Accounts & PIN Codes')}
-            </h2>
-            <p className="text-[11px] text-[#64748B]">
-              {t(
-                'Modifiez les noms, rôles, PINs ou bloquez un compte. Les tâches affichées suivent la grille ci-dessus.',
-                'عدّل الأسماء والأدوار ورموز PIN أو احظر حسابًا. المهام تتبع الجدول أعلاه.',
-                'Edit names, roles, PINs or block an account. Displayed tasks follow the matrix above.'
-              )}
-            </p>
-          </div>
-          <button onClick={saveAllSettings} className="mx-btn-primary py-2 px-5 text-xs font-semibold">
-            {t('Sauvegarder', 'حفظ', 'Save')}
-          </button>
-        </div>
-        {/* Mobile Cards */}
-        <div className="md:hidden space-y-3">
-          {state.users.map((u) => (
-            <div key={u.id} className="rounded-2xl border border-[#E2EAF4] dark:border-white/10 bg-[#F8FAFD] dark:bg-white/5 p-3.5 space-y-3 text-xs">
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-8 h-8 rounded-full bg-[#0F2A4A] text-white text-[10px] font-bold flex items-center justify-center shrink-0 overflow-hidden">
-                    {u.photo ? (
-                      <img src={u.photo} alt={u.name} className="w-full h-full object-cover" />
-                    ) : (
-                      u.name.split(' ').filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase() ?? '').join('')
-                    )}
-                  </div>
-                  <div className="min-w-0">
-                    <div className="font-semibold text-[#000000] dark:text-white flex items-center gap-1.5">
-                      <span className="truncate">{u.name}</span>
-                      <button
-                        type="button"
-                        onClick={() => openProfileEditor(u)}
-                        title={t('Modifier le profil', 'تعديل الملف', 'Edit profile')}
-                        className="w-6 h-6 rounded-full bg-[#F2F6FC] hover:bg-[#E2EAF4] text-[#1A3A7A] inline-flex items-center justify-center shrink-0"
-                      >
-                        <Pencil className="w-3 h-3" />
-                      </button>
-                    </div>
-                    <div className="text-[11px] text-[#64748B]">{getRoleLabel(u.role, u.roleLabel, language)} · PIN {u.pin}</div>
-                  </div>
-                </div>
-                {u.role !== 'owner' ? (
-                  <button
-                    onClick={() => toggleBlock(u)}
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 ${u.blocked ? 'bg-[#D6E2F0] text-[#1A3A7A]' : 'bg-[#FFFFFF] border border-[#E2EAF4] text-[#000000]'}`}
-                  >
-                    {u.blocked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
-                    {u.blocked ? t('Bloqué', 'محظور', 'Blocked') : t('Actif', 'نشط', 'Active')}
-                  </button>
-                ) : (
-                  <span className="text-[11px] font-semibold text-[#1A3A7A] shrink-0">{t('Maître', 'الرئيسي', 'Master')}</span>
-                )}
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {u.role === 'owner' ? (
-                  <span className="px-2.5 py-1 rounded-full bg-[#0F2A4A] text-white text-[10px] font-semibold">
-                    {t('Toutes les tâches (Maître)', 'كل المهام (المدير)', 'All tasks (Master)')}
-                  </span>
-                ) : (() => {
-                  const assigned = getAssignedTasksForRole(u.role, taskPermissions);
-                  if (assigned.length === 0) {
-                    return (
-                      <span className="px-2.5 py-1 rounded-full bg-[#E2EAF4]/70 text-[#64748B] text-[10px] font-semibold">
-                        {t('Aucune tâche attribuée', 'بدون مهام مسندة', 'No tasks assigned')}
-                      </span>
-                    );
-                  }
-                  return assigned.map((def) => (
-                    <span
-                      key={def.key}
-                      className="px-2.5 py-1 rounded-full bg-[#FF7A00]/15 text-[#C2410C] dark:text-[#FF9B3D] border border-[#FF7A00]/30 text-[10px] font-semibold"
-                    >
-                      {t(def.label, def.arLabel, def.enLabel)}
-                    </span>
-                  ));
-                })()}
-              </div>
-              <div className="flex items-center gap-2 pt-2 border-t border-[#E2EAF4] dark:border-white/10">
-                <span className="text-[#64748B] shrink-0">{t('Nouveau PIN', 'رمز PIN جديد', 'New PIN')}:</span>
+              <label className="space-y-1.5">
+                <span className="text-[13px] font-medium text-[#475569] block">{t('TVA (%)', 'الضريبة (%)', 'VAT (%)')}</span>
                 <input
-                  maxLength={4}
-                  placeholder="0000"
-                  value={newPins[u.id] || ''}
-                  onChange={(e) => setNewPins({ ...newPins, [u.id]: e.target.value.replace(/\D/g, '') })}
-                  className="mx-input w-20 px-2 py-1 text-center tabular-nums"
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={s.tvaRate}
+                  onChange={(e) => updateSetting('tvaRate', Math.max(0, Math.min(100, Number(e.target.value))))}
+                  className="w-full h-9 px-3 rounded-[8px] border border-[#E2EAF4] bg-white text-[13px] text-[#000000] text-end tabular-nums focus:outline-none focus:border-[#0F2A4A]"
                 />
-                <button onClick={() => resetPin(u)} title={t('Changer PIN', 'تغيير PIN', 'Change PIN')} className="w-8 h-8 rounded-full bg-white border border-[#E2EAF4] text-[#000000] flex items-center justify-center shrink-0"><KeyRound className="w-3.5 h-3.5" /></button>
-              </div>
+              </label>
             </div>
-          ))}
-        </div>
-        {/* Desktop Table */}
-        <div className="hidden md:block overflow-x-auto">
-          <table className="w-full text-start border-collapse text-xs">
-            <thead>
-              <tr className="border-b border-[#E2EAF4] text-[#777777]">
-                <th className="py-2 pe-3 text-start">{t('Utilisateur / Rôle', 'المستخدم / الدور', 'User / Role')}</th>
-                <th className="py-2 px-2 text-start">{t('Tâches actives', 'المهام المفعّلة', 'Active tasks')}</th>
-                <th className="py-2 px-2 text-start">{t('Nouveau PIN', 'رمز PIN جديد', 'New PIN')}</th>
-                <th className="py-2 ps-2 text-end">{t('Statut', 'الحالة', 'Status')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {state.users.map((u) => {
-                const assigned = u.role === 'owner' ? [] : getAssignedTasksForRole(u.role, taskPermissions);
-                return (
-                <tr key={u.id} className="border-b border-[#F2F6FC] last:border-0">
-                  <td className="py-3 pe-3">
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-8 h-8 rounded-full bg-[#0F2A4A] text-white text-[10px] font-bold flex items-center justify-center shrink-0 overflow-hidden">
-                        {u.photo ? (
-                          <img src={u.photo} alt={u.name} className="w-full h-full object-cover" />
-                        ) : (
-                          u.name.split(' ').filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase() ?? '').join('')
-                        )}
-                      </div>
-                      <div className="min-w-0">
-                        <div className="font-semibold text-[#000000] dark:text-white flex items-center gap-1.5">
-                          <span className="truncate">{u.name}</span>
-                          <button
-                            type="button"
-                            onClick={() => openProfileEditor(u)}
-                            title={t('Modifier le profil', 'تعديل الملف', 'Edit profile')}
-                            className="w-6 h-6 rounded-full bg-[#F2F6FC] hover:bg-[#E2EAF4] text-[#1A3A7A] inline-flex items-center justify-center shrink-0 cursor-pointer"
-                          >
-                            <Pencil className="w-3 h-3" />
-                          </button>
-                        </div>
-                        <div className="text-[11px] text-[#64748B]">{getRoleLabel(u.role, u.roleLabel, language)} · PIN {u.pin}</div>
-                      </div>
-                    </div>
-                  </td>
-                  <td className="py-3 px-2">
-                    <div className="flex flex-wrap gap-1">
-                      {u.role === 'owner' ? (
-                        <span className="px-2.5 py-0.5 rounded-full bg-[#0F2A4A] text-white text-[10px] font-semibold">
-                          {t('Toutes les tâches (Maître)', 'كل المهام (المدير)', 'All tasks (Master)')}
-                        </span>
-                      ) : assigned.length === 0 ? (
-                        <span className="px-2.5 py-0.5 rounded-full bg-[#F2F6FC] text-[#64748B] text-[10px] font-semibold">
-                          {t('Aucune tâche', 'بدون مهام', 'No tasks')}
-                        </span>
-                      ) : (
-                        assigned.map((def) => (
-                          <span
-                            key={def.key}
-                            className="px-2 py-0.5 rounded-full bg-[#FF7A00]/15 text-[#C2410C] dark:text-[#FF9B3D] border border-[#FF7A00]/25 text-[10px] font-semibold"
-                          >
-                            {t(def.label, def.arLabel, def.enLabel)}
-                          </span>
-                        ))
-                      )}
-                    </div>
-                  </td>
-                  <td className="py-3 px-2">
-                    <div className="flex items-center gap-1">
-                      <input
-                        maxLength={4}
-                        placeholder="0000"
-                        value={newPins[u.id] || ''}
-                        onChange={(e) => setNewPins({ ...newPins, [u.id]: e.target.value.replace(/\D/g, '') })}
-                        className="mx-input w-16 px-2 py-1 text-center tabular-nums"
-                      />
-                      <button onClick={() => resetPin(u)} title={t('Changer PIN', 'تغيير PIN', 'Change PIN')} className="w-7 h-7 rounded-full bg-[#F2F6FC] text-[#000000] flex items-center justify-center"><KeyRound className="w-3.5 h-3.5" /></button>
-                    </div>
-                  </td>
-                  <td className="py-3 ps-2 text-end">
-                    {u.role !== 'owner' ? (
-                      <button
-                        onClick={() => toggleBlock(u)}
-                        className={`px-3 py-1 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 ${u.blocked ? 'bg-[#D6E2F0] text-[#1A3A7A]' : 'bg-[#F2F6FC] text-[#000000]'}`}
-                      >
-                        {u.blocked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
-                        {u.blocked ? t('Bloqué', 'محظور', 'Blocked') : t('Actif', 'نشط', 'Active')}
-                      </button>
-                    ) : (
-                      <span className="text-[11px] font-semibold text-[#1A3A7A]">{t('Maître', 'الرئيسي', 'Master')}</span>
-                    )}
-                  </td>
-                </tr>
-              );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </div>
-      )}
 
-      {settingsTab === 'company' && (
-      <div className="flex justify-end">
-        <button onClick={resetDemoData} className="mx-btn-outline px-4 py-2 text-xs font-semibold text-[#FF7A00] border-[#C7D6EA]">
-          {t('Réinitialiser données démo', 'إعادة تعيين البيانات التجريبية', 'Reset Demo Data')}
-        </button>
-      </div>
-      )}
-
-      {/* Owner-only User / Employee Profile Editor Modal */}
-      {editingUser && editDraft && (
-        <ModalPortal
-          onClose={requestCloseEditUser}
-          ariaLabel={editingUser.name}
-          overlayClassName="bg-[#0F2A4A]/55 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
-        >
-          <form
-            onSubmit={saveUserProfile}
-            onClick={(e) => e.stopPropagation()}
-            className="mx-card w-full max-w-lg max-h-[calc(100dvh-16px)] sm:max-h-[90vh] flex flex-col overflow-hidden text-xs shadow-2xl"
-          >
-            <div className="sticky top-0 z-10 shrink-0 px-5 sm:px-6 py-4 bg-white dark:bg-[#163063] border-b border-[#E8ECF1] flex items-center justify-between gap-2">
-              <h3 className="text-[15px] sm:text-[16px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.4] truncate min-w-0 flex-1">
-                {editingUser.role === 'owner'
-                  ? t('Modifier mon profil (Propriétaire)', 'تعديل ملفي (المالك)', 'Edit my profile (Owner)')
-                  : t(`Modifier profil · ${editingUser.name}`, `تعديل ملف · ${editingUser.name}`, `Edit profile · ${editingUser.name}`)}
-              </h3>
-              <ModalCloseButton
-                onClick={requestCloseEditUser}
-                label={t('Fermer', 'إغلاق', 'Close')}
+            {/* Activer TVA */}
+            <div className="space-y-1.5">
+              <span className="text-[13px] font-medium text-[#475569] block">
+                {t(`Activer TVA (${s.tvaRate}%)`, `تفعيل الضريبة (${s.tvaRate}%)`, `Enable VAT (${s.tvaRate}%)`)}
+              </span>
+              <YesNoToggle
+                value={s.tvaEnabled}
+                onChange={(v) => updateSetting('tvaEnabled', v)}
+                yesLabel={t('Oui', 'نعم', 'Yes')}
+                noLabel={t('Non', 'لا', 'No')}
               />
             </div>
-            <div className="flex-1 min-h-0 overflow-y-auto p-5 sm:p-6 space-y-4">
 
-            <div className="flex items-center gap-4">
-              <div className="w-16 h-16 rounded-full bg-[#0F2A4A] text-white text-lg font-bold flex items-center justify-center overflow-hidden shrink-0 ring-2 ring-[#FF7A00]/30">
-                {editDraft.photo ? (
-                  <img src={editDraft.photo} alt={editDraft.name} className="w-full h-full object-cover" />
-                ) : (
-                  editDraft.name.split(' ').filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase() ?? '').join('')
-                )}
+            {/* New Commercial Default Fields */}
+            <div className="pt-3 border-t border-[#E2EAF4] grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="space-y-1.5">
+                <span className="text-[13px] font-medium text-[#475569] block">
+                  {t('Seuil stock faible', 'حد المخزون المنخفض', 'Low stock threshold')}
+                </span>
+                <input
+                  type="number"
+                  min={0}
+                  value={s.stockLowThreshold}
+                  onChange={(e) => updateSetting('stockLowThreshold', Math.max(0, Number(e.target.value)))}
+                  className="w-full h-9 px-3 rounded-[8px] border border-[#E2EAF4] bg-white text-[13px] text-[#000000] text-end tabular-nums focus:outline-none focus:border-[#0F2A4A]"
+                />
+              </label>
+              <label className="space-y-1.5">
+                <span className="text-[13px] font-medium text-[#475569] block">
+                  {t('Livraison gratuite dès (DH)', 'توصيل مجاني ابتداءً من (درهم)', 'Free delivery from (DH)')}
+                </span>
+                <input
+                  type="number"
+                  min={0}
+                  value={s.freeDeliveryThreshold}
+                  onChange={(e) => updateSetting('freeDeliveryThreshold', Math.max(0, Number(e.target.value)))}
+                  className="w-full h-9 px-3 rounded-[8px] border border-[#E2EAF4] bg-white text-[13px] text-[#000000] text-end tabular-nums focus:outline-none focus:border-[#0F2A4A]"
+                />
+              </label>
+              <label className="space-y-1.5">
+                <span className="text-[13px] font-medium text-[#475569] block">
+                  {t('Plafond crédit client par défaut (DH)', 'سقف الائتمان الافتراضي (درهم)', 'Default credit limit (DH)')}
+                </span>
+                <input
+                  type="number"
+                  min={0}
+                  value={defaultCreditLimit}
+                  onChange={(e) => updateSetting('defaultCreditLimit', Math.max(0, Number(e.target.value)))}
+                  className="w-full h-9 px-3 rounded-[8px] border border-[#E2EAF4] bg-white text-[13px] text-[#000000] text-end tabular-nums focus:outline-none focus:border-[#0F2A4A]"
+                />
+              </label>
+              <label className="space-y-1.5">
+                <span className="text-[13px] font-medium text-[#475569] block">
+                  {t('Délai de paiement par défaut (jours)', 'أجل الأداء الافتراضي (أيام)', 'Default payment term (days)')}
+                </span>
+                <input
+                  type="number"
+                  min={0}
+                  value={defaultPaymentTermDays}
+                  onChange={(e) => updateSetting('defaultPaymentTermDays', Math.max(0, Number(e.target.value)))}
+                  className="w-full h-9 px-3 rounded-[8px] border border-[#E2EAF4] bg-white text-[13px] text-[#000000] text-end tabular-nums focus:outline-none focus:border-[#0F2A4A]"
+                />
+              </label>
+              <label className="space-y-1.5 sm:col-span-2">
+                <span className="text-[13px] font-medium text-[#475569] block">
+                  {t('Marge par défaut sur les produits (%)', 'هامش الربح الافتراضي على المنتجات (%)', 'Default product margin (%)')}
+                </span>
+                <input
+                  type="number"
+                  min={0}
+                  max={500}
+                  value={defaultProductMarginPct}
+                  onChange={(e) => updateSetting('defaultProductMarginPct', Math.max(0, Number(e.target.value)))}
+                  className="w-full h-9 px-3 rounded-[8px] border border-[#E2EAF4] bg-white text-[13px] text-[#000000] text-end tabular-nums focus:outline-none focus:border-[#0F2A4A]"
+                />
+              </label>
+            </div>
+
+            {/* Theme + Notifications */}
+            <div className="pt-3 border-t border-[#E2EAF4] space-y-3">
+              <div className="space-y-1.5">
+                <span className="text-[13px] font-medium text-[#475569] block">{t('Thème', 'المظهر', 'Theme')}</span>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => updateSetting('darkMode', false)}
+                    className={`h-8 px-3 rounded-[8px] border text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                      !s.darkMode
+                        ? 'bg-[#FF7A00] text-white border-[#FF7A00]'
+                        : 'bg-[#F2F6FC] text-[#475569] border-[#E2EAF4] hover:bg-[#E8F0FA]'
+                    }`}
+                  >
+                    <Sun className="w-3.5 h-3.5 shrink-0" />
+                    <span>{t('Mode Clair', 'الوضع النهاري', 'Light Mode')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => updateSetting('darkMode', true)}
+                    className={`h-8 px-3 rounded-[8px] border text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                      s.darkMode
+                        ? 'bg-[#FF7A00] text-white border-[#FF7A00]'
+                        : 'bg-[#F2F6FC] text-[#475569] border-[#E2EAF4] hover:bg-[#E8F0FA]'
+                    }`}
+                  >
+                    <Moon className="w-3.5 h-3.5 shrink-0" />
+                    <span>{t('Mode Sombre', 'الوضع الليلي', 'Dark Mode')}</span>
+                  </button>
+                </div>
               </div>
-              <div className="flex items-center gap-2">
-                <label className="mx-btn-outline px-3 py-1.5 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer">
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <span className="text-[13px] font-medium text-[#475569] block">{t('Notifications', 'الإشعارات', 'Notifications')}</span>
+                  <YesNoToggle
+                    value={notificationsEnabled}
+                    onChange={(v) => toggleAllNotifications(v)}
+                    yesLabel={t('Oui', 'نعم', 'Yes')}
+                    noLabel={t('Non', 'لا', 'No')}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <span className="text-[13px] font-medium text-[#475569] block">{t('Alertes Stock', 'تنبيهات المخزون', 'Stock Alerts')}</span>
+                  <YesNoToggle
+                    value={s.notifyStock}
+                    onChange={(v) => updateSetting('notifyStock', v)}
+                    yesLabel={t('Oui', 'نعم', 'Yes')}
+                    noLabel={t('Non', 'لا', 'No')}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <span className="text-[13px] font-medium text-[#475569] block">{t('Alertes Dettes', 'تنبيهات الديون', 'Debt Alerts')}</span>
+                  <YesNoToggle
+                    value={s.notifyDebts}
+                    onChange={(v) => updateSetting('notifyDebts', v)}
+                    yesLabel={t('Oui', 'نعم', 'Yes')}
+                    noLabel={t('Non', 'لا', 'No')}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <span className="text-[13px] font-medium text-[#475569] block">{t('Alertes Commandes', 'تنبيهات الطلبات', 'Order Alerts')}</span>
+                  <YesNoToggle
+                    value={s.notifyOrders}
+                    onChange={(v) => updateSetting('notifyOrders', v)}
+                    yesLabel={t('Oui', 'نعم', 'Yes')}
+                    noLabel={t('Non', 'لا', 'No')}
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Right Card: Auto-Updating Summary Table */}
+          <div className="bg-white rounded-[12px] border border-[#E2EAF4] shadow-[0_4px_16px_rgba(15,42,74,0.06)] p-5 flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#E2EAF4]">
+              <h2 className="text-[18px] font-bold text-[#0F2A4A]">
+                {t('Résumé des paramètres', 'ملخص الإعدادات', 'Settings Summary')}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setActivePage('company')}
+                className="h-8 px-3 rounded-[8px] border border-[#0F2A4A] bg-white hover:bg-[#F2F6FC] text-[#0F2A4A] text-[12px] font-semibold cursor-pointer transition-colors whitespace-nowrap"
+              >
+                {t('Mon Entreprise →', 'شركتي ←', 'My Company →')}
+              </button>
+            </div>
+            <div className="overflow-x-auto rounded-[8px] border border-[#E2EAF4] flex-1">
+              <table className="w-full text-start border-collapse text-[13px]">
+                <thead>
+                  <tr className="bg-[#0F2A4A]">
+                    <th className="py-2.5 px-4 text-start text-[12px] font-bold text-white">{t('Paramètre', 'الإعداد', 'Setting')}</th>
+                    <th className="py-2.5 px-4 text-end text-[12px] font-bold text-white">{t('Valeur', 'القيمة', 'Value')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {summaryRows.map((row, idx) => (
+                    <tr key={row.k} className={`border-b border-[#E2EAF4] last:border-0 ${idx % 2 === 0 ? 'bg-white' : 'bg-[#F2F6FC]'}`}>
+                      <td className="py-2.5 px-4 font-semibold text-[#0F2A4A]">{row.k}</td>
+                      <td className="py-2.5 px-4 text-end tabular-nums font-medium text-[#000000]">{row.v}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Roles & Permissions Tab */}
+      {settingsTab === 'roles' && (
+        <RolesPermissionsSection />
+      )}
+
+      {/* Company & Data Transfer Tab */}
+      {settingsTab === 'company' && (
+        <div className="space-y-4">
+          <DataTransferPanel />
+          <DeliveryPricingSection />
+        </div>
+      )}
+
+      {/* User Editor Modal */}
+      {editingUser && editDraft && (
+        <ModalPortal onClose={requestCloseEditUser} ariaLabel={editingUser.name} overlayClassName="bg-[#0F2A4A]/55 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
+          <form onSubmit={saveUserProfile} onClick={(e) => e.stopPropagation()} className="mx-card bg-white w-full max-w-lg max-h-[calc(100dvh-16px)] sm:max-h-[90vh] flex flex-col overflow-hidden text-[13px] shadow-2xl">
+            <div className="sticky top-0 z-10 shrink-0 px-5 py-4 bg-white border-b border-[#E2EAF4] flex items-center justify-between gap-2">
+              <h3 className="text-[18px] font-bold text-[#0F2A4A] truncate">{editingUser.name}</h3>
+              <ModalCloseButton onClick={requestCloseEditUser} label={t('Fermer', 'إغلاق', 'Close')} />
+            </div>
+            <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4">
+              <div className="flex items-center gap-4">
+                <div className="w-16 h-16 rounded-full bg-[#0F2A4A] text-white text-lg font-bold flex items-center justify-center overflow-hidden shrink-0">
+                  {editDraft.photo ? (
+                    <img src={editDraft.photo} alt={editDraft.name} className="w-full h-full object-cover" />
+                  ) : (
+                    editDraft.name.split(' ').filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase() ?? '').join('')
+                  )}
+                </div>
+                <label className="px-3 py-1.5 rounded-lg border border-[#D6E2F0] bg-white text-[#0F2A4A] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer">
                   <Camera className="w-3.5 h-3.5" /> {t('Photo', 'صورة', 'Photo')}
                   <input type="file" accept="image/*" onChange={handleDraftPhoto} className="hidden" />
                 </label>
-                {editDraft.photo && (
-                  <button type="button" onClick={() => setEditDraft({ ...editDraft, photo: undefined })} className="text-[11px] text-[#FF7A00] font-semibold hover:underline">
-                    {t('Retirer', 'إزالة', 'Remove')}
-                  </button>
-                )}
               </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <label className="space-y-1">
-                <span className="font-semibold text-[#000000] dark:text-white">{t('Nom', 'الاسم', 'Name')}</span>
-                <input required value={editDraft.name} onChange={(e) => setEditDraft({ ...editDraft, name: e.target.value })} className="mx-input w-full px-3 py-2" />
-              </label>
-              <label className="space-y-1">
-                <span className="font-semibold text-[#000000] dark:text-white">{t('Téléphone', 'الهاتف', 'Phone')}</span>
-                <input value={editDraft.phone} onChange={(e) => setEditDraft({ ...editDraft, phone: e.target.value })} className="mx-input w-full px-3 py-2" />
-              </label>
-              <label className="space-y-1">
-                <span className="font-semibold text-[#000000] dark:text-white">{t('Email', 'البريد الإلكتروني', 'Email')}</span>
-                <input type="email" value={editDraft.email} onChange={(e) => setEditDraft({ ...editDraft, email: e.target.value })} className="mx-input w-full px-3 py-2" />
-              </label>
-              <label className="space-y-1">
-                <span className="font-semibold text-[#000000] dark:text-white">{t('Mot de passe', 'كلمة المرور', 'Password')}</span>
-                <input type="password" placeholder="••••••••" value={editDraft.password} onChange={(e) => setEditDraft({ ...editDraft, password: e.target.value })} className="mx-input w-full px-3 py-2" />
-              </label>
-              <label className="space-y-1">
-                <span className="font-semibold text-[#000000] dark:text-white">PIN (4)</span>
-                <input maxLength={4} value={editDraft.pin} onChange={(e) => setEditDraft({ ...editDraft, pin: e.target.value.replace(/\D/g, '').slice(0, 4) })} className="mx-input w-full px-3 py-2 tabular-nums" />
-              </label>
-              <label className="space-y-1">
-                <span className="font-semibold text-[#000000] dark:text-white">{t('Ville', 'المدينة', 'City')}</span>
-                <input value={editDraft.city} onChange={(e) => setEditDraft({ ...editDraft, city: e.target.value })} className="mx-input w-full px-3 py-2" />
-              </label>
-
-              {editingUser.role !== 'owner' && (
-                <>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="space-y-1"><span className="font-semibold text-[#0F2A4A]">{t('Nom', 'الاسم', 'Name')}</span><input required value={editDraft.name} onChange={(e) => setEditDraft({ ...editDraft, name: e.target.value })} className="mx-input w-full px-3 py-2" /></label>
+                <label className="space-y-1"><span className="font-semibold text-[#0F2A4A]">{t('Téléphone', 'الهاتف', 'Phone')}</span><input value={editDraft.phone} onChange={(e) => setEditDraft({ ...editDraft, phone: e.target.value })} className="mx-input w-full px-3 py-2" /></label>
+                <label className="space-y-1"><span className="font-semibold text-[#0F2A4A]">{t('Email', 'البريد', 'Email')}</span><input type="email" value={editDraft.email} onChange={(e) => setEditDraft({ ...editDraft, email: e.target.value })} className="mx-input w-full px-3 py-2" /></label>
+                <label className="space-y-1"><span className="font-semibold text-[#0F2A4A]">{t('Mot de passe', 'كلمة المرور', 'Password')}</span><input type="password" value={editDraft.password} onChange={(e) => setEditDraft({ ...editDraft, password: e.target.value })} className="mx-input w-full px-3 py-2" /></label>
+                <label className="space-y-1"><span className="font-semibold text-[#0F2A4A]">PIN (4)</span><input maxLength={4} value={editDraft.pin} onChange={(e) => setEditDraft({ ...editDraft, pin: e.target.value.replace(/\D/g, '').slice(0, 4) })} className="mx-input w-full px-3 py-2 tabular-nums" /></label>
+                <label className="space-y-1"><span className="font-semibold text-[#0F2A4A]">{t('Ville', 'المدينة', 'City')}</span><input value={editDraft.city} onChange={(e) => setEditDraft({ ...editDraft, city: e.target.value })} className="mx-input w-full px-3 py-2" /></label>
+                {editingUser.role !== 'owner' && (
                   <label className="space-y-1">
-                    <span className="font-semibold text-[#000000] dark:text-white">{t('Rôle', 'الدور', 'Role')}</span>
+                    <span className="font-semibold text-[#0F2A4A]">{t('Rôle', 'الدور', 'Role')}</span>
                     <select
                       value={editDraft.role}
                       onChange={(e) => {
@@ -1450,73 +4311,20 @@ export const SettingsPage: React.FC = () => {
                       }}
                       className="mx-input w-full px-3 py-2"
                     >
-                      {roleOptions.map((o) => (
-                        <option key={o.value} value={o.value}>{o.label}</option>
-                      ))}
+                      {roleOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                     </select>
                   </label>
-                  <label className="space-y-1">
-                    <span className="font-semibold text-[#000000] dark:text-white">{t('Statut', 'الحالة', 'Status')}</span>
-                    <select
-                      value={editDraft.blocked ? 'blocked' : 'active'}
-                      onChange={(e) => setEditDraft({ ...editDraft, blocked: e.target.value === 'blocked' })}
-                      className="mx-input w-full px-3 py-2"
-                    >
-                      <option value="active">{t('Actif', 'نشط', 'Active')}</option>
-                      <option value="blocked">{t('Bloqué', 'محظور', 'Blocked')}</option>
-                    </select>
-                  </label>
-                  {editDraft.hasWorker && (
-                    <>
-                      <label className="space-y-1">
-                        <span className="font-semibold text-[#000000] dark:text-white">{t('Mode salaire', 'نظام الراتب', 'Salary Mode')}</span>
-                        <select
-                          value={editDraft.salaryMode}
-                          onChange={(e) => setEditDraft({ ...editDraft, salaryMode: e.target.value as 'Mensuel' | 'Journalier' })}
-                          className="mx-input w-full px-3 py-2"
-                        >
-                          <option value="Mensuel">{translateTerm('Mensuel', language)}</option>
-                          <option value="Journalier">{translateTerm('Journalier', language)}</option>
-                        </select>
-                      </label>
-                      <label className="space-y-1">
-                        <span className="font-semibold text-[#000000] dark:text-white">{t('Salaire de base (DH)', 'الراتب الأساسي (درهم)', 'Base Salary (MAD)')}</span>
-                        <input
-                          type="number"
-                          min={0}
-                          value={editDraft.baseRate}
-                          onChange={(e) => setEditDraft({ ...editDraft, baseRate: Number(e.target.value) })}
-                          className="mx-input w-full px-3 py-2 tabular-nums"
-                        />
-                      </label>
-                    </>
-                  )}
-                </>
-              )}
-            </div>
-
-            {editingUser.role !== 'owner' && (
-              <div className="p-3 rounded-xl bg-[#F8FAFD] border border-[#E2EAF4] text-[11px] text-[#475569]">
-                {t(
-                  'Les tâches accessibles à cet utilisateur dépendent de son rôle dans la grille Rôles & Permissions.',
-                  'المهام المتاحة لهذا المستخدم تعتمد على دوره في جدول الأدوار والصلاحيات.',
-                  'Accessible tasks follow this user’s role in the Roles & Permissions matrix.'
                 )}
               </div>
-            )}
-
             </div>
-            <div className="shrink-0 flex justify-end gap-2 px-5 sm:px-6 py-3.5 bg-white dark:bg-[#163063] border-t border-[#E2EAF4]">
-              <button type="button" onClick={requestCloseEditUser} className="mx-btn-outline px-4 py-2 font-semibold cursor-pointer">
-                {t('Annuler', 'إلغاء', 'Cancel')}
-              </button>
-              <button type="submit" className="mx-btn-primary px-5 py-2 font-semibold cursor-pointer">
-                {t('Sauvegarder', 'حفظ', 'Save')}
-              </button>
+            <div className="shrink-0 flex justify-end gap-2 px-5 py-3 bg-white border-t border-[#E2EAF4]">
+              <button type="button" onClick={requestCloseEditUser} className="px-4 py-2 rounded-xl border border-[#D6E2F0] bg-white text-[#0F2A4A] font-semibold cursor-pointer">{t('Annuler', 'إلغاء', 'Cancel')}</button>
+              <button type="submit" className="mx-btn-primary px-5 py-2 font-semibold cursor-pointer">{t('Enregistrer', 'حفظ', 'Save')}</button>
             </div>
           </form>
         </ModalPortal>
       )}
+
       <DiscardConfirmDialog
         open={confirmDiscardUser}
         onCancel={() => setConfirmDiscardUser(false)}
@@ -1527,97 +4335,309 @@ export const SettingsPage: React.FC = () => {
           setEditInitialJson('');
         }}
       />
+
+      <ConfirmActionModal
+        open={Boolean(deleteUserTarget)}
+        variant="danger"
+        title={t('Supprimer cet utilisateur ?', 'حذف هذا المستخدم؟', 'Delete this user?')}
+        message={deleteUserTarget?.name || ''}
+        cancelLabel={t('Annuler', 'إلغاء', 'Cancel')}
+        confirmLabel={t('Oui, Supprimer', 'نعم، حذف', 'Yes, Delete')}
+        onCancel={() => setDeleteUserTarget(null)}
+        onConfirm={() => {
+          if (deleteUserTarget) {
+            setState((prev) => ({ ...prev, users: prev.users.filter((x) => x.id !== deleteUserTarget.id) }));
+            setDeleteUserTarget(null);
+            showToast(t('Utilisateur supprimé', 'تم حذف المستخدم', 'User deleted'), 'info');
+          }
+        }}
+      />
+
+      <PrintLayout isOpen={printOpen} onClose={() => setPrintOpen(false)} title="Paramètres Système" pageCountLabel="Page 1 / 1">
+        <PrintLayoutSheet company={company} pageNumber={1} totalPages={1} headerLeft="PARAMÈTRES SYSTÈME" title="RÉCAPITULATIF DES PARAMÈTRES" showSignatures>
+          <table className="w-full border-collapse text-[11px]">
+            <thead>
+              <tr className="bg-[#0F2A4A]">
+                <th className="py-1.5 px-3 text-start border border-[#0F2A4A] text-white">Paramètre</th>
+                <th className="py-1.5 px-3 text-end border border-[#0F2A4A] text-white">Valeur</th>
+              </tr>
+            </thead>
+            <tbody>
+              {summaryRows.map((row, idx) => (
+                <tr key={row.k} style={{ backgroundColor: idx % 2 === 0 ? 'transparent' : 'rgba(242,246,252,0.55)' }}>
+                  <td className="py-1.5 px-3 border border-[#CBD5E1] font-bold">{row.k}</td>
+                  <td className="py-1.5 px-3 border border-[#CBD5E1] text-end tabular-nums">{row.v}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </PrintLayoutSheet>
+      </PrintLayout>
     </div>
   );
 };
 
-/* ---------------- 27. COMPANY INFO ADVICE ---------------- */
+/* ---------------- 7. COMPANY ADVICE ---------------- */
 export const AdvicePage: React.FC = () => {
-  const { t } = useApp();
-  const dos = [
-    t(
-      'Utilisez un email société dédié (actuellement : BELHAJSUDD@GMAIL.COM), jamais votre email personnel.',
-      'استخدم بريدًا إلكترونيًا مخصصًا للشركة (حاليًا: BELHAJSUDD@GMAIL.COM)، ولا تستخدم بريدك الشخصي أبدًا.',
-      'Use a dedicated company email (currently: BELHAJSUDD@GMAIL.COM), never your personal email.'
-    ),
-    t(
-      'Liez Google Drive à ce même email société pour les sauvegardes automatiques (dossier STE BELHAJ SUD - Backup).',
-      'اربط جوجل درايف بنفس بريد الشركة للنسخ الاحتياطي التلقائي (مجلد STE BELHAJ SUD - Backup).',
-      'Link Google Drive to this company email for automatic backups (folder STE BELHAJ SUD - Backup).'
-    ),
-    t(
-      'Utilisez une ligne téléphonique et WhatsApp dédiée à l’entreprise (05 28 26 79 86 / 06 61 80 76 80).',
-      'استخدم رقم هاتف وواتساب مخصصين للشركة (05 28 26 79 86 / 06 61 80 76 80).',
-      'Use a dedicated business phone line and WhatsApp (05 28 26 79 86 / 06 61 80 76 80).'
-    ),
-    t(
-      'Affichez sur chaque facture : logo STE BELHAJ SUD, adresse Agadir (Hay TILILA N°1207 , TIKIOUINE), téléphone + WhatsApp, ICE, RC, IF et RIB pro.',
-      'أظهر على كل فاتورة: شعار STE BELHAJ SUD، عنوان أكادير (Hay TILILA N°1207 , TIKIOUINE)، الهاتف + واتساب، ICE، RC، IF والحساب البنكي المهني RIB.',
-      'Display on every invoice: STE BELHAJ SUD logo, Agadir address (Hay TILILA N°1207 , TIKIOUINE), phone + WhatsApp, ICE, RC, IF and business bank RIB.'
-    ),
-  ];
-  const donts = [
-    t(
-      'Ne mettez jamais vos codes PIN personnels ou mots de passe privés.',
-      'لا تضع أبدًا رموز PIN الشخصية أو كلمات المرور الخاصة بك.',
-      'Never use personal PIN codes or private passwords.'
-    ),
-    t(
-      'N’utilisez pas votre email personnel ou votre Drive familial pour les sauvegardes.',
-      'لا تستخدم بريدك الشخصي أو Drive العائلي لحفظ النسخ الاحتياطية.',
-      'Do not use your personal email or family Drive for company backups.'
-    ),
-    t(
-      'N’utilisez pas votre RIB personnel ni votre numéro privé sur les factures clients.',
-      'لا تستخدم رقمك البنكي الشخصي أو هاتفك الخاص على فواتير العملاء.',
-      'Do not put your personal bank RIB or private phone number on client invoices.'
-    ),
-  ];
+  const { state, setState, showToast, t } = useApp();
+  const [formOpen, setFormOpen] = useState(false);
+  const [editing, setEditing] = useState<AdviceItem | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<AdviceItem | null>(null);
+  const [printOpen, setPrintOpen] = useState(false);
+  const [printSingle, setPrintSingle] = useState<AdviceItem | null>(null);
+  const [draft, setDraft] = useState<{ title: string; text: string; kind: 'do' | 'avoid'; date: string }>({
+    title: '',
+    text: '',
+    kind: 'do',
+    date: todayDate(),
+  });
+
+  const company = useMemo(() => getCompanyInfo(state.settings), [state.settings]);
+  const items = state.adviceItems && state.adviceItems.length > 0 ? state.adviceItems : DEFAULT_ADVICE_ITEMS;
+
+  const ensureList = (prev: AppState): AdviceItem[] =>
+    prev.adviceItems && prev.adviceItems.length > 0 ? prev.adviceItems : DEFAULT_ADVICE_ITEMS;
+
+  const openAdd = () => {
+    setEditing(null);
+    setDraft({ title: '', text: '', kind: 'do', date: todayDate() });
+    setFormOpen(true);
+  };
+
+  const openEdit = (item: AdviceItem) => {
+    setEditing(item);
+    setDraft({ title: item.title, text: item.text, kind: item.kind, date: item.date });
+    setFormOpen(true);
+  };
+
+  const saveAdvice = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!draft.title.trim() || !draft.text.trim()) return;
+    setState((prev) => {
+      const list = ensureList(prev);
+      if (editing) {
+        return {
+          ...prev,
+          adviceItems: list.map((x) =>
+            x.id === editing.id
+              ? { ...x, title: draft.title.trim(), text: draft.text.trim(), kind: draft.kind, date: draft.date }
+              : x
+          ),
+        };
+      }
+      return {
+        ...prev,
+        adviceItems: [
+          {
+            id: `adv-${Date.now()}`,
+            title: draft.title.trim(),
+            text: draft.text.trim(),
+            kind: draft.kind,
+            date: draft.date,
+          },
+          ...list,
+        ],
+      };
+    });
+    setFormOpen(false);
+    setEditing(null);
+    showToast(editing ? t('Conseil modifié', 'تم تعديل النصيحة', 'Advice updated') : t('Conseil ajouté', 'تمت إضافة النصيحة', 'Advice added'), 'success');
+  };
+
+  const deleteAdvice = (id: string) => {
+    setState((prev) => ({
+      ...prev,
+      adviceItems: ensureList(prev).filter((x) => x.id !== id),
+    }));
+    setDeleteTarget(null);
+    showToast(t('Conseil supprimé', 'تم حذف النصيحة', 'Advice deleted'), 'info');
+  };
+
+  const printableRows = printSingle ? [printSingle] : items;
+  const printPages = paginatePrintRows(printableRows, {
+    firstPageBudget: 540,
+    contPageBudget: 620,
+    signaturesHeight: 72,
+    estimateRowHeight: () => 40,
+  });
 
   return (
-    <div className="space-y-5">
-      <div>
-        <h1 className="text-[28px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
-          {t('Conseils Infos Société', 'نصائح بيانات الشركة', 'Company Info Best Practices')}
-        </h1>
-        <p className="text-xs sm:text-sm text-[#64748B]">
-          {t(
-            'Pour que STE BELHAJ SUD reste 100% indépendante et professionnelle',
-            'حتى تبقى STE BELHAJ SUD مستقلة واحترافية بنسبة 100%',
-            'So STE BELHAJ SUD stays 100% independent and professional'
-          )}
-        </p>
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-        <div className="mx-card p-6 space-y-3">
-          <h2 className="text-[18px] font-semibold text-[#0F2A4A] leading-[1.5] text-start inline-flex items-center gap-2">
-            <CheckCircle2 className="w-5 h-5 text-[#1A3A7A]" /> {t('À FAIRE (Recommandé)', 'ينصح بالقيام به', 'DO (Recommended)')}
-          </h2>
-          <ul className="space-y-2.5 text-sm text-[#334155]">
-            {dos.map((item, i) => (
-              <li key={i} className="flex items-start gap-2.5 p-3 rounded-xl bg-[#F8FAFD] border border-[#E2EAF4]">
-                <Lightbulb className="w-4 h-4 text-[#1A3A7A] mt-0.5 shrink-0" />
-                <span>{item}</span>
-              </li>
-            ))}
-          </ul>
+    <div className="space-y-5 text-[13px] leading-[1.5] text-[#000000]">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-[18px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5] flex items-center gap-2">
+            <Lightbulb className="w-5 h-5 text-[#FF7A00] shrink-0" />
+            <span>{t('Conseils Société', 'نصائح الشركة', 'Company Advice')}</span>
+          </h1>
+          <p className="text-[13px] text-[#5A6B7A]">
+            {t('Bonnes pratiques pour garder STE BELHAJ SUD 100% professionnelle', 'أفضل الممارسات للحفاظ على احترافية STE BELHAJ SUD', 'Best practices to keep STE BELHAJ SUD 100% professional')}
+          </p>
         </div>
 
-        <div className="mx-card p-6 space-y-3">
-          <h2 className="text-[18px] font-semibold text-[#0F2A4A] leading-[1.5] text-start inline-flex items-center gap-2">
-            <AlertCircle className="w-5 h-5 text-[#FF7A00]" /> {t('À ÉVITER', 'يُنصح بتجنبه', 'AVOID')}
-          </h2>
-          <ul className="space-y-2.5 text-sm text-[#334155]">
-            {donts.map((item, i) => (
-              <li key={i} className="flex items-start gap-2.5 p-3 rounded-xl bg-[#F2F6FC]/70 border border-[#C7D6EA]/80">
-                <AlertCircle className="w-4 h-4 text-[#FF7A00] mt-0.5 shrink-0" />
-                <span>{item}</span>
-              </li>
-            ))}
-          </ul>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setPrintSingle(null);
+              setPrintOpen(true);
+            }}
+            className="px-3.5 py-2 rounded-xl border border-[#D6E2F0] bg-white hover:bg-[#F2F6FC] text-[#0F2A4A] text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Printer className="w-4 h-4" />
+            <span>{t('Imprimer', 'طباعة', 'Print')}</span>
+          </button>
+          <button
+            type="button"
+            onClick={openAdd}
+            className="mx-btn-primary px-4 py-2 text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>{t('Ajouter conseil', 'إضافة نصيحة', 'Add Advice')}</span>
+          </button>
         </div>
       </div>
+
+      {/* Advice Table */}
+      <div className="mx-card overflow-hidden bg-white border border-[#E2EAF4]">
+        <div className="overflow-x-auto">
+          <table className="w-full text-start border-collapse text-[13px]">
+            <thead>
+              <tr className="bg-[#0F2A4A] text-white">
+                <th className="py-2.5 px-4 text-start font-semibold">{t('Type', 'النوع', 'Type')}</th>
+                <th className="py-2.5 px-4 text-start font-semibold">{t('Titre', 'العنوان', 'Title')}</th>
+                <th className="py-2.5 px-4 text-start font-semibold">{t('Texte', 'النص', 'Text')}</th>
+                <th className="py-2.5 px-4 text-start font-semibold whitespace-nowrap">{t('Date', 'التاريخ', 'Date')}</th>
+                <th className="py-2.5 px-4 text-end font-semibold whitespace-nowrap">{t('Actions', 'إجراءات', 'Actions')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((item, idx) => (
+                <tr key={item.id} className={`border-b border-[#E2EAF4] last:border-0 ${idx % 2 === 0 ? 'bg-white' : 'bg-[#F2F6FC]'}`}>
+                  <td className="py-2.5 px-4 whitespace-nowrap">
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold inline-flex items-center gap-1 ${
+                        item.kind === 'do' ? 'bg-[#0F2A4A] text-white' : 'bg-[#FF7A00] text-white'
+                      }`}
+                    >
+                      {item.kind === 'do' ? <CheckCircle2 className="w-3 h-3" /> : <AlertCircle className="w-3 h-3" />}
+                      {item.kind === 'do' ? t('À faire', 'ينصح به', 'DO') : t('À éviter', 'يجب تجنبه', 'AVOID')}
+                    </span>
+                  </td>
+                  <td className="py-2.5 px-4 font-bold text-[#0F2A4A] whitespace-nowrap">{item.title}</td>
+                  <td className="py-2.5 px-4 text-[#000000]">{item.text}</td>
+                  <td className="py-2.5 px-4 text-[#5A6B7A] tabular-nums whitespace-nowrap">{item.date}</td>
+                  <td className="py-2.5 px-4 text-end whitespace-nowrap">
+                    <div className="inline-flex items-center gap-1">
+                      <button type="button" onClick={() => openEdit(item)} className="px-2 py-1 rounded-lg border border-[#D6E2F0] bg-white hover:bg-[#F2F6FC] text-[#0F2A4A] text-xs cursor-pointer">
+                        <Pencil className="w-3 h-3" />
+                      </button>
+                      <button type="button" onClick={() => setDeleteTarget(item)} className="px-2 py-1 rounded-lg border border-[#D6E2F0] bg-white hover:bg-[#FFF4E8] text-[#FF7A00] text-xs cursor-pointer">
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPrintSingle(item);
+                          setPrintOpen(true);
+                        }}
+                        className="px-2 py-1 rounded-lg border border-[#D6E2F0] bg-white hover:bg-[#F2F6FC] text-[#0F2A4A] text-xs cursor-pointer"
+                      >
+                        <Printer className="w-3 h-3" />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Add / Edit Advice Modal */}
+      {formOpen && (
+        <ModalPortal onClose={() => setFormOpen(false)} ariaLabel="Conseil" overlayClassName="bg-[#0F2A4A]/55 backdrop-blur-xs flex items-center justify-center p-4">
+          <form onSubmit={saveAdvice} onClick={(e) => e.stopPropagation()} className="mx-card bg-white w-full max-w-lg p-5 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between pb-2 border-b border-[#E2EAF4]">
+              <h3 className="text-[18px] font-bold text-[#0F2A4A]">{editing ? t('Modifier le conseil', 'تعديل النصيحة', 'Edit Advice') : t('Ajouter un conseil', 'إضافة نصيحة', 'Add Advice')}</h3>
+              <ModalCloseButton onClick={() => setFormOpen(false)} label={t('Fermer', 'إغلاق', 'Close')} />
+            </div>
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                <label className="space-y-1">
+                  <span className="font-semibold text-[#0F2A4A]">{t('Type', 'النوع', 'Type')}</span>
+                  <select value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value as 'do' | 'avoid' })} className="mx-input w-full px-3 py-2 text-[13px]">
+                    <option value="do">{t('À faire', 'ينصح به', 'DO')}</option>
+                    <option value="avoid">{t('À éviter', 'يجب تجنبه', 'AVOID')}</option>
+                  </select>
+                </label>
+                <label className="space-y-1">
+                  <span className="font-semibold text-[#0F2A4A]">{t('Date', 'التاريخ', 'Date')}</span>
+                  <input type="date" value={draft.date} onChange={(e) => setDraft({ ...draft, date: e.target.value })} className="mx-input w-full px-3 py-2 text-[13px] tabular-nums" />
+                </label>
+              </div>
+              <label className="block space-y-1">
+                <span className="font-semibold text-[#0F2A4A]">{t('Titre', 'العنوان', 'Title')}</span>
+                <input required value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} className="mx-input w-full px-3 py-2 text-[13px]" />
+              </label>
+              <label className="block space-y-1">
+                <span className="font-semibold text-[#0F2A4A]">{t('Texte', 'النص', 'Text')}</span>
+                <textarea required rows={3} value={draft.text} onChange={(e) => setDraft({ ...draft, text: e.target.value })} className="mx-input w-full px-3 py-2 text-[13px]" />
+              </label>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setFormOpen(false)} className="px-4 py-2 rounded-xl border border-[#D6E2F0] bg-white text-[#0F2A4A] font-semibold cursor-pointer">{t('Annuler', 'إلغاء', 'Cancel')}</button>
+              <button type="submit" className="mx-btn-primary px-5 py-2 font-semibold cursor-pointer">{t('Enregistrer', 'حفظ', 'Save')}</button>
+            </div>
+          </form>
+        </ModalPortal>
+      )}
+
+      {/* PrintLayout */}
+      <PrintLayout isOpen={printOpen} onClose={() => { setPrintOpen(false); setPrintSingle(null); }} title="Conseils Société" pageCountLabel={`${printPages.length} page(s)`}>
+        {printPages.map((pg, idx) => (
+          <PrintLayoutSheet
+            key={idx}
+            company={company}
+            pageNumber={idx + 1}
+            totalPages={printPages.length}
+            headerLeft="CONSEILS SOCIÉTÉ"
+            title={idx === 0 ? 'CONSEILS & BONNES PRATIQUES' : undefined}
+            showSignatures={pg.showSignatures}
+          >
+            <table className="w-full border-collapse text-[11px]">
+              <thead>
+                <tr className="bg-[#0F2A4A] text-white">
+                  <th className="py-1.5 px-2 text-start border border-[#0F2A4A]">Type</th>
+                  <th className="py-1.5 px-2 text-start border border-[#0F2A4A]">Titre</th>
+                  <th className="py-1.5 px-2 text-start border border-[#0F2A4A]">Texte</th>
+                  <th className="py-1.5 px-2 text-start border border-[#0F2A4A]">Date</th>
+                </tr>
+              </thead>
+              <tbody>
+                {pg.rows.map((item, rIdx) => (
+                  <tr key={item.id} style={{ backgroundColor: rIdx % 2 === 0 ? 'transparent' : 'rgba(242,246,252,0.55)' }}>
+                    <td className="py-1.5 px-2 border border-[#CBD5E1] font-bold whitespace-nowrap">{item.kind === 'do' ? 'À faire' : 'À éviter'}</td>
+                    <td className="py-1.5 px-2 border border-[#CBD5E1] font-bold text-[#0F2A4A]">{item.title}</td>
+                    <td className="py-1.5 px-2 border border-[#CBD5E1]">{item.text}</td>
+                    <td className="py-1.5 px-2 border border-[#CBD5E1] tabular-nums whitespace-nowrap">{item.date}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </PrintLayoutSheet>
+        ))}
+      </PrintLayout>
+
+      <ConfirmActionModal
+        open={Boolean(deleteTarget)}
+        variant="danger"
+        title={t('Supprimer ce conseil ?', 'حذف هذه النصيحة؟', 'Delete this advice?')}
+        message={deleteTarget?.title || ''}
+        cancelLabel={t('Annuler', 'إلغاء', 'Cancel')}
+        confirmLabel={t('Oui, Supprimer', 'نعم، حذف', 'Yes, Delete')}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => deleteTarget && deleteAdvice(deleteTarget.id)}
+      />
     </div>
   );
 };

@@ -1,357 +1,580 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
-  AlertTriangle,
   Check,
-  History,
   Lock,
-  RotateCcw,
-  ShieldCheck,
+  Pencil,
+  Plus,
+  Save,
+  UserPlus,
+  Users,
   X,
 } from 'lucide-react';
 import { useApp } from '../store';
-import { UserRole } from '../types';
-import {
-  ALL_ROLES,
-  TASK_DEFINITIONS,
-  getAssignedTasksForRole,
-  getRoleShortTitle,
-} from '../utils/permissions';
+import { UserAccount, UserRole } from '../types';
+import { ModalCloseButton, ModalPortal } from './ModalPortal';
+
+const ROLES_STORAGE_KEY = 'motorxia_erp_roles_permissions_v1';
+
+type PermAction = 'view' | 'create' | 'edit' | 'delete' | 'export';
+
+interface ModulePerm {
+  view: boolean;
+  create: boolean;
+  edit: boolean;
+  delete: boolean;
+  export: boolean;
+}
+
+interface RoleDef {
+  id: string;
+  name: string;
+  description: string;
+  mappedUserRole?: UserRole;
+  isSystem?: boolean;
+  isAdmin?: boolean;
+}
+
+interface StoredRolesState {
+  roles: RoleDef[];
+  permissions: Record<string, Record<string, ModulePerm>>;
+  userRoleAssignments: Record<string, string>;
+}
+
+const MODULES: { id: string; label: string; ar: string }[] = [
+  { id: 'products', label: 'Produits', ar: 'المنتجات' },
+  { id: 'sales', label: 'Ventes', ar: 'المبيعات' },
+  { id: 'clients', label: 'Clients', ar: 'العملاء' },
+  { id: 'stock', label: 'Stock', ar: 'المخزون' },
+  { id: 'workers', label: 'Employés', ar: 'الموظفون' },
+  { id: 'targets', label: 'Objectifs', ar: 'الأهداف' },
+  { id: 'accounting', label: 'Comptabilité', ar: 'المحاسبة' },
+  { id: 'settings', label: 'Paramètres', ar: 'الإعدادات' },
+  { id: 'backup', label: 'Sauvegarde', ar: 'النسخ الاحتياطي' },
+  { id: 'printing', label: 'Impression', ar: 'الطباعة' },
+  { id: 'notifications', label: 'Notifications', ar: 'الإشعارات' },
+];
+
+const EMPTY_PERM: ModulePerm = {
+  view: false,
+  create: false,
+  edit: false,
+  delete: false,
+  export: false,
+};
+
+const FULL_PERM: ModulePerm = {
+  view: true,
+  create: true,
+  edit: true,
+  delete: true,
+  export: true,
+};
+
+const DEFAULT_ROLES: RoleDef[] = [
+  {
+    id: 'admin',
+    name: 'Admin',
+    description: 'Accès complet à tous les modules et paramètres.',
+    mappedUserRole: 'owner',
+    isSystem: true,
+    isAdmin: true,
+  },
+  {
+    id: 'magasin',
+    name: 'Magasin',
+    description: 'Gestion des produits et mouvements de stock.',
+    mappedUserRole: 'warehouse',
+    isSystem: true,
+  },
+  {
+    id: 'vente',
+    name: 'Vente',
+    description: 'Création des ventes et suivi des clients.',
+    mappedUserRole: 'commercial',
+    isSystem: true,
+  },
+  {
+    id: 'comptable',
+    name: 'Comptable',
+    description: 'Suivi financier, exports et rapports.',
+    mappedUserRole: 'secretary',
+    isSystem: true,
+  },
+  {
+    id: 'client',
+    name: 'Client',
+    description: 'Consultation de ses propres commandes uniquement.',
+    mappedUserRole: 'worker',
+    isSystem: true,
+  },
+];
+
+function buildEmptyModuleMap(): Record<string, ModulePerm> {
+  const map: Record<string, ModulePerm> = {};
+  for (const m of MODULES) {
+    map[m.id] = { ...EMPTY_PERM };
+  }
+  return map;
+}
+
+function buildDefaultPermissions(): Record<string, Record<string, ModulePerm>> {
+  const adminMap: Record<string, ModulePerm> = {};
+  for (const m of MODULES) {
+    adminMap[m.id] = { ...FULL_PERM };
+  }
+
+  const magasinMap = buildEmptyModuleMap();
+  magasinMap.products = { view: true, create: true, edit: true, delete: false, export: false };
+  magasinMap.stock = { view: true, create: true, edit: true, delete: false, export: false };
+
+  const venteMap = buildEmptyModuleMap();
+  venteMap.sales = { view: true, create: true, edit: false, delete: false, export: false };
+  venteMap.clients = { view: true, create: true, edit: false, delete: false, export: false };
+
+  const comptableMap = buildEmptyModuleMap();
+  comptableMap.accounting = { view: true, create: true, edit: true, delete: false, export: true };
+  comptableMap.sales = { view: true, create: false, edit: false, delete: false, export: true };
+  comptableMap.clients = { view: true, create: false, edit: false, delete: false, export: true };
+  comptableMap.workers = { view: true, create: false, edit: false, delete: false, export: true };
+
+  const clientMap = buildEmptyModuleMap();
+  clientMap.sales = { view: true, create: false, edit: false, delete: false, export: false };
+
+  return {
+    admin: adminMap,
+    magasin: magasinMap,
+    vente: venteMap,
+    comptable: comptableMap,
+    client: clientMap,
+  };
+}
+
+function loadStoredRolesState(): StoredRolesState {
+  const fallback: StoredRolesState = {
+    roles: DEFAULT_ROLES,
+    permissions: buildDefaultPermissions(),
+    userRoleAssignments: {},
+  };
+  try {
+    const raw = localStorage.getItem(ROLES_STORAGE_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<StoredRolesState>;
+    const roles = Array.isArray(parsed.roles) && parsed.roles.length > 0 ? parsed.roles : DEFAULT_ROLES;
+    const permissions = parsed.permissions && typeof parsed.permissions === 'object'
+      ? { ...buildDefaultPermissions(), ...parsed.permissions }
+      : buildDefaultPermissions();
+    const userRoleAssignments = parsed.userRoleAssignments && typeof parsed.userRoleAssignments === 'object'
+      ? parsed.userRoleAssignments
+      : {};
+    return { roles, permissions, userRoleAssignments };
+  } catch {
+    return fallback;
+  }
+}
 
 export const RolesPermissionsSection: React.FC = () => {
-  const {
-    state,
-    taskPermissions,
-    toggleTaskPermission,
-    resetTaskPermissionsToOwnerOnly,
-    t,
-    language,
-  } = useApp();
+  const { state, addSecurityLog, showToast, t } = useApp();
 
-  const [logFilter, setLogFilter] = useState<'ALL' | 'Présence / Absence' | 'Rôles & Permissions' | 'Stock' | 'Client' | 'Prix'>('ALL');
+  const [storeData, setStoreData] = useState<StoredRolesState>(() => loadStoredRolesState());
+  const [selectedRoleId, setSelectedRoleId] = useState<string>('admin');
 
-  const getTaskLabel = (def: (typeof TASK_DEFINITIONS)[number]) =>
-    t(def.label, def.arLabel, def.enLabel);
-  const getTaskDesc = (def: (typeof TASK_DEFINITIONS)[number]) =>
-    t(def.description, def.arDescription, def.enDescription);
+  // Role Create / Edit modal state
+  const [roleModalOpen, setRoleModalOpen] = useState(false);
+  const [editingRole, setEditingRole] = useState<RoleDef | null>(null);
+  const [roleNameDraft, setRoleNameDraft] = useState('');
+  const [roleDescDraft, setRoleDescDraft] = useState('');
 
-  const nonOwnerAssignedCount = useMemo(() => {
-    let total = 0;
-    for (const def of TASK_DEFINITIONS) {
-      total += (taskPermissions[def.key] || []).filter((r) => r !== 'owner').length;
+  // Assign user modal state
+  const [assignModalOpen, setAssignModalOpen] = useState(false);
+
+  const selectedRole = useMemo(
+    () => storeData.roles.find((r) => r.id === selectedRoleId) || storeData.roles[0],
+    [storeData.roles, selectedRoleId]
+  );
+
+  const selectedPerms = useMemo(() => {
+    const existing = storeData.permissions[selectedRole.id] || {};
+    const merged: Record<string, ModulePerm> = {};
+    for (const m of MODULES) {
+      merged[m.id] = existing[m.id] ? { ...EMPTY_PERM, ...existing[m.id] } : { ...EMPTY_PERM };
     }
-    return total;
-  }, [taskPermissions]);
+    if (selectedRole.isAdmin) {
+      merged.settings = { ...FULL_PERM };
+    }
+    return merged;
+  }, [storeData.permissions, selectedRole]);
 
-  const filteredLogs = useMemo(() => {
-    return state.securityLogs
-      .filter((l) => {
-        if (logFilter === 'ALL') return true;
-        if (logFilter === 'Stock') return /stock/i.test(l.action);
-        if (logFilter === 'Client') return /client/i.test(l.action);
-        if (logFilter === 'Prix') return /prix/i.test(l.action);
-        return l.action === logFilter;
-      })
-      .slice(0, 25);
-  }, [state.securityLogs, logFilter]);
+  const [draftPerms, setDraftPerms] = useState<Record<string, ModulePerm>>(selectedPerms);
 
-  const usersByRole = useMemo(() => {
-    const map: Record<UserRole, string[]> = {
-      owner: [],
-      secretary: [],
-      commercial: [],
-      warehouse: [],
-      driver: [],
-      worker: [],
+  useEffect(() => {
+    setDraftPerms(selectedPerms);
+  }, [selectedRole.id, selectedPerms]);
+
+  const persistStore = (next: StoredRolesState) => {
+    setStoreData(next);
+    try {
+      localStorage.setItem(ROLES_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // ignore storage quota errors
+    }
+  };
+
+  const getUserAssignedRoleId = (u: UserAccount): string => {
+    const explicit = storeData.userRoleAssignments[u.id];
+    if (explicit && storeData.roles.some((r) => r.id === explicit)) return explicit;
+    if (u.role === 'owner') return 'admin';
+    if (u.role === 'warehouse') return 'magasin';
+    if (u.role === 'commercial') return 'vente';
+    if (u.role === 'secretary') return 'comptable';
+    return 'client';
+  };
+
+  const usersForRole = (roleId: string): UserAccount[] =>
+    state.users.filter((u) => getUserAssignedRoleId(u) === roleId);
+
+  const selectedRoleUsers = useMemo(
+    () => usersForRole(selectedRole.id),
+    [state.users, selectedRole.id, storeData.userRoleAssignments, storeData.roles]
+  );
+
+  const getLastAccess = (u: UserAccount): string => {
+    const match = state.securityLogs.find(
+      (l) => l.user && l.user.trim().toLowerCase() === u.name.trim().toLowerCase()
+    );
+    return match?.timestamp || '—';
+  };
+
+  const togglePerm = (moduleId: string, action: PermAction) => {
+    if (selectedRole.isAdmin && moduleId === 'settings') {
+      showToast(
+        t(
+          'Impossible de décocher Paramètres pour Admin',
+          'لا يمكن إلغاء الإعدادات لدور Admin',
+          'Cannot uncheck Settings for Admin'
+        ),
+        'error'
+      );
+      return;
+    }
+
+    setDraftPerms((prev) => {
+      const current = prev[moduleId] ? { ...prev[moduleId] } : { ...EMPTY_PERM };
+      const nextVal = !current[action];
+
+      if (action === 'view' && !nextVal) {
+        return {
+          ...prev,
+          [moduleId]: { ...EMPTY_PERM },
+        };
+      }
+
+      const updated: ModulePerm = { ...current, [action]: nextVal };
+      if (action !== 'view' && nextVal) {
+        updated.view = true;
+      }
+
+      return {
+        ...prev,
+        [moduleId]: updated,
+      };
+    });
+  };
+
+  const checkAll = () => {
+    const next: Record<string, ModulePerm> = {};
+    for (const m of MODULES) {
+      next[m.id] = { ...FULL_PERM };
+    }
+    setDraftPerms(next);
+  };
+
+  const uncheckAll = () => {
+    const next: Record<string, ModulePerm> = {};
+    for (const m of MODULES) {
+      if (selectedRole.isAdmin && m.id === 'settings') {
+        next[m.id] = { ...FULL_PERM };
+      } else {
+        next[m.id] = { ...EMPTY_PERM };
+      }
+    }
+    setDraftPerms(next);
+  };
+
+  const savePermissions = () => {
+    const finalMap: Record<string, ModulePerm> = {};
+    for (const m of MODULES) {
+      finalMap[m.id] =
+        selectedRole.isAdmin && m.id === 'settings'
+          ? { ...FULL_PERM }
+          : { ...(draftPerms[m.id] || EMPTY_PERM) };
+    }
+    const next: StoredRolesState = {
+      ...storeData,
+      permissions: {
+        ...storeData.permissions,
+        [selectedRole.id]: finalMap,
+      },
     };
-    for (const u of state.users) {
-      map[u.role]?.push(u.name);
+    persistStore(next);
+    addSecurityLog('Rôles & Permissions', `Permissions enregistrées pour le rôle ${selectedRole.name}`);
+    showToast(
+      t(
+        `Permissions enregistrées pour ${selectedRole.name}`,
+        `تم حفظ صلاحيات الدور ${selectedRole.name}`,
+        `Permissions saved for ${selectedRole.name}`
+      ),
+      'success'
+    );
+  };
+
+  const openCreateRole = () => {
+    setEditingRole(null);
+    setRoleNameDraft('');
+    setRoleDescDraft('');
+    setRoleModalOpen(true);
+  };
+
+  const openEditRole = (role: RoleDef) => {
+    setEditingRole(role);
+    setRoleNameDraft(role.name);
+    setRoleDescDraft(role.description);
+    setRoleModalOpen(true);
+  };
+
+  const saveRoleModal = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName = roleNameDraft.trim();
+    if (!cleanName) return;
+
+    if (editingRole) {
+      const next: StoredRolesState = {
+        ...storeData,
+        roles: storeData.roles.map((r) =>
+          r.id === editingRole.id
+            ? { ...r, name: cleanName, description: roleDescDraft.trim() || r.description }
+            : r
+        ),
+      };
+      persistStore(next);
+      showToast(t('Rôle modifié', 'تم تعديل الدور', 'Role updated'), 'success');
+    } else {
+      const newId = `role-${Date.now()}`;
+      const newRole: RoleDef = {
+        id: newId,
+        name: cleanName,
+        description: roleDescDraft.trim() || 'Rôle personnalisé.',
+      };
+      const next: StoredRolesState = {
+        ...storeData,
+        roles: [...storeData.roles, newRole],
+        permissions: {
+          ...storeData.permissions,
+          [newId]: buildEmptyModuleMap(),
+        },
+      };
+      persistStore(next);
+      setSelectedRoleId(newId);
+      showToast(t('Nouveau rôle créé', 'تم إنشاء دور جديد', 'New role created'), 'success');
     }
-    return map;
-  }, [state.users]);
+    setRoleModalOpen(false);
+    setEditingRole(null);
+  };
+
+  const assignUserToSelectedRole = (user: UserAccount) => {
+    const next: StoredRolesState = {
+      ...storeData,
+      userRoleAssignments: {
+        ...storeData.userRoleAssignments,
+        [user.id]: selectedRole.id,
+      },
+    };
+    persistStore(next);
+    addSecurityLog('Rôles & Permissions', `${user.name} affecté au rôle ${selectedRole.name}`);
+    showToast(
+      t(
+        `${user.name} affecté au rôle ${selectedRole.name}`,
+        `تم تعيين ${user.name} في دور ${selectedRole.name}`,
+        `${user.name} assigned to ${selectedRole.name}`
+      ),
+      'success'
+    );
+    setAssignModalOpen(false);
+  };
+
+  const actionCols: { key: PermAction; label: string; ar: string }[] = [
+    { key: 'view', label: 'Voir', ar: 'عرض' },
+    { key: 'create', label: 'Créer', ar: 'إنشاء' },
+    { key: 'edit', label: 'Modifier', ar: 'تعديل' },
+    { key: 'delete', label: 'Supprimer', ar: 'حذف' },
+    { key: 'export', label: 'Exporter / Imprimer', ar: 'تصدير / طباعة' },
+  ];
 
   return (
-    <div className="space-y-5">
-      {/* Header Banner */}
-      <div className="mx-card p-4 sm:p-5 space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="space-y-1">
-            <h2 className="text-[18px] font-bold text-[#0F2A4A] dark:text-white inline-flex items-center gap-2">
-              <ShieldCheck className="w-5 h-5 text-[#FF7A00] shrink-0" />
-              <span>
-                {t(
-                  'Rôles & Permissions — Choix par Tâche',
-                  'الأدوار والصلاحيات — اختيار لكل مهمة',
-                  'Roles & Permissions — Choose per Task'
-                )}
-              </span>
+    <div className="space-y-4 text-[13px] leading-[1.5] text-[#000000]">
+      {/* BLOC 1 : LES RÔLES */}
+      <div className="bg-white rounded-[12px] border border-[#E2EAF4] shadow-[0_4px_16px_rgba(15,42,74,0.06)] p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-[18px] font-bold text-[#0F2A4A]">
+              {t('Rôles & Permissions', 'الأدوار والصلاحيات', 'Roles & Permissions')}
             </h2>
-            <p className="text-xs text-[#64748B]">
+            <p className="text-[13px] text-[#5A6B7A]">
               {t(
-                'Cochez qui peut faire chaque tâche. Le Gérant a toujours tous les droits. Les changements s’appliquent immédiatement.',
-                'اختر من يمكنه تنفيذ كل مهمة. المدير يملك كل الصلاحيات دائمًا. التغييرات تُطبَّق فورًا.',
-                'Check who can perform each task. Manager always has full access. Changes apply immediately.'
+                'Sélectionnez un rôle pour configurer ses droits d’accès par module.',
+                'اختر دورًا لتعديل صلاحيات الوصول لكل وحدة.',
+                'Select a role to configure its permissions by module.'
               )}
             </p>
           </div>
           <button
             type="button"
-            disabled={nonOwnerAssignedCount === 0}
-            onClick={resetTaskPermissionsToOwnerOnly}
-            className="mx-btn-outline px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer shrink-0"
+            onClick={openCreateRole}
+            className="h-9 px-4 rounded-[8px] bg-[#FF7A00] hover:opacity-95 text-white text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-opacity shrink-0"
           >
-            <RotateCcw className="w-3.5 h-3.5 text-[#FF7A00]" />
-            <span>
-              {t(
-                'Réinitialiser (Gérant seul)',
-                'إعادة ضبط (المدير فقط)',
-                'Reset (Manager only)'
-              )}
-            </span>
+            <Plus className="w-4 h-4 shrink-0" />
+            <span>{t('Nouveau rôle', 'دور جديد', 'New role')}</span>
           </button>
         </div>
 
-        {/* 6 Role Summary Cards */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-          {ALL_ROLES.map((r) => {
-            const count = getAssignedTasksForRole(r.role, taskPermissions).length;
-            const members = usersByRole[r.role] || [];
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+          {storeData.roles.map((r) => {
+            const active = r.id === selectedRole.id;
+            const userCount = usersForRole(r.id).length;
             return (
               <div
-                key={r.role}
-                className={`rounded-2xl border p-3 text-xs space-y-1 ${
-                  r.lockedOwner
+                key={r.id}
+                role="button"
+                tabIndex={0}
+                onClick={() => setSelectedRoleId(r.id)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setSelectedRoleId(r.id);
+                  }
+                }}
+                className={`rounded-[12px] border p-4 flex flex-col justify-between gap-3 cursor-pointer transition-colors ${
+                  active
                     ? 'bg-[#0F2A4A] text-white border-[#0F2A4A]'
-                    : count > 0
-                      ? 'bg-[#FFF4E8]/70 dark:bg-[#FF7A00]/10 border-[#FF7A00]/40 text-[#0F2A4A] dark:text-white'
-                      : 'bg-[#F8FAFD] dark:bg-white/5 border-[#E2EAF4] dark:border-white/10 text-[#0F2A4A] dark:text-white'
+                    : 'bg-white text-[#0F2A4A] border-[#E2EAF4] hover:bg-[#F2F6FC]'
                 }`}
               >
-                <div className="flex items-center justify-between gap-1">
-                  <span className="font-bold truncate">{r.shortLabel}</span>
-                  {r.lockedOwner ? (
-                    <Lock className="w-3.5 h-3.5 text-[#FF7A00] shrink-0" />
-                  ) : (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[15px] font-bold">{r.name}</span>
                     <span
-                      className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${
-                        count > 0
-                          ? 'bg-[#FF7A00] text-white'
-                          : 'bg-[#E2EAF4] dark:bg-white/15 text-[#64748B] dark:text-slate-300'
+                      className={`px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums shrink-0 ${
+                        active ? 'bg-[#FF7A00] text-white' : 'bg-[#F2F6FC] text-[#0F2A4A] border border-[#E2EAF4]'
                       }`}
                     >
-                      {count}
+                      {userCount}
                     </span>
-                  )}
+                  </div>
+                  <div className={`text-[12px] font-medium ${active ? 'text-white/80' : 'text-[#5A6B7A]'}`}>
+                    {userCount} {t(userCount > 1 ? 'utilisateurs' : 'utilisateur', 'مستخدم', userCount > 1 ? 'users' : 'user')}
+                  </div>
+                  <p className={`text-[12px] leading-snug ${active ? 'text-white/85' : 'text-[#5A6B7A]'}`}>
+                    {r.description}
+                  </p>
                 </div>
-                <div
-                  className={`text-[10px] truncate ${
-                    r.lockedOwner ? 'text-white/75' : 'text-[#64748B] dark:text-slate-300'
+
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openEditRole(r);
+                  }}
+                  className={`h-8 px-3 rounded-[8px] border text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors w-full ${
+                    active
+                      ? 'bg-white text-[#0F2A4A] border-white hover:bg-[#F2F6FC]'
+                      : 'bg-[#F2F6FC] text-[#0F2A4A] border-[#E2EAF4] hover:bg-[#E8F0FA]'
                   }`}
                 >
-                  {members.length > 0 ? members.join(', ') : '—'}
-                </div>
-                <div
-                  className={`text-[10px] font-semibold ${
-                    r.lockedOwner
-                      ? 'text-[#FF9B3D]'
-                      : count > 0
-                        ? 'text-[#C2410C] dark:text-[#FF9B3D]'
-                        : 'text-[#94A3B8]'
-                  }`}
-                >
-                  {r.lockedOwner
-                    ? t('Tout autorisé', 'كل الصلاحيات', 'Full access')
-                    : count === 0
-                      ? t('Aucune tâche', 'بدون مهام', 'No tasks')
-                      : `${count} ${t(count > 1 ? 'tâches' : 'tâche', 'مهام', count > 1 ? 'tasks' : 'task')}`}
-                </div>
+                  <Pencil className="w-3.5 h-3.5 shrink-0" />
+                  <span>{t('Modifier', 'تعديل', 'Edit')}</span>
+                </button>
               </div>
             );
           })}
         </div>
       </div>
 
-      {/* Interactive Task × Role Matrix */}
-      <div className="mx-card p-4 sm:p-5 space-y-4 min-w-0">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-[16px] font-bold text-[#0F2A4A] dark:text-white">
-            {t('Qui fait chaque tâche ?', 'من يقوم بكل مهمة؟', 'Who does each task?')}
-          </h3>
-          <span className="text-[11px] text-[#64748B]">
-            {t(
-              'Cliquez sur × pour retirer un rôle en 1 clic',
-              'اضغط × لإزالة دور بنقرة واحدة',
-              'Click × to remove a role in 1 click'
+      {/* BLOC 2 : TABLEAU DES PERMISSIONS */}
+      <div className="bg-white rounded-[12px] border border-[#E2EAF4] shadow-[0_4px_16px_rgba(15,42,74,0.06)] p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-[18px] font-bold text-[#0F2A4A]">
+              {t(`Permissions pour le rôle : ${selectedRole.name}`, `صلاحيات الدور : ${selectedRole.name}`, `Permissions for role: ${selectedRole.name}`)}
+            </h2>
+            {selectedRole.id === 'client' && (
+              <p className="text-[12px] font-semibold text-[#FF7A00]">
+                {t('Le rôle Client voit uniquement ses propres commandes.', 'يرى العميل طلباته الخاصة فقط.', 'Client sees only their own orders.')}
+              </p>
             )}
-          </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={checkAll}
+              className="h-8 px-3 rounded-[8px] border border-[#E2EAF4] bg-[#F2F6FC] hover:bg-[#E8F0FA] text-[#0F2A4A] text-[12px] font-semibold cursor-pointer transition-colors"
+            >
+              {t('Tout cocher', 'تحديد الكل', 'Check all')}
+            </button>
+            <button
+              type="button"
+              onClick={uncheckAll}
+              className="h-8 px-3 rounded-[8px] border border-[#E2EAF4] bg-[#F2F6FC] hover:bg-[#E8F0FA] text-[#0F2A4A] text-[12px] font-semibold cursor-pointer transition-colors"
+            >
+              {t('Tout décocher', 'إلغاء تحديد الكل', 'Uncheck all')}
+            </button>
+          </div>
         </div>
 
-        {/* Mobile Cards */}
-        <div className="lg:hidden space-y-3">
-          {TASK_DEFINITIONS.map((def) => {
-            const assigned = taskPermissions[def.key] || ['owner'];
-            const extraRoles = assigned.filter((r) => r !== 'owner');
-            return (
-              <div
-                key={def.key}
-                className="rounded-2xl border border-[#E2EAF4] dark:border-white/10 bg-[#F8FAFD] dark:bg-white/5 p-3.5 space-y-3 text-xs"
-              >
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="font-bold text-sm text-[#0F2A4A] dark:text-white">
-                      {getTaskLabel(def)}
-                    </span>
-                    {def.sensitive && (
-                      <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold inline-flex items-center gap-1">
-                        <AlertTriangle className="w-3 h-3" />
-                        {t('Sensible', 'حساسة', 'Sensitive')}
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-[11px] text-[#64748B]">{getTaskDesc(def)}</p>
-                  <div className="flex flex-wrap gap-1 pt-1">
-                    <span className="px-2 py-0.5 rounded-full bg-[#0F2A4A] text-white text-[10px] font-semibold">
-                      Gérant
-                    </span>
-                    {extraRoles.map((role) => (
-                      <button
-                        key={role}
-                        type="button"
-                        onClick={() => toggleTaskPermission(def.key, role)}
-                        title={t('Retirer', 'إزالة', 'Remove')}
-                        className="px-2 py-0.5 rounded-full bg-[#FF7A00] text-white text-[10px] font-semibold inline-flex items-center gap-1 cursor-pointer hover:bg-[#E86E00]"
-                      >
-                        <span>{getRoleShortTitle(role)}</span>
-                        <X className="w-3 h-3" />
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-                  {ALL_ROLES.map((r) => {
-                    const checked = r.role === 'owner' || assigned.includes(r.role);
-                    return (
-                      <button
-                        key={r.role}
-                        type="button"
-                        disabled={r.lockedOwner}
-                        onClick={() => toggleTaskPermission(def.key, r.role)}
-                        className={`px-2.5 py-2 rounded-xl border text-[11px] font-semibold flex items-center justify-between gap-1.5 transition-all cursor-pointer disabled:cursor-not-allowed ${
-                          checked
-                            ? r.lockedOwner
-                              ? 'bg-[#0F2A4A]/10 border-[#0F2A4A]/30 text-[#0F2A4A] dark:text-white'
-                              : 'bg-[#FF7A00]/15 border-[#FF7A00] text-[#0F2A4A] dark:text-white'
-                            : 'bg-white dark:bg-white/5 border-[#D6E2F0] dark:border-white/15 text-[#64748B]'
-                        }`}
-                      >
-                        <span className="truncate">{r.shortLabel}</span>
-                        <span
-                          className={`w-4 h-4 rounded flex items-center justify-center shrink-0 ${
-                            checked
-                              ? r.lockedOwner
-                                ? 'bg-[#0F2A4A] text-white'
-                                : 'bg-[#FF7A00] text-white'
-                              : 'border border-[#CBD5E1] bg-white dark:bg-transparent'
-                          }`}
-                        >
-                          {checked && <Check className="w-3 h-3 stroke-[3]" />}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Desktop Table */}
-        <div className="hidden lg:block overflow-x-auto">
-          <table className="w-full text-start border-collapse text-xs">
+        <div className="overflow-x-auto rounded-[8px] border border-[#E2EAF4]">
+          <table className="w-full text-start border-collapse text-[13px]">
             <thead>
-              <tr className="border-b border-[#E2EAF4] dark:border-white/15 text-[#64748B]">
-                <th className="py-3 pe-4 text-start min-w-[260px]">
-                  {t('Tâche / Permission', 'المهمة / الصلاحية', 'Task / Permission')}
+              <tr className="bg-[#0F2A4A]">
+                <th className="py-2.5 px-4 text-start text-[12px] font-bold text-white min-w-[180px]">
+                  {t('Module', 'الوحدة', 'Module')}
                 </th>
-                {ALL_ROLES.map((r) => (
-                  <th key={r.role} className="py-3 px-2 text-center whitespace-nowrap">
-                    <div className="inline-flex flex-col items-center gap-0.5">
-                      <span className={r.lockedOwner ? 'text-[#0F2A4A] dark:text-white font-bold' : 'font-semibold'}>
-                        {r.shortLabel}
-                      </span>
-                      {r.lockedOwner && (
-                        <span className="text-[9px] text-[#FF7A00] font-semibold normal-case">
-                          {t('Toujours', 'دائمًا', 'Always')}
-                        </span>
-                      )}
-                    </div>
+                {actionCols.map((col) => (
+                  <th key={col.key} className="py-2.5 px-3 text-center text-[12px] font-bold text-white whitespace-nowrap">
+                    {t(col.label, col.ar, col.label)}
                   </th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {TASK_DEFINITIONS.map((def) => {
-                const assigned = taskPermissions[def.key] || ['owner'];
-                const extraRoles = assigned.filter((r) => r !== 'owner');
+              {MODULES.map((mod, idx) => {
+                const rowPerm = draftPerms[mod.id] || EMPTY_PERM;
+                const lockedRow = Boolean(selectedRole.isAdmin && mod.id === 'settings');
                 return (
                   <tr
-                    key={def.key}
-                    className="border-b border-[#F2F6FC] dark:border-white/10 last:border-0 hover:bg-[#F8FAFD]/70 dark:hover:bg-white/[0.03]"
+                    key={mod.id}
+                    className={`border-b border-[#E2EAF4] last:border-0 ${idx % 2 === 0 ? 'bg-white' : 'bg-[#F2F6FC]'}`}
                   >
-                    <td className="py-3.5 pe-4 align-top">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-bold text-[#0F2A4A] dark:text-white text-[13px]">
-                          {getTaskLabel(def)}
-                        </span>
-                        {def.sensitive && (
-                          <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold inline-flex items-center gap-1">
-                            <AlertTriangle className="w-3 h-3" />
-                            {extraRoles.length === 0
-                              ? t('Gérant seul', 'المدير فقط', 'Manager only')
-                              : t('Partagé', 'مشترك', 'Shared')}
-                          </span>
+                    <td className="py-3 px-4 font-semibold text-[#0F2A4A]">
+                      <div className="inline-flex items-center gap-2">
+                        <span>{t(mod.label, mod.ar, mod.label)}</span>
+                        {lockedRow && (
+                          <Lock className="w-3.5 h-3.5 text-[#FF7A00] shrink-0" />
                         )}
                       </div>
-                      <p className="text-[11px] text-[#64748B] mt-0.5">{getTaskDesc(def)}</p>
-                      <div className="flex flex-wrap gap-1 mt-1.5">
-                        {extraRoles.map((role) => (
-                          <button
-                            key={role}
-                            type="button"
-                            onClick={() => toggleTaskPermission(def.key, role)}
-                            title={t('Cliquer pour retirer', 'اضغط للإزالة', 'Click to remove')}
-                            className="px-2 py-0.5 rounded-full bg-[#FF7A00]/15 text-[#C2410C] dark:text-[#FF9B3D] border border-[#FF7A00]/30 text-[10px] font-bold inline-flex items-center gap-1 hover:bg-[#FF7A00] hover:text-white transition-colors cursor-pointer"
-                          >
-                            <span>{getRoleShortTitle(role)}</span>
-                            <X className="w-2.5 h-2.5" />
-                          </button>
-                        ))}
-                      </div>
                     </td>
-
-                    {ALL_ROLES.map((r) => {
-                      const checked = r.role === 'owner' || assigned.includes(r.role);
+                    {actionCols.map((col) => {
+                      const checked = Boolean(rowPerm[col.key]);
                       return (
-                        <td key={r.role} className="py-3.5 px-2 text-center align-middle">
+                        <td key={col.key} className="py-3 px-3 text-center">
                           <button
                             type="button"
-                            disabled={r.lockedOwner}
-                            onClick={() => toggleTaskPermission(def.key, r.role)}
-                            aria-label={`${getTaskLabel(def)} — ${r.shortLabel}`}
-                            title={
-                              r.lockedOwner
-                                ? t('Le Gérant a toujours accès', 'المدير لديه صلاحية دائمة', 'Manager always has access')
-                                : checked
-                                  ? t('Cliquer pour retirer', 'اضغط للإزالة', 'Click to remove')
-                                  : t('Cliquer pour autoriser', 'اضغط للتفعيل', 'Click to allow')
-                            }
-                            className={`w-7 h-7 mx-auto rounded-lg border-2 flex items-center justify-center transition-all ${
+                            disabled={lockedRow}
+                            onClick={() => togglePerm(mod.id, col.key)}
+                            aria-label={`${mod.label} — ${col.label}`}
+                            title={lockedRow ? 'Verrouillé pour Admin' : `${mod.label} : ${col.label}`}
+                            className={`w-7 h-7 mx-auto rounded-[8px] border-2 inline-flex items-center justify-center transition-colors ${
                               checked
-                                ? r.lockedOwner
-                                  ? 'bg-[#0F2A4A] border-[#0F2A4A] text-white cursor-not-allowed opacity-90'
-                                  : 'bg-[#FF7A00] border-[#FF7A00] text-white hover:bg-[#E86E00] shadow-xs cursor-pointer'
-                                : 'bg-white dark:bg-transparent border-[#CBD5E1] dark:border-white/25 hover:border-[#FF7A00] cursor-pointer'
-                            }`}
+                                ? 'bg-[#FF7A00] border-[#FF7A00] text-white'
+                                : 'bg-white border-[#CBD5E1] hover:border-[#FF7A00]'
+                            } ${lockedRow ? 'cursor-not-allowed opacity-85' : 'cursor-pointer'}`}
                           >
                             {checked && <Check className="w-4 h-4 stroke-[3]" />}
                           </button>
@@ -364,78 +587,224 @@ export const RolesPermissionsSection: React.FC = () => {
             </tbody>
           </table>
         </div>
+
+        <div className="flex justify-end pt-1">
+          <button
+            type="button"
+            onClick={savePermissions}
+            className="h-9 px-5 rounded-[8px] bg-[#FF7A00] hover:opacity-95 text-white text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-opacity"
+          >
+            <Save className="w-4 h-4 shrink-0" />
+            <span>{t('Enregistrer les permissions', 'حفظ الصلاحيات', 'Save permissions')}</span>
+          </button>
+        </div>
       </div>
 
-      {/* Live Action Audit Log */}
-      <div className="mx-card p-4 sm:p-5 space-y-3 min-w-0">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-[16px] font-bold text-[#0F2A4A] dark:text-white inline-flex items-center gap-2">
-            <History className="w-4 h-4 text-[#FF7A00]" />
-            <span>
-              {t(
-                'Journal — Qui a fait quoi ?',
-                'السجل — من فعل ماذا؟',
-                'Activity Log — Who did what?'
-              )}
-            </span>
-          </h3>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(
-              [
-                { key: 'ALL', label: t('Tout', 'الكل', 'All') },
-                { key: 'Présence / Absence', label: t('Présence', 'الحضور', 'Attendance') },
-                { key: 'Rôles & Permissions', label: t('Rôles', 'الأدوار', 'Roles') },
-                { key: 'Stock', label: t('Stock', 'المخزون', 'Stock') },
-                { key: 'Client', label: t('Clients', 'العملاء', 'Clients') },
-                { key: 'Prix', label: t('Prix', 'الأسعار', 'Prices') },
-              ] as const
-            ).map((f) => (
-              <button
-                key={f.key}
-                type="button"
-                onClick={() => setLogFilter(f.key)}
-                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold cursor-pointer transition-colors ${
-                  logFilter === f.key
-                    ? 'bg-[#0F2A4A] text-white'
-                    : 'bg-[#F2F6FC] dark:bg-white/10 text-[#0F2A4A] dark:text-slate-200 hover:bg-[#E2EAF4]'
-                }`}
-              >
-                {f.label}
-              </button>
-            ))}
-          </div>
+      {/* BLOC 3 : UTILISATEURS DE CE RÔLE */}
+      <div className="bg-white rounded-[12px] border border-[#E2EAF4] shadow-[0_4px_16px_rgba(15,42,74,0.06)] p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-[18px] font-bold text-[#0F2A4A] inline-flex items-center gap-2">
+            <Users className="w-5 h-5 text-[#FF7A00] shrink-0" />
+            <span>{t(`Utilisateurs avec le rôle ${selectedRole.name}`, `المستخدمون بدور ${selectedRole.name}`, `Users with role ${selectedRole.name}`)}</span>
+          </h2>
+          <button
+            type="button"
+            onClick={() => setAssignModalOpen(true)}
+            className="h-9 px-4 rounded-[8px] border border-[#0F2A4A] bg-white hover:bg-[#F2F6FC] text-[#0F2A4A] text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+          >
+            <UserPlus className="w-4 h-4 shrink-0" />
+            <span>{t('Affecter un utilisateur à ce rôle', 'تعيين مستخدم لهذا الدور', 'Assign user to this role')}</span>
+          </button>
         </div>
 
-        {filteredLogs.length === 0 ? (
-          <p className="text-xs text-[#64748B] py-4 text-center" data-lang={language}>
-            {t('Aucune action enregistrée pour ce filtre.', 'لا توجد إجراءات لهذا الفلتر.', 'No actions logged for this filter.')}
-          </p>
-        ) : (
-          <div className="divide-y divide-[#F2F6FC] dark:divide-white/10 max-h-[320px] overflow-y-auto">
-            {filteredLogs.map((l) => (
-              <div
-                key={l.id}
-                className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="font-bold text-[#0F2A4A] dark:text-white">{l.user}</span>
-                    <span className="px-2 py-0.5 rounded-full bg-[#F2F6FC] dark:bg-white/10 text-[#1A3A7A] dark:text-[#FF9B3D] text-[10px] font-semibold">
-                      {l.action}
-                    </span>
-                  </div>
-                  <div className="text-[#475569] dark:text-slate-300 mt-0.5 break-words">
-                    {l.details}
-                  </div>
-                </div>
-                <span className="text-[11px] text-[#64748B] tabular-nums shrink-0">
-                  {l.timestamp}
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
+        <div className="overflow-x-auto rounded-[8px] border border-[#E2EAF4]">
+          <table className="w-full text-start border-collapse text-[13px]">
+            <thead>
+              <tr className="bg-[#0F2A4A]">
+                <th className="py-2.5 px-4 text-center text-[12px] font-bold text-white w-16">
+                  {t('Photo', 'صورة', 'Photo')}
+                </th>
+                <th className="py-2.5 px-4 text-start text-[12px] font-bold text-white">
+                  {t('Nom', 'الاسم', 'Name')}
+                </th>
+                <th className="py-2.5 px-4 text-start text-[12px] font-bold text-white">
+                  {t('Email', 'البريد الإلكتروني', 'Email')}
+                </th>
+                <th className="py-2.5 px-4 text-start text-[12px] font-bold text-white whitespace-nowrap">
+                  {t('Dernier accès', 'آخر دخول', 'Last Access')}
+                </th>
+                <th className="py-2.5 px-4 text-center text-[12px] font-bold text-white whitespace-nowrap">
+                  {t('Statut', 'الحالة', 'Status')}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {selectedRoleUsers.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="py-6 px-4 text-center text-[#5A6B7A]">
+                    {t(
+                      'Aucun utilisateur affecté à ce rôle.',
+                      'لا يوجد مستخدمون في هذا الدور.',
+                      'No users assigned to this role.'
+                    )}
+                  </td>
+                </tr>
+              ) : (
+                selectedRoleUsers.map((u, idx) => {
+                  const initials = u.name
+                    .split(' ')
+                    .filter(Boolean)
+                    .slice(0, 2)
+                    .map((p) => p[0]?.toUpperCase() || '')
+                    .join('');
+                  return (
+                    <tr
+                      key={u.id}
+                      className={`border-b border-[#E2EAF4] last:border-0 ${idx % 2 === 0 ? 'bg-white' : 'bg-[#F2F6FC]'}`}
+                    >
+                      <td className="py-2.5 px-4 text-center">
+                        <div className="w-8 h-8 mx-auto rounded-full bg-[#0F2A4A] text-white text-[11px] font-bold flex items-center justify-center overflow-hidden">
+                          {u.photo ? (
+                            <img src={u.photo} alt={u.name} className="w-full h-full object-cover" />
+                          ) : (
+                            initials || 'U'
+                          )}
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-4 font-semibold text-[#0F2A4A]">{u.name}</td>
+                      <td className="py-2.5 px-4 text-[#5A6B7A]">{u.email || u.phone || '—'}</td>
+                      <td className="py-2.5 px-4 text-[#5A6B7A] tabular-nums whitespace-nowrap">
+                        {getLastAccess(u)}
+                      </td>
+                      <td className="py-2.5 px-4 text-center whitespace-nowrap">
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                            u.blocked
+                              ? 'bg-[#F2F6FC] text-[#5A6B7A] border border-[#E2EAF4]'
+                              : 'bg-[#FF7A00] text-white'
+                          }`}
+                        >
+                          {u.blocked ? t('Bloqué', 'محظور', 'Blocked') : t('Actif', 'نشط', 'Active')}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
+
+      {/* Create / Edit Role Modal */}
+      {roleModalOpen && (
+        <ModalPortal
+          onClose={() => setRoleModalOpen(false)}
+          ariaLabel={editingRole ? 'Modifier le rôle' : 'Nouveau rôle'}
+          overlayClassName="bg-[#0F2A4A]/55 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <form
+            onSubmit={saveRoleModal}
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-[12px] border border-[#E2EAF4] shadow-2xl w-full max-w-md p-5 space-y-4 text-[13px]"
+          >
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#E2EAF4]">
+              <h3 className="text-[18px] font-bold text-[#0F2A4A]">
+                {editingRole ? t('Modifier le rôle', 'تعديل الدور', 'Edit role') : t('Nouveau rôle', 'دور جديد', 'New role')}
+              </h3>
+              <ModalCloseButton onClick={() => setRoleModalOpen(false)} label={t('Fermer', 'إغلاق', 'Close')} />
+            </div>
+            <label className="block space-y-1.5">
+              <span className="text-[13px] font-medium text-[#475569]">{t('Nom du rôle', 'اسم الدور', 'Role name')}</span>
+              <input
+                required
+                value={roleNameDraft}
+                onChange={(e) => setRoleNameDraft(e.target.value)}
+                className="w-full h-9 px-3 rounded-[8px] border border-[#E2EAF4] bg-white text-[13px] text-[#000000] focus:outline-none focus:border-[#0F2A4A]"
+              />
+            </label>
+            <label className="block space-y-1.5">
+              <span className="text-[13px] font-medium text-[#475569]">{t('Description', 'الوصف', 'Description')}</span>
+              <textarea
+                rows={2}
+                value={roleDescDraft}
+                onChange={(e) => setRoleDescDraft(e.target.value)}
+                className="w-full px-3 py-2 rounded-[8px] border border-[#E2EAF4] bg-white text-[13px] text-[#000000] focus:outline-none focus:border-[#0F2A4A]"
+              />
+            </label>
+            <div className="flex justify-end gap-2 pt-2 border-t border-[#E2EAF4]">
+              <button
+                type="button"
+                onClick={() => setRoleModalOpen(false)}
+                className="h-9 px-4 rounded-[8px] border border-[#0F2A4A] bg-white text-[#0F2A4A] text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+                <span>{t('Annuler', 'إلغاء', 'Cancel')}</span>
+              </button>
+              <button
+                type="submit"
+                className="h-9 px-5 rounded-[8px] bg-[#FF7A00] text-white text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Save className="w-4 h-4" />
+                <span>{t('Enregistrer', 'حفظ', 'Save')}</span>
+              </button>
+            </div>
+          </form>
+        </ModalPortal>
+      )}
+
+      {/* Assign User Modal */}
+      {assignModalOpen && (
+        <ModalPortal
+          onClose={() => setAssignModalOpen(false)}
+          ariaLabel={t('Affecter un utilisateur', 'تعيين مستخدم', 'Assign user')}
+          overlayClassName="bg-[#0F2A4A]/55 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-[12px] border border-[#E2EAF4] shadow-2xl w-full max-w-md p-5 space-y-4 text-[13px]"
+          >
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#E2EAF4]">
+              <h3 className="text-[18px] font-bold text-[#0F2A4A]">
+                {t(`Affecter au rôle ${selectedRole.name}`, `تعيين في دور ${selectedRole.name}`, `Assign to ${selectedRole.name}`)}
+              </h3>
+              <ModalCloseButton onClick={() => setAssignModalOpen(false)} label={t('Fermer', 'إغلاق', 'Close')} />
+            </div>
+            <div className="space-y-2 max-h-72 overflow-y-auto">
+              {state.users.map((u) => {
+                const currentRoleId = getUserAssignedRoleId(u);
+                const alreadyHere = currentRoleId === selectedRole.id;
+                const currentRoleName = storeData.roles.find((r) => r.id === currentRoleId)?.name || '—';
+                return (
+                  <button
+                    key={u.id}
+                    type="button"
+                    disabled={alreadyHere}
+                    onClick={() => assignUserToSelectedRole(u)}
+                    className={`w-full px-3.5 py-2.5 rounded-[8px] border text-start flex items-center justify-between gap-3 transition-colors ${
+                      alreadyHere
+                        ? 'bg-[#F2F6FC] border-[#E2EAF4] text-[#5A6B7A] cursor-not-allowed'
+                        : 'bg-white border-[#E2EAF4] hover:border-[#FF7A00] hover:bg-[#FFF4E8] cursor-pointer'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="font-semibold text-[#0F2A4A] truncate">{u.name}</div>
+                      <div className="text-[11px] text-[#5A6B7A] truncate">{u.email || u.phone || '—'} · {currentRoleName}</div>
+                    </div>
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold shrink-0 ${
+                        alreadyHere ? 'bg-[#0F2A4A] text-white' : 'bg-[#FF7A00] text-white'
+                      }`}
+                    >
+                      {alreadyHere ? t('Affecté', 'مُعيَّن', 'Assigned') : t('Choisir', 'اختيار', 'Select')}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </ModalPortal>
+      )}
     </div>
   );
 };
