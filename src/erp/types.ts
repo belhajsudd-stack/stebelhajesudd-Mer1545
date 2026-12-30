@@ -832,9 +832,13 @@ export interface TargetRecord {
   manualOverride?: boolean;
 }
 
+export type PriceRevisionStatus = 'Appliqué' | 'En attente' | 'Annulé';
+
 export interface PriceChangeEntry {
   id: string;
+  revisionNumber?: string;
   date: string;
+  time?: string;
   productId: string;
   productName: string;
   oldPurchase: number;
@@ -843,6 +847,8 @@ export interface PriceChangeEntry {
   newSale: number;
   changedBy: string;
   syncedSite1: boolean;
+  reason?: string;
+  status?: PriceRevisionStatus;
 }
 
 export type NotificationCategory =

@@ -94,7 +94,7 @@ const QUICK_ADD_ITEMS: QuickAddItem[] = [
 ];
 
 export const GlobalQuickAddButton: React.FC = () => {
-  const { canAccessPage, setActivePage, setFocusTarget, registerBackInterceptor } = useApp();
+  const { activePage, canAccessPage, setActivePage, setFocusTarget, registerBackInterceptor } = useApp();
   const [open, setOpen] = useState(false);
 
   const visibleItems = QUICK_ADD_ITEMS.filter((item) => canAccessPage(item.page));
@@ -187,10 +187,23 @@ export const GlobalQuickAddButton: React.FC = () => {
 
         <button
           type="button"
-          onClick={() => setOpen((v) => !v)}
+          onClick={() => {
+            if (activePage === 'price-review') {
+              setOpen(false);
+              setFocusTarget({ page: 'price-review', query: QUICK_ADD_QUERY });
+              return;
+            }
+            setOpen((v) => !v);
+          }}
           aria-expanded={open}
-          aria-label={open ? 'Fermer le menu d’ajout rapide' : 'Ajout rapide'}
-          title="Ajout rapide"
+          aria-label={
+            activePage === 'price-review'
+              ? 'Nouvelle révision de prix'
+              : open
+                ? 'Fermer le menu d’ajout rapide'
+                : 'Ajout rapide'
+          }
+          title={activePage === 'price-review' ? 'Nouvelle Révision' : 'Ajout rapide'}
           className="w-[60px] h-[60px] rounded-full bg-[#F97316] text-white shadow-[0_10px_28px_rgba(249,115,22,0.42)] hover:brightness-105 active:scale-95 transition-all flex items-center justify-center cursor-pointer"
         >
           <Plus
