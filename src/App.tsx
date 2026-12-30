@@ -37,6 +37,7 @@ import {
   Lock,
   Eye,
   EyeOff,
+  ClipboardCheck,
 } from 'lucide-react';
 import { AppProvider, useApp } from './erp/store';
 import { PageId } from './erp/types';
@@ -68,6 +69,7 @@ import { DocumentsPage, CaissePage, ReturnsPage, ExpensesPage, DebtsPage } from 
 import { DeliveryPage, ContractsPage, OffersPage, TargetsPage, ReportsPage, PriceReviewPage } from './erp/pages/CommercialAndGrowth';
 import { NotificationsPage, NotesPage, BackupPage, PrintingPage, SecurityPage, SettingsPage, AdvicePage } from './erp/pages/SystemAndSettings';
 import { Growth2027Page } from './erp/pages/Growth2027Page';
+import { AuditPage } from './erp/pages/AuditPage';
 import { CompanyPage } from './erp/pages/CompanyPage';
 
 interface NavEntry {
@@ -121,6 +123,7 @@ const ALL_NAV_ITEMS: NavEntry[] = [
   { id: 'security', fr: 'Sécurité', ar: 'الأمان', en: 'Security', icon: Shield, group: 'Système' },
   { id: 'company', fr: 'Mon Entreprise', ar: 'شركتي', en: 'My Company', icon: Building2, group: 'Système' },
   { id: 'settings', fr: 'Paramètres', ar: 'الإعدادات', en: 'Settings', icon: Settings, group: 'Système' },
+  { id: 'audit', fr: 'تقييم الموقع / Audit', ar: 'تقييم الموقع / Audit', en: 'Site Audit', icon: ClipboardCheck, group: 'Système' },
   { id: 'advice', fr: 'Conseils Société', ar: 'نصائح الشركة', en: 'Business Advice', icon: Lightbulb, group: 'Système' },
 ];
 
@@ -161,6 +164,7 @@ const PageRenderer: React.FC<{ page: PageId; roleId: string }> = ({ page, roleId
     case 'company': return <CompanyPage />;
     case 'advice': return <AdvicePage />;
     case 'growth-2027': return <Growth2027Page />;
+    case 'audit': return <AuditPage />;
   }
 };
 

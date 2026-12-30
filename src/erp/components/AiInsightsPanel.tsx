@@ -52,40 +52,65 @@ export const AiInsightsPanel: React.FC = () => {
     setError('');
     setReply('');
     try {
-      const context = {
-        produits: state.products.map((p) => ({
-          nom: `${p.name} ${p.size}`,
-          achat: p.purchasePrice,
-          vente: p.salePrice,
-          stock: p.stockShop + p.stockWarehouse,
-          vendusCeMois: p.soldThisMonth,
-        })),
-        ventesTotalDH: state.sales.reduce((a, b) => a + b.total, 0),
-        profitBrutDH: state.sales.reduce((a, b) => a + b.profit, 0),
-        depensesDH: state.expenses.reduce((a, b) => a + b.amount, 0),
-        commandesNouvelles: state.orders.filter((o) => o.status === 'Nouveau').length,
-        dettesClients: state.clients
-          .filter((c) => c.debt > 0)
-          .map((c) => ({ client: c.name, dette: c.debt, plafond: c.creditLimit })),
-      };
+      const lowThreshold = Math.max(1, Number(state.settings.stockLowThreshold) || 10);
+      const qLow = q.toLowerCase();
+      const totalSales = state.sales.reduce((a, b) => a + (Number(b.total) || 0), 0);
+      const totalProfit = state.sales.reduce((a, b) => a + (Number(b.profit) || 0), 0);
+      const totalExpenses = state.expenses.reduce((a, b) => a + (Number(b.amount) || 0), 0);
+      const netProfit = totalProfit - totalExpenses;
+      const newOrders = state.orders.filter((o) => o.status === 'Nouveau').length;
+      const lowStock = state.products
+        .map((p) => ({
+          name: `${p.name} ${p.size}`,
+          total: (Number(p.stockShop) || 0) + (Number(p.stockWarehouse) || 0),
+          sold: Number(p.soldThisMonth) || 0,
+        }))
+        .filter((x) => x.total <= lowThreshold)
+        .sort((a, b) => a.total - b.total);
+      const debtClients = state.clients
+        .filter((c) => (Number(c.debt) || 0) > 0)
+        .sort((a, b) => (Number(b.debt) || 0) - (Number(a.debt) || 0));
+      const totalDebt = debtClients.reduce((a, c) => a + (Number(c.debt) || 0), 0);
 
-      const res = await fetch('/api/ai/assistant', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          prompt: q,
-          language,
-          context,
-        }),
-      });
-      const data = (await res.json()) as { text?: string; error?: string };
-      if (!res.ok) {
-        setError(data.error || t('Erreur lors de la génération des recommandations.', 'حدث خطأ أثناء إنشاء التوصيات.', 'Error generating recommendations.'));
+      let result = '';
+      if (qLow.includes('rupture') || qLow.includes('stock') || qLow.includes('نفاد') || qLow.includes('المخزون')) {
+        result =
+          lowStock.length === 0
+            ? t('Aucune rupture détectée. Tous les produits sont au-dessus du seuil.', 'لا يوجد نفاد للمخزون حاليًا. كل المنتجات فوق الحد الأدنى.', 'No stockouts detected.')
+            : [
+                t(`Produits à surveiller (${lowStock.length}) :`, `منتجات يجب مراقبتها (${lowStock.length}) :`, `Products to watch (${lowStock.length}):`),
+                ...lowStock.slice(0, 8).map((p, i) => `${i + 1}. ${p.name} — ${t('Reste', 'باقي', 'Left')}: ${p.total}`),
+              ].join('\n');
+      } else if (qLow.includes('client') || qLow.includes('dette') || qLow.includes('relance') || qLow.includes('العملاء') || qLow.includes('ديون')) {
+        result =
+          debtClients.length === 0
+            ? t('Aucun client avec dette à relancer.', 'لا يوجد عملاء عليهم ديون للمتابعة.', 'No overdue clients.')
+            : [
+                t(`Clients prioritaires à relancer (Total : ${totalDebt.toLocaleString('fr-FR')} DH) :`, `العملاء ذوو الأولوية للمتابعة (المجموع : ${totalDebt.toLocaleString('fr-FR')} DH) :`, `Priority clients to follow up (Total: ${totalDebt.toLocaleString('fr-FR')} DH):`),
+                ...debtClients.slice(0, 8).map((c, i) => `${i + 1}. ${c.name} — ${Number(c.debt).toLocaleString('fr-FR')} DH`),
+              ].join('\n');
+      } else if (qLow.includes('marge') || qLow.includes('prix') || qLow.includes('هوامش') || qLow.includes('الأسعار')) {
+        const marginPct = totalSales > 0 ? Math.round((totalProfit / totalSales) * 100) : 0;
+        const lowMarginProds = state.products
+          .filter((p) => p.purchasePrice > 0 && p.salePrice > 0 && (p.salePrice - p.purchasePrice) / p.salePrice < 0.15)
+          .slice(0, 5);
+        result = [
+          t(`Marge brute moyenne actuelle : ${marginPct}% (${totalProfit.toLocaleString('fr-FR')} DH).`, `متوسط هامش الربح الحالي : ${marginPct}% (${totalProfit.toLocaleString('fr-FR')} DH).`, `Current average gross margin: ${marginPct}%.`),
+          lowMarginProds.length > 0
+            ? t(`Produits à marge faible (<15%) : ${lowMarginProds.map((p) => p.name).join(', ')}.`, `منتجات بهامش ضعيف (<15%) : ${lowMarginProds.map((p) => p.name).join('، ')}.`, `Low margin products: ${lowMarginProds.map((p) => p.name).join(', ')}.`)
+            : t('Toutes les marges enregistrées sont saines (>15%).', 'كل الهوامش المسجلة جيدة (>15%).', 'All recorded margins are healthy (>15%).'),
+        ].join('\n');
       } else {
-        setReply(data.text || '');
+        result = [
+          t(`Résumé local STE BELHAJ SUD :`, `ملخص محلي STE BELHAJ SUD :`, `Local Summary:`),
+          `• ${t('Ventes totales', 'إجمالي المبيعات', 'Total sales')} : ${totalSales.toLocaleString('fr-FR')} DH`,
+          `• ${t('Dépenses', 'المصاريف', 'Expenses')} : ${totalExpenses.toLocaleString('fr-FR')} DH`,
+          `• ${t('Résultat net estimé', 'الربح الصافي التقريبي', 'Estimated net')} : ${netProfit.toLocaleString('fr-FR')} DH`,
+          `• ${t('Dettes clients', 'ديون العملاء', 'Client debts')} : ${totalDebt.toLocaleString('fr-FR')} DH`,
+          `• ${t('Alertes stock', 'تنبيهات المخزون', 'Stock alerts')} : ${lowStock.length} · ${t('Nouvelles commandes', 'طلبات جديدة', 'New orders')} : ${newOrders}`,
+        ].join('\n');
       }
-    } catch {
-      setError(t('Serveur indisponible pour le moment. Réessayez.', 'الخادم غير متاح حاليًا. أعد المحاولة.', 'Server unavailable right now. Please try again.'));
+      setReply(result);
     } finally {
       setLoading(false);
     }

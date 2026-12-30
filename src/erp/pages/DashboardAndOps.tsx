@@ -117,21 +117,25 @@ export const DashboardPage: React.FC = () => {
   } | null>(null);
 
   const today = todayDate();
-  const salesToday = state.sales.filter((s) => s.date === today);
-  const totalToday = salesToday.reduce((a, b) => a + b.total, 0);
-  const totalMonth = state.sales.reduce((a, b) => a + b.total, 0);
-  const totalWeek = state.sales.slice(0, 4).reduce((a, b) => a + b.total, 0);
-  const totalProfit = state.sales.reduce((a, b) => a + b.profit, 0);
-  const totalExpenses = state.expenses.reduce((a, b) => a + b.amount, 0);
+  const sevenDaysAgo = new Date();
+  sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 6);
+  const weekStartStr = `${sevenDaysAgo.getFullYear()}-${String(sevenDaysAgo.getMonth() + 1).padStart(2, '0')}-${String(sevenDaysAgo.getDate()).padStart(2, '0')}`;
+  const salesToday = state.sales.filter((s) => (s.date || '').slice(0, 10) === today);
+  const salesWeek = state.sales.filter((s) => (s.date || '').slice(0, 10) >= weekStartStr);
+  const totalToday = salesToday.reduce((a, b) => a + (Number(b.total) || 0), 0);
+  const totalMonth = state.sales.reduce((a, b) => a + (Number(b.total) || 0), 0);
+  const totalWeek = salesWeek.reduce((a, b) => a + (Number(b.total) || 0), 0);
+  const totalProfit = state.sales.reduce((a, b) => a + (Number(b.profit) || 0), 0);
+  const totalExpenses = state.expenses.reduce((a, b) => a + (Number(b.amount) || 0), 0);
   const netProfit = totalProfit - totalExpenses;
-  const stockRemaining = state.products.reduce((a, p) => a + p.stockShop + p.stockWarehouse, 0);
+  const stockRemaining = state.products.reduce((a, p) => a + (Number(p.stockShop) || 0) + (Number(p.stockWarehouse) || 0), 0);
   const nearOut = state.products.filter((p) => {
     const lvl = getStockLevel(p);
     return lvl.color === 'yellow' || lvl.color === 'red';
   });
   const newOrders = state.orders.filter((o) => o.status === 'Nouveau');
   const monthlyTarget = state.targets.find((x) => x.period === 'Mensuel');
-  const targetPct = monthlyTarget ? Math.min(100, Math.round((monthlyTarget.achieved / monthlyTarget.goal) * 100)) : 0;
+  const targetPct = monthlyTarget && monthlyTarget.goal > 0 ? Math.min(100, Math.round((monthlyTarget.achieved / monthlyTarget.goal) * 100)) : 0;
   const unitShort = t('u.', 'وحدة', 'u.');
 
   const chartData = [
@@ -140,7 +144,7 @@ export const DashboardPage: React.FC = () => {
     { month: translateTerm('Sept', language), ventes: 51200, profit: 14700 },
     { month: translateTerm('Oct', language), ventes: 46800, profit: 12900 },
     { month: translateTerm('Nov', language), ventes: 58400, profit: 16800 },
-    { month: translateTerm('Déc', language), ventes: Math.max(totalMonth, 62400), profit: Math.max(totalProfit, 18900) },
+    { month: translateTerm('Déc', language), ventes: totalMonth, profit: totalProfit },
   ];
 
   const stockBreakdown = useMemo(
@@ -190,7 +194,7 @@ export const DashboardPage: React.FC = () => {
           title: t('Ventes semaine', 'مبيعات الأسبوع', 'Weekly Sales'),
           subtitle: t('Détail des factures de la semaine', 'تفاصيل فواتير الأسبوع', 'Weekly invoices breakdown'),
           totalAmount: totalWeek,
-          rows: saleRows(state.sales.slice(0, 4)),
+          rows: saleRows(salesWeek),
           footerActionLabel: t('Ouvrir Ventes', 'فتح المبيعات', 'Open Sales'),
           onFooterAction: () => setActivePage('sales'),
         }),
@@ -2251,8 +2255,10 @@ export const SalesPage: React.FC = () => {
     [state.settings, subtotal, city, deliveryDistanceKm]
   );
   const deliveryFee = deliveryCalc.fee;
-  const tva = state.settings.tvaEnabled ? Math.round(subtotal * (state.settings.tvaRate / 100)) : 0;
-  const total = subtotal + deliveryFee + tva;
+  const tva = state.settings.tvaEnabled
+    ? Math.round(subtotal * (state.settings.tvaRate / 100) * 100) / 100
+    : 0;
+  const total = Math.round((subtotal + deliveryFee + tva) * 100) / 100;
   const profit = subtotal - costTotal;
   const unitShort = t('u.', 'وحدة', 'u.');
   const toComplete = t('à compléter', 'قيد الاستكمال', 'to complete');
@@ -3079,7 +3085,10 @@ export const SalesPage: React.FC = () => {
                         items: s.items.map((i) => ({ productId: i.productId, name: `${i.name} (${i.size})`, qty: i.qty, unitPrice: i.unitSalePrice })),
                         subtotal: s.subtotal,
                         deliveryFee: s.deliveryFee,
-                        tvaRate: 0,
+                        tvaRate:
+                          s.tva > 0 && s.subtotal > 0
+                            ? Math.round((s.tva / s.subtotal) * 100)
+                            : 0,
                         tvaAmount: s.tva,
                         total: s.total,
                         payment: s.payment,
@@ -3179,7 +3188,10 @@ export const SalesPage: React.FC = () => {
                             items: s.items.map((i) => ({ productId: i.productId, name: `${i.name} (${i.size})`, qty: i.qty, unitPrice: i.unitSalePrice })),
                             subtotal: s.subtotal,
                             deliveryFee: s.deliveryFee,
-                            tvaRate: 0,
+                            tvaRate:
+                              s.tva > 0 && s.subtotal > 0
+                                ? Math.round((s.tva / s.subtotal) * 100)
+                                : 0,
                             tvaAmount: s.tva,
                             total: s.total,
                             payment: s.payment,

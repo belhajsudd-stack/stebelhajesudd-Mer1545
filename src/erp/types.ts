@@ -52,7 +52,8 @@ export type PageId =
   | 'settings'
   | 'company'
   | 'advice'
-  | 'growth-2027';
+  | 'growth-2027'
+  | 'audit';
 
 export interface PermissionMatrix {
   dashboard: boolean;

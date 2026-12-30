@@ -724,38 +724,23 @@ export const Growth2027Page: React.FC = () => {
       });
   }, [state.clients]);
 
-  /* --- AI NARRATIVE FORECAST --- */
+  /* --- LOCAL OFFLINE FORECAST (ZERO API / ZERO 404) --- */
   const runAiForecast = async () => {
     setAiLoading(true);
     setAiError('');
     setAiForecast('');
     try {
-      const context = {
-        projectionMoisProchainDH: salesMetrics.projectedNext,
-        profitEstimeDH: salesMetrics.projectedNextProfit,
-        produitsRisque: stockForecast.slice(0, 6).map((x) => ({
-          nom: `${x.product.name} ${x.product.size}`,
-          stock: x.total,
-          joursRestants: x.daysLeft,
-          dateRupture: x.outDateLabel,
-          commander: x.reorderQty,
-        })),
-      };
-      const res = await fetch('/api/ai/assistant', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          prompt:
-            'Donne une prévision claire du chiffre d’affaires du mois prochain et des ruptures de stock exactes avec un plan d’achat prioritaire en 5 lignes max.',
-          language,
-          context,
-        }),
-      });
-      const data = (await res.json()) as { text?: string; error?: string };
-      if (!res.ok) setAiError(data.error || 'Erreur IA.');
-      else setAiForecast(data.text || '');
-    } catch {
-      setAiError('Analyse IA indisponible pour le moment.');
+      const topRisks = stockForecast.slice(0, 4);
+      const lines = [
+        `Projection CA mois prochain : ${fmtDH2(salesMetrics.projectedNext)} (profit estimé : ${fmtDH2(salesMetrics.projectedNextProfit)}).`,
+        topRisks.length > 0
+          ? `Produits à commander en priorité : ${topRisks
+              .map((x) => `${x.product.name} ${x.product.size} (reste ${x.total}, commander +${x.reorderQty})`)
+              .join(' ; ')}.`
+          : 'Aucun risque de rupture critique détecté pour le mois prochain.',
+        'Plan local recommandé : sécuriser les références à rotation rapide, relancer les clients débiteurs et suivre la marge nette chaque semaine.',
+      ];
+      setAiForecast(lines.join('\n'));
     } finally {
       setAiLoading(false);
     }

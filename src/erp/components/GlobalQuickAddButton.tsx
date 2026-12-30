@@ -120,7 +120,15 @@ export const GlobalQuickAddButton: React.FC = () => {
     });
   }, [registerBackInterceptor, open]);
 
-  if (activePage === 'backup' || activePage === 'printing' || activePage === 'settings' || visibleItems.length === 0) return null;
+  if (
+    activePage === 'backup' ||
+    activePage === 'printing' ||
+    activePage === 'settings' ||
+    activePage === 'notifications' ||
+    activePage === 'audit' ||
+    visibleItems.length === 0
+  )
+    return null;
 
   const handleSelect = (item: QuickAddItem) => {
     setOpen(false);

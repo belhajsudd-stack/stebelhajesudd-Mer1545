@@ -218,6 +218,7 @@ export const PAGE_TO_MODULE: Record<PageId, string> = {
   advice: 'settings',
   'growth-2027': 'settings',
   security: 'settings',
+  audit: 'settings',
   backup: 'backup',
   printing: 'printing',
   notifications: 'notifications',
