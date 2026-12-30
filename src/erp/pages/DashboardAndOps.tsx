@@ -63,6 +63,7 @@ import { buildStockTotalsBreakdown, normSize } from '../utils/variantStock';
 import { MISSING_PRICE_MESSAGE, parseNumericValue } from '../utils/documentTotals';
 import { getCompanyInfo } from '../utils/companyInfo';
 import { OfferFlyerSheet } from '../components/OfferFlyerSheet';
+import { PrintLayout, PrintLayoutSheet, paginatePrintRows } from '../components/PrintLayout';
 import {
   formatOfferAmount,
   getCatalogPromoForProduct,
@@ -529,6 +530,7 @@ export const ProductsPage: React.FC = () => {
   const [confirmDeleteProd, setConfirmDeleteProd] = useState<Product | null>(null);
   const [promoFilter, setPromoFilter] = useState<'ALL' | 'PROMO'>('ALL');
   const [viewingOffer, setViewingOffer] = useState<{ offer: OfferRecord; productImage?: string } | null>(null);
+  const [printListOpen, setPrintListOpen] = useState(false);
   const company = useMemo(() => getCompanyInfo(state.settings), [state.settings]);
   const todayPromoDate = getTodayIso();
 
@@ -840,7 +842,15 @@ export const ProductsPage: React.FC = () => {
             )}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={filtered.length === 0}
+            onClick={() => setPrintListOpen(true)}
+            className="mx-btn-outline px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            <Printer className="w-4 h-4 text-[#0F2A4A]" /> {t('Imprimer la liste', 'طباعة القائمة', 'Print list')}
+          </button>
           <button onClick={() => setScanOpen(true)} className="mx-btn-outline px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5">
             <ScanBarcode className="w-4 h-4 text-[#1A3A7A]" /> {t('Scanner', 'مسح الباركود', 'Scan')}
           </button>
@@ -1716,48 +1726,22 @@ export const ProductsPage: React.FC = () => {
         }}
       />
 
-      {/* A4 Promo Flyer Viewer from Products / Catalogue */}
-      {viewingOffer && (
-        <ModalPortal
-          onClose={() => setViewingOffer(null)}
-          zIndexClass="z-[140]"
-          ariaLabel={`Offre ${viewingOffer.offer.title}`}
-          overlayClassName="mx-print-portal bg-slate-100 flex flex-col items-center overflow-y-auto print:static print:inset-auto print:bg-white print:p-0 print:block"
-        >
-          <div className="no-print sticky top-0 z-20 w-full bg-[#0F2A4A] text-white px-4 py-2.5 flex items-center justify-between shadow">
-            <span className="text-xs sm:text-sm font-bold">
-              🎁 {viewingOffer.offer.title}
-            </span>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="px-3.5 py-1.5 rounded-lg bg-[#FF7A00] hover:brightness-95 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Printer className="w-3.5 h-3.5" /> طباعة / PDF
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewingOffer(null)}
-                className="px-3.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-bold cursor-pointer"
-              >
-                إغلاق
-              </button>
-            </div>
-          </div>
-
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full py-6 px-2 flex flex-col items-center print:p-0"
-          >
-            <OfferFlyerSheet
-              offer={viewingOffer.offer}
-              company={company}
-              productImage={viewingOffer.productImage}
-            />
-          </div>
-        </ModalPortal>
-      )}
+      {/* A4 Promo Flyer Viewer from Products / Catalogue via unified PrintLayout */}
+      <PrintLayout
+        isOpen={Boolean(viewingOffer)}
+        onClose={() => setViewingOffer(null)}
+        title={viewingOffer ? `Offre ${viewingOffer.offer.title}` : 'Offre'}
+        printButtonLabel="طباعة / PDF"
+        backButtonLabel="إغلاق"
+      >
+        {viewingOffer && (
+          <OfferFlyerSheet
+            offer={viewingOffer.offer}
+            company={company}
+            productImage={viewingOffer.productImage}
+          />
+        )}
+      </PrintLayout>
 
       {/* Full Professional Add/Edit Modal */}
       {editing && (
@@ -1955,6 +1939,102 @@ export const ProductsPage: React.FC = () => {
           </div>
         </ModalPortal>
       )}
+      {/* Unified Official A4 PrintLayout — Liste Produits */}
+      {printListOpen && (() => {
+        const listPages = paginatePrintRows(filtered, {
+          firstPageBudget: 560,
+          contPageBudget: 620,
+          signaturesHeight: 74,
+          estimateRowHeight: (p) => 12 + Math.max(1, Math.ceil((p.name || '').length / 36)) * 12,
+        });
+        const totalPages = listPages.length;
+        const printDate = new Date().toLocaleDateString('fr-FR');
+        return (
+          <PrintLayout
+            isOpen={printListOpen}
+            onClose={() => setPrintListOpen(false)}
+            title="Liste des Produits · قائمة المنتجات"
+            pageCountLabel={`${filtered.length} produit${filtered.length > 1 ? 's' : ''} · ${totalPages} page${totalPages > 1 ? 's' : ''} A4`}
+            printButtonLabel={t('Imprimer / PDF', 'طباعة / PDF', 'Print / PDF')}
+          >
+            {listPages.map((pg, pageIdx) => {
+              const startNum = listPages
+                .slice(0, pageIdx)
+                .reduce((sum, prev) => sum + prev.rows.length, 0);
+              return (
+                <PrintLayoutSheet
+                  key={`products-list-p${pageIdx + 1}`}
+                  company={company}
+                  pageNumber={pageIdx + 1}
+                  totalPages={totalPages}
+                  headerLeft={`Liste des Produits (${filtered.length})`}
+                  headerCenter={`Agadir, Le : ${printDate}`}
+                  title={pageIdx === 0 ? 'Catalogue & Liste des Produits · قائمة المنتجات' : undefined}
+                  subtitle={
+                    pageIdx === 0
+                      ? `Total affiché : ${filtered.length} produit${filtered.length > 1 ? 's' : ''} · Date : ${printDate}`
+                      : undefined
+                  }
+                  showSignatures={pg.showSignatures}
+                >
+                  {pg.rows.length > 0 && (
+                    <table className="w-full border-collapse text-[9.5px] leading-[1.2]" style={{ color: '#000000' }}>
+                      <thead>
+                        <tr style={{ backgroundColor: '#F1F5F9' }}>
+                          <th className="border border-[#94A3B8] px-1.5 py-[3px] text-center font-bold w-8">#</th>
+                          <th className="border border-[#94A3B8] px-2 py-[3px] text-start font-bold">Produit</th>
+                          <th className="border border-[#94A3B8] px-2 py-[3px] text-start font-bold w-24">Catégorie</th>
+                          <th className="border border-[#94A3B8] px-1.5 py-[3px] text-center font-bold w-16">Taille</th>
+                          <th className="border border-[#94A3B8] px-1.5 py-[3px] text-center font-bold w-14">Stock</th>
+                          <th className="border border-[#94A3B8] px-2 py-[3px] text-end font-bold w-22">Prix Vente</th>
+                          <th className="border border-[#94A3B8] px-1.5 py-[3px] text-center font-bold w-20">Statut</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {pg.rows.map((p, rIdx) => {
+                          const vRows = getProductVariantRows(p);
+                          const totalStock = vRows.reduce(
+                            (sum, v) => sum + Math.max(0, Number(v.stock) || 0),
+                            0
+                          );
+                          const minPrice = vRows.length > 0
+                            ? Math.min(...vRows.map((v) => Math.max(0, Number(v.price) || 0)))
+                            : Math.max(0, Number(p.salePrice) || 0);
+                          return (
+                            <tr key={p.id} className="break-inside-avoid">
+                              <td className="border border-[#94A3B8] px-1.5 py-[3px] text-center tabular-nums">
+                                {startNum + rIdx + 1}
+                              </td>
+                              <td className="border border-[#94A3B8] px-2 py-[3px] font-semibold">
+                                {p.name}
+                              </td>
+                              <td className="border border-[#94A3B8] px-2 py-[3px]">
+                                {p.category}
+                              </td>
+                              <td className="border border-[#94A3B8] px-1.5 py-[3px] text-center whitespace-nowrap">
+                                {vRows.length > 1 ? `${vRows.length} tailles` : p.size}
+                              </td>
+                              <td className="border border-[#94A3B8] px-1.5 py-[3px] text-center tabular-nums font-bold">
+                                {totalStock}
+                              </td>
+                              <td className="border border-[#94A3B8] px-2 py-[3px] text-end tabular-nums font-bold whitespace-nowrap">
+                                {minPrice > 0 ? formatMAD(minPrice) : '—'}
+                              </td>
+                              <td className="border border-[#94A3B8] px-1.5 py-[3px] text-center whitespace-nowrap">
+                                {p.status}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  )}
+                </PrintLayoutSheet>
+              );
+            })}
+          </PrintLayout>
+        );
+      })()}
     </div>
   );
 };

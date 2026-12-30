@@ -286,6 +286,41 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Official golden wave print footer, pagination & strict transparency rules (preview + print) */
+.print-page {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.print-content {
+  flex: 1;
+}
+tr {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+.print-footer,
+.official-print-footer {
+  background-image: url('/footer-bg.png') !important;
+  background-size: 100% 100% !important;
+  background-position: bottom center !important;
+  background-repeat: no-repeat !important;
+  background-color: transparent !important;
+  -webkit-print-color-adjust: exact !important;
+  print-color-adjust: exact !important;
+}
+.print-footer *,
+.official-print-footer *,
+.print-signatures,
+.print-signatures *,
+.signature-box,
+.signature-box *,
+.print-header-info,
+.print-header-info * {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
 @page {
   size: A4 portrait;
   margin: 10mm;
@@ -337,9 +372,11 @@
     padding: 0 !important;
     margin: 0 !important;
   }
-  .print-only-sheet {
+  .print-only-sheet,
+  .print-page {
     display: flex !important;
     flex-direction: column !important;
+    justify-content: space-between !important;
     box-shadow: none !important;
     border: none !important;
     border-radius: 0 !important;
@@ -348,6 +385,14 @@
     transform: none !important;
     zoom: 1 !important;
     page-break-after: always;
+    break-after: page;
+  }
+  .print-content {
+    flex: 1 !important;
+  }
+  tr {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
   }
   .print-only-a4 {
     width: 190mm !important;
@@ -355,6 +400,7 @@
     max-width: 190mm !important;
     padding: 0 !important;
   }
+  .print-footer,
   .official-print-footer {
     position: absolute !important;
     bottom: 0 !important;
@@ -368,9 +414,14 @@
     box-sizing: border-box !important;
     width: 190mm !important;
     max-width: 190mm !important;
-    height: auto !important;
+    height: 8.8% !important;
     min-height: 22mm !important;
     padding: 2mm 3mm !important;
+    background-image: url('/footer-bg.png') !important;
+    background-size: 100% 100% !important;
+    background-position: bottom center !important;
+    background-repeat: no-repeat !important;
+    background-color: transparent !important;
     font-family: Arial, Helvetica, sans-serif !important;
     font-size: 11px !important;
     font-weight: 400 !important;
@@ -385,6 +436,17 @@
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
+  .print-footer *,
+  .official-print-footer *,
+  .print-signatures,
+  .print-signatures *,
+  .signature-box,
+  .signature-box *,
+  .print-header-info,
+  .print-header-info * {
+    background: transparent !important;
+    background-color: transparent !important;
+  }
   .official-print-footer p {
     display: block !important;
     width: 100% !important;
@@ -394,15 +456,18 @@
     font-weight: 400 !important;
     letter-spacing: -0.015em !important;
     color: #0B3D91 !important;
+    background: transparent !important;
   }
   .official-print-footer span {
     display: inline-block !important;
     white-space: nowrap !important;
     color: #0B3D91 !important;
+    background: transparent !important;
   }
   .official-print-footer strong {
     font-weight: 700 !important;
     color: #0B3D91 !important;
+    background: transparent !important;
   }
   body.format-ticket .print-only-sheet {
     width: 80mm !important;
@@ -420,8 +485,10 @@
     width: 277mm !important;
     max-width: 277mm !important;
   }
-  .print-only-sheet:last-child {
+  .print-only-sheet:last-child,
+  .print-page:last-child {
     page-break-after: auto;
+    break-after: auto;
   }
 }
 

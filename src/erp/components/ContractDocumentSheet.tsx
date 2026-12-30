@@ -134,19 +134,20 @@ const PageShell: React.FC<{
       </div>
 
       {/* Page Indicator */}
-      <div className="absolute top-[15.9%] left-[4.5%] z-20 rounded border border-[#CBD5E1] bg-white/95 px-2.5 py-0.5 text-[10px] font-bold text-[#0F2A4A] tabular-nums">
+      <div className="print-header-info absolute top-[15.9%] left-[4.5%] z-20 rounded border border-[#CBD5E1] bg-transparent px-2.5 py-0.5 text-[10px] font-bold text-[#0F2A4A] tabular-nums">
         Page {pageNumber} / {totalPages}
       </div>
 
       {/* Page Body */}
-      <div className="absolute top-[18%] bottom-[10%] left-[4.5%] right-[4.5%] z-10 flex flex-col gap-3">
+      <div className="absolute top-[18%] bottom-[13%] left-[4.5%] right-[4.5%] z-10 flex flex-col gap-3">
         {children}
       </div>
 
       {/* Official corporate footer */}
       <div
         dir="ltr"
-        className="official-print-footer pointer-events-none absolute bottom-0 left-0 right-0 z-20 mx-auto box-border flex flex-col items-center justify-center text-center text-[#0B3D91] font-normal font-[Arial,Helvetica,sans-serif] bg-gradient-to-b from-[#fcd79e] via-[#ffdda4] to-[#ffe49e] h-[8.8%] min-h-[64px] px-[3mm] py-[2mm] text-[11px] leading-[1.35] print:w-[190mm] print:max-w-[190mm] print:px-[3mm] print:py-[2mm] print:text-[11px] print:font-normal print:text-[#0B3D91] print:leading-[1.35]"
+        className="print-footer official-print-footer pointer-events-none absolute bottom-0 left-0 right-0 z-20 mx-auto box-border flex flex-col items-center justify-center text-center text-[#0B3D91] font-normal font-[Arial,Helvetica,sans-serif] h-[8.8%] min-h-[64px] px-[3mm] py-[2mm] text-[11px] leading-[1.35] print:w-[190mm] print:max-w-[190mm] print:px-[3mm] print:py-[2mm] print:text-[11px] print:font-normal print:text-[#0B3D91] print:leading-[1.35]"
+        style={{ backgroundColor: 'transparent' }}
       >
         <OfficialFooterText info={company} />
       </div>
@@ -346,8 +347,8 @@ export const ContractDocumentSheet: React.FC<ContractDocumentSheetProps> = ({
             حرر في {company.city || 'أكادير / مراكش'} بتاريخ : {issueDate} — في نسختين أصليتين بيد كل طرف نسخة
           </div>
 
-          <div className="grid grid-cols-2 gap-6">
-            <div className="rounded-md border-2 border-[#0F2A4A]/40 bg-white/95 p-3 text-center min-h-[115px] flex flex-col justify-between">
+          <div className="print-signatures grid grid-cols-2 gap-6">
+            <div className="signature-box rounded-md border-2 border-[#0F2A4A]/40 bg-transparent p-3 text-center min-h-[115px] flex flex-col justify-between">
               <div>
                 <div className="text-[12px] font-extrabold text-[#0F2A4A]">الطرف الأول / Première Partie</div>
                 <div className="text-[10.5px] text-[#475569]">{company.name || 'STE BELHAJ SUD NEGOCES'}</div>
@@ -357,7 +358,7 @@ export const ContractDocumentSheet: React.FC<ContractDocumentSheetProps> = ({
               </div>
             </div>
 
-            <div className="rounded-md border-2 border-[#0F2A4A]/40 bg-white/95 p-3 text-center min-h-[115px] flex flex-col justify-between">
+            <div className="signature-box rounded-md border-2 border-[#0F2A4A]/40 bg-transparent p-3 text-center min-h-[115px] flex flex-col justify-between">
               <div>
                 <div className="text-[12px] font-extrabold text-[#0F2A4A]">الطرف الثاني / Deuxième Partie</div>
                 <div className="text-[10.5px] text-[#475569]">{contract.partyName}</div>

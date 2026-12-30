@@ -258,8 +258,8 @@ export const DeliveryVoucherSheet: React.FC<DeliveryVoucherSheetProps> = ({
         <div className="flex-1 min-h-[16px]" />
 
         {/* Signatures */}
-        <div className="grid grid-cols-2 gap-5">
-          <div className="rounded-md border border-[#94A3B8] bg-white/95 p-3 text-center min-h-[96px] flex flex-col justify-between">
+        <div className="print-signatures grid grid-cols-2 gap-5 mb-5">
+          <div className="signature-box rounded-md border border-[#94A3B8] bg-transparent p-3 text-center min-h-[96px] flex flex-col justify-between">
             <div>
               <div className="text-[11.5px] font-bold text-[#0F2A4A]">السائق / Chauffeur</div>
               <div className="text-[10.5px] text-[#475569] mt-0.5">{task.driverName || '—'}</div>
@@ -268,7 +268,7 @@ export const DeliveryVoucherSheet: React.FC<DeliveryVoucherSheetProps> = ({
               التوقيع / Signature
             </div>
           </div>
-          <div className="rounded-md border border-[#94A3B8] bg-white/95 p-3 text-center min-h-[96px] flex flex-col justify-between">
+          <div className="signature-box rounded-md border border-[#94A3B8] bg-transparent p-3 text-center min-h-[96px] flex flex-col justify-between">
             <div>
               <div className="text-[11.5px] font-bold text-[#0F2A4A]">العميل — تم الاستلام</div>
               <div className="text-[10px] text-[#64748B] mt-0.5">Reçu conforme / Signature Client</div>
@@ -283,7 +283,8 @@ export const DeliveryVoucherSheet: React.FC<DeliveryVoucherSheetProps> = ({
       {/* Official corporate footer */}
       <div
         dir="ltr"
-        className="official-print-footer pointer-events-none absolute bottom-0 left-0 right-0 z-20 mx-auto box-border flex flex-col items-center justify-center text-center text-[#0B3D91] font-normal font-[Arial,Helvetica,sans-serif] bg-gradient-to-b from-[#fcd79e] via-[#ffdda4] to-[#ffe49e] h-[8.8%] min-h-[64px] px-[3mm] py-[2mm] text-[11px] leading-[1.35] print:w-[190mm] print:max-w-[190mm] print:px-[3mm] print:py-[2mm] print:text-[11px] print:font-normal print:text-[#0B3D91] print:leading-[1.35]"
+        className="print-footer official-print-footer pointer-events-none absolute bottom-0 left-0 right-0 z-20 mx-auto box-border flex flex-col items-center justify-center text-center text-[#0B3D91] font-normal font-[Arial,Helvetica,sans-serif] h-[8.8%] min-h-[64px] px-[3mm] py-[2mm] text-[11px] leading-[1.35] print:w-[190mm] print:max-w-[190mm] print:px-[3mm] print:py-[2mm] print:text-[11px] print:font-normal print:text-[#0B3D91] print:leading-[1.35]"
+        style={{ backgroundColor: 'transparent' }}
       >
         <OfficialFooterText info={company} />
       </div>

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   BarChart,
   Bar,
@@ -25,9 +25,8 @@ import {
 import { useApp } from '../store';
 import { AppState, TargetGoalType, TargetRecord, TargetStatus } from '../types';
 import { formatMAD } from './Brand';
-import { ModalPortal } from './ModalPortal';
-import { OfficialFooterText } from './OfficialFooterText';
-import { getCompanyInfo, OFFICIAL_LETTERHEAD_URL } from '../utils/companyInfo';
+import { PrintLayout, PrintLayoutSheet } from './PrintLayout';
+import { getCompanyInfo } from '../utils/companyInfo';
 import { formatDateDMY, getTodayIso, parseIsoDateLocal } from '../utils/promoPricing';
 
 type ReportPeriod = 'Semaine' | 'Mois' | 'Année';
@@ -306,7 +305,6 @@ export const ReportsView: React.FC = () => {
   const [period, setPeriod] = useState<ReportPeriod>('Mois');
   const [employeeFilter, setEmployeeFilter] = useState<string>(ALL_EMPLOYEES_ID);
   const [printOpen, setPrintOpen] = useState(false);
-  const printAreaRef = useRef<HTMLDivElement | null>(null);
 
   const range = useMemo(() => getPeriodRange(period, todayIso), [period, todayIso]);
 
@@ -613,6 +611,168 @@ export const ReportsView: React.FC = () => {
       .slice(0, 5);
   }, [filteredSales]);
 
+  // Automatic A4 print pagination strictly above the golden wave footer (top-[15.8%] to bottom-[15%])
+  const reportPages = useMemo(() => {
+    type ProductRow = (typeof topProducts)[number];
+    type ClientRow = (typeof topClients)[number];
+    type TargetRow = (typeof computedTargets)[number];
+
+    interface PrintPageData {
+      showHero: boolean;
+      products: ProductRow[];
+      productsContinued: boolean;
+      showProductsEmpty: boolean;
+      clients: ClientRow[];
+      clientsContinued: boolean;
+      showClientsEmpty: boolean;
+      targets: TargetRow[];
+      targetsContinued: boolean;
+      showTargetsEmpty: boolean;
+      showSignatures: boolean;
+    }
+
+    const PAGE_BUDGET = 680; // Safe px budget inside 190mm×277mm A4 content zone (~724px)
+    const CONT_HEADER_H = 34;
+    const HERO_H = 108; // Title + 4 KPI cards
+    const TABLE_HEAD_H = 38; // Section title + thead
+    const SECTION_GAP_H = 10;
+    const EMPTY_ROW_H = 26;
+    const SIGNATURES_H = 74; // mt-4 + dashed line + transparent signature boxes
+
+    const estLines = (text: string, charsPerLine: number) =>
+      Math.max(1, Math.ceil((text || '').length / charsPerLine));
+
+    const estProductH = (p: ProductRow) => {
+      const lines = Math.max(estLines(p.name, 42), estLines(p.employee, 17));
+      return 12 + lines * 12;
+    };
+    const estClientH = (cl: ClientRow) => {
+      const lines = estLines(cl.name, 44);
+      return 12 + lines * 12;
+    };
+    const estTargetH = (tg: TargetRow) => {
+      const lines = Math.max(
+        estLines(tg.title, 30),
+        estLines(tg.employeeName, 13),
+        estLines(`${fmtNum(tg.goal)} ${tg.unit}`, 9),
+        estLines(`${fmtNum(tg.current)} ${tg.unit}`, 9)
+      );
+      return 12 + lines * 12;
+    };
+
+    const createEmptyPage = (showHero: boolean): PrintPageData => ({
+      showHero,
+      products: [],
+      productsContinued: false,
+      showProductsEmpty: false,
+      clients: [],
+      clientsContinued: false,
+      showClientsEmpty: false,
+      targets: [],
+      targetsContinued: false,
+      showTargetsEmpty: false,
+      showSignatures: false,
+    });
+
+    const pages: PrintPageData[] = [createEmptyPage(true)];
+    let cur = pages[0];
+    let used = HERO_H;
+
+    const pushNewPage = () => {
+      const next = createEmptyPage(false);
+      pages.push(next);
+      cur = next;
+      used = CONT_HEADER_H;
+    };
+
+    // Section 1: Meilleures Ventes (Top 5)
+    if (topProducts.length === 0) {
+      const needed = SECTION_GAP_H + TABLE_HEAD_H + EMPTY_ROW_H;
+      if (used + needed > PAGE_BUDGET) pushNewPage();
+      cur.showProductsEmpty = true;
+      used += needed;
+    } else {
+      let started = false;
+      topProducts.forEach((p, idx) => {
+        const rh = estProductH(p);
+        const headerCost = started ? 0 : SECTION_GAP_H + TABLE_HEAD_H;
+        if (used + headerCost + rh > PAGE_BUDGET && (started || idx > 0 || !cur.showHero)) {
+          pushNewPage();
+          cur.productsContinued = true;
+          used += SECTION_GAP_H + TABLE_HEAD_H;
+          started = true;
+        } else if (!started) {
+          used += SECTION_GAP_H + TABLE_HEAD_H;
+          started = true;
+        }
+        cur.products.push(p);
+        used += rh;
+      });
+    }
+
+    // Section 2: Meilleurs Clients (Top 5)
+    if (topClients.length === 0) {
+      const needed = SECTION_GAP_H + TABLE_HEAD_H + EMPTY_ROW_H;
+      if (used + needed > PAGE_BUDGET) pushNewPage();
+      cur.showClientsEmpty = true;
+      used += needed;
+    } else {
+      let firstOnCurPage = true;
+      let anyPlaced = false;
+      topClients.forEach((cl) => {
+        const rh = estClientH(cl);
+        const headerCost = firstOnCurPage ? SECTION_GAP_H + TABLE_HEAD_H : 0;
+        if (used + headerCost + rh > PAGE_BUDGET) {
+          pushNewPage();
+          if (anyPlaced) cur.clientsContinued = true;
+          firstOnCurPage = true;
+        }
+        if (firstOnCurPage) {
+          used += SECTION_GAP_H + TABLE_HEAD_H;
+          firstOnCurPage = false;
+        }
+        cur.clients.push(cl);
+        anyPlaced = true;
+        used += rh;
+      });
+    }
+
+    // Section 3: Objectifs (ALL objectives — never truncated!)
+    if (computedTargets.length === 0) {
+      const needed = SECTION_GAP_H + TABLE_HEAD_H + EMPTY_ROW_H;
+      if (used + needed > PAGE_BUDGET) pushNewPage();
+      cur.showTargetsEmpty = true;
+      used += needed;
+    } else {
+      let firstOnCurPage = true;
+      let anyPlaced = false;
+      computedTargets.forEach((tg) => {
+        const rh = estTargetH(tg);
+        const headerCost = firstOnCurPage ? SECTION_GAP_H + TABLE_HEAD_H : 0;
+        if (used + headerCost + rh > PAGE_BUDGET) {
+          pushNewPage();
+          if (anyPlaced) cur.targetsContinued = true;
+          firstOnCurPage = true;
+        }
+        if (firstOnCurPage) {
+          used += SECTION_GAP_H + TABLE_HEAD_H;
+          firstOnCurPage = false;
+        }
+        cur.targets.push(tg);
+        anyPlaced = true;
+        used += rh;
+      });
+    }
+
+    // Signatures ONLY on the last page; move to a fresh page if remaining room is too tight
+    if (used + SIGNATURES_H > PAGE_BUDGET) {
+      pushNewPage();
+    }
+    cur.showSignatures = true;
+
+    return pages;
+  }, [topProducts, topClients, computedTargets]);
+
   // Export Excel (.xlsx) with 3 real sheets: Ventes, Clients, Objectifs
   const handleExportExcel = () => {
     try {
@@ -724,78 +884,6 @@ export const ReportsView: React.FC = () => {
     }
   };
 
-  // Print portal lifecycle: only print once A4 content is mounted & visible on screen
-  useEffect(() => {
-    if (!printOpen) {
-      document.body.classList.remove('mx-printing-modal', 'format-a4', 'orient-portrait');
-      return;
-    }
-
-    document.body.classList.add('mx-printing-modal', 'format-a4', 'orient-portrait');
-
-    let cancelled = false;
-    let printed = false;
-    let timerId: number | null = null;
-    const listeners: Array<{ img: HTMLImageElement; handler: () => void }> = [];
-
-    const handleAfterPrint = () => {
-      if (!cancelled) setPrintOpen(false);
-    };
-    window.addEventListener('afterprint', handleAfterPrint);
-
-    const triggerPrint = () => {
-      if (cancelled || printed) return;
-      const el = printAreaRef.current;
-      if (!el) return;
-      const rect = el.getBoundingClientRect();
-      if (rect.width === 0 || rect.height === 0 || el.innerText.trim().length === 0) {
-        return;
-      }
-      printed = true;
-      try {
-        window.print();
-      } catch {
-        // ignore sandbox print restrictions
-      }
-    };
-
-    const container = printAreaRef.current;
-    const imgs = container ? Array.from(container.querySelectorAll('img')) : [];
-    const pendingImgs = imgs.filter((img) => !img.complete);
-
-    if (pendingImgs.length > 0) {
-      let remaining = pendingImgs.length;
-      const onDone = () => {
-        remaining -= 1;
-        if (remaining <= 0 && !cancelled) {
-          if (timerId !== null) window.clearTimeout(timerId);
-          timerId = window.setTimeout(triggerPrint, 450);
-        }
-      };
-      pendingImgs.forEach((img) => {
-        img.addEventListener('load', onDone, { once: true });
-        img.addEventListener('error', onDone, { once: true });
-        listeners.push({ img, handler: onDone });
-      });
-      timerId = window.setTimeout(triggerPrint, 1800);
-    } else {
-      timerId = window.setTimeout(triggerPrint, 450);
-    }
-
-    return () => {
-      cancelled = true;
-      document.body.classList.remove('mx-printing-modal', 'format-a4', 'orient-portrait');
-      window.removeEventListener('afterprint', handleAfterPrint);
-      if (timerId !== null) window.clearTimeout(timerId);
-      listeners.forEach(({ img, handler }) => {
-        img.removeEventListener('load', handler);
-        img.removeEventListener('error', handler);
-      });
-    };
-  }, [printOpen]);
-
-  const letterheadUrl = company.officialLetterheadUrl?.trim() || OFFICIAL_LETTERHEAD_URL;
-  const watermarkUrl = company.logoUrl?.trim() || '/assets/ste-belhaj-sud-logo.png';
   const printDate = new Date().toLocaleDateString('fr-FR');
 
   return (
@@ -1239,228 +1327,178 @@ export const ReportsView: React.FC = () => {
         )}
       </div>
 
-      {/* 7. Official A4 Print / PDF Portal */}
-      {printOpen && (
-        <ModalPortal
-          onClose={() => setPrintOpen(false)}
-          zIndexClass="z-[140]"
-          ariaLabel="Impression Rapport STE BELHAJ SUD"
-          overlayClassName="mx-print-portal bg-white flex flex-col items-center overflow-y-auto print:static print:inset-auto print:bg-white print:p-0 print:block"
-        >
-          <div className="no-print sticky top-0 z-20 w-full bg-[#0F2A4A] text-white px-4 py-2.5 flex items-center justify-between shadow">
-            <span className="text-xs sm:text-sm font-bold">
-              Rapport A4 — {period} ({selectedEmployee ? selectedEmployee.name : 'Tous les employés'})
-            </span>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  const el = printAreaRef.current;
-                  if (!el || el.getBoundingClientRect().height === 0 || !el.innerText.trim()) {
-                    return;
-                  }
-                  window.print();
-                }}
-                className="px-3.5 py-1.5 rounded-lg bg-[#FF7A00] hover:brightness-95 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                <span>Imprimer / PDF</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setPrintOpen(false)}
-                className="px-3.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-bold cursor-pointer"
-              >
-                Fermer
-              </button>
-            </div>
-          </div>
-
-          <div
-            ref={printAreaRef}
-            onClick={(e) => e.stopPropagation()}
-            className="print-area w-full py-4 px-2 flex flex-col items-center bg-slate-100/70 print:bg-white print:p-0"
+      {/* 7. Unified Official A4 PrintLayout (exact Documents model) */}
+      <PrintLayout
+        isOpen={printOpen}
+        onClose={() => setPrintOpen(false)}
+        title={`Rapport Global — ${period}`}
+        previewLabel={`Rapport A4 — ${period} (${selectedEmployee ? selectedEmployee.name : 'Tous les employés'})`}
+        pageCountLabel={`${reportPages.length} page${reportPages.length > 1 ? 's' : ''} A4`}
+        extraHeaderActions={
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            className="px-3.5 py-1.5 rounded-xl border border-[#CBD5E1] bg-white text-[#0F2A4A] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer hover:bg-[#F2F6FC]"
           >
-            <div
-              className="print-only-sheet print-only-a4 relative mx-auto w-full max-w-[780px] bg-white border border-[#CBD5E1] rounded-lg shadow-sm overflow-hidden aspect-[1240/1754] print:w-[190mm] print:h-[277mm] print:max-w-[190mm] print:aspect-auto print:border-0 print:rounded-none print:shadow-none"
-              style={{
-                backgroundColor: '#FFFFFF',
-                color: '#000000',
-                fontFamily: 'Cairo, Arial, Helvetica, sans-serif',
-              }}
+            <Download className="w-3.5 h-3.5 text-[#FF7A00]" />
+            <span>Excel (.xlsx)</span>
+          </button>
+        }
+      >
+        {reportPages.map((pg, pageIdx) => {
+          const pageNumber = pageIdx + 1;
+          const totalPages = reportPages.length;
+          const hasProducts = pg.products.length > 0 || pg.showProductsEmpty;
+          const hasClients = pg.clients.length > 0 || pg.showClientsEmpty;
+          const hasTargets = pg.targets.length > 0 || pg.showTargetsEmpty;
+
+          return (
+            <PrintLayoutSheet
+              key={`report-page-${pageNumber}`}
+              company={company}
+              pageNumber={pageNumber}
+              totalPages={totalPages}
+              headerLeft={`Rapport Global (${period}) — ${selectedEmployee ? selectedEmployee.name : 'Tous'}`}
+              headerCenter={`Agadir, Le : ${printDate}`}
+              title={pg.showHero ? 'Rapport Global & Synthèse · التقرير الشامل' : undefined}
+              subtitle={
+                pg.showHero
+                  ? `Période : ${period} (${formatDateDMY(range.startIso)} → ${formatDateDMY(range.endIso)}) · Employé : ${selectedEmployee ? selectedEmployee.name : 'Tous'}`
+                  : undefined
+              }
+              showSignatures={pg.showSignatures}
             >
-              {/* Full A4 Official Letterhead background */}
-              <img
-                src={letterheadUrl}
-                alt={company.name || 'STE BELHAJ SUD'}
-                className="pointer-events-none select-none absolute inset-0 w-full h-full object-fill"
-                style={{ zIndex: 0 }}
-              />
-
-              {/* Clean white mask + faint watermark strictly behind text */}
-              <div
-                aria-hidden="true"
-                className="pointer-events-none select-none absolute top-[15.6%] bottom-[10.5%] left-0 right-0 flex items-center justify-center overflow-hidden"
-                style={{ backgroundColor: '#FFFFFF', zIndex: 1 }}
-              >
-                <img
-                  src={watermarkUrl}
-                  alt=""
-                  className="w-[380px] max-w-[380px] object-contain"
-                  style={{ opacity: 0.05, zIndex: 0 }}
-                />
-              </div>
-
-              {/* Report Body cleanly between top header wave and footer */}
-              <div
-                className="absolute top-[15.8%] bottom-[9.8%] left-[4%] right-[4%] flex flex-col justify-between gap-2"
-                style={{ zIndex: 10, color: '#000000' }}
-              >
-                <div className="space-y-2.5" style={{ position: 'relative', zIndex: 10, color: '#000000' }}>
-                  {/* Title */}
-                  <div className="text-center border-b-2 border-[#FF7A00] pb-1.5">
-                    <h1
-                      className="font-extrabold leading-tight"
-                      style={{ color: '#000000', fontSize: '20px', textAlign: 'center', margin: 0 }}
-                    >
-                      Rapport Global &amp; Synthèse · التقرير الشامل
-                    </h1>
-                    <div
-                      className="text-[11px] font-semibold mt-0.5"
-                      style={{ color: '#000000' }}
-                    >
-                      Période : {period} ({formatDateDMY(range.startIso)} → {formatDateDMY(range.endIso)}) ·
-                      Employé : {selectedEmployee ? selectedEmployee.name : 'Tous'} · Date : {printDate}
-                    </div>
-                  </div>
-
-                  {/* 4 KPI Summary Cards */}
+              <div className="space-y-2">
+                {pg.showHero && (
                   <div className="grid grid-cols-4 gap-2 text-center">
-                    <div className="rounded-lg border border-[#94A3B8] px-2 py-1.5" style={{ backgroundColor: '#FFF4E8' }}>
-                      <div className="text-[9.5px] font-bold" style={{ color: '#000000' }}>Total Ventes</div>
-                      <div className="text-[13px] font-black tabular-nums mt-0.5" style={{ color: '#000000' }}>
+                    <div className="rounded-lg border border-[#94A3B8] px-2 py-1" style={{ backgroundColor: '#FFF4E8' }}>
+                      <div className="text-[9px] font-bold leading-[1.2]" style={{ color: '#000000' }}>Total Ventes</div>
+                      <div className="text-[12.5px] font-black tabular-nums mt-0.5 leading-[1.2]" style={{ color: '#000000' }}>
                         {fmtNum(kpis.totalSalesDH)} DH
                       </div>
                     </div>
-                    <div className="rounded-lg border border-[#94A3B8] px-2 py-1.5" style={{ backgroundColor: '#EEF4FC' }}>
-                      <div className="text-[9.5px] font-bold" style={{ color: '#000000' }}>Nb Ventes</div>
-                      <div className="text-[13px] font-black tabular-nums mt-0.5" style={{ color: '#000000' }}>
+                    <div className="rounded-lg border border-[#94A3B8] px-2 py-1" style={{ backgroundColor: '#EEF4FC' }}>
+                      <div className="text-[9px] font-bold leading-[1.2]" style={{ color: '#000000' }}>Nb Ventes</div>
+                      <div className="text-[12.5px] font-black tabular-nums mt-0.5 leading-[1.2]" style={{ color: '#000000' }}>
                         {kpis.salesCount}
                       </div>
                     </div>
-                    <div className="rounded-lg border border-[#94A3B8] px-2 py-1.5" style={{ backgroundColor: '#F8FAFD' }}>
-                      <div className="text-[9.5px] font-bold" style={{ color: '#000000' }}>Nb Clients</div>
-                      <div className="text-[13px] font-black tabular-nums mt-0.5" style={{ color: '#000000' }}>
+                    <div className="rounded-lg border border-[#94A3B8] px-2 py-1" style={{ backgroundColor: '#F8FAFD' }}>
+                      <div className="text-[9px] font-bold leading-[1.2]" style={{ color: '#000000' }}>Nb Clients</div>
+                      <div className="text-[12.5px] font-black tabular-nums mt-0.5 leading-[1.2]" style={{ color: '#000000' }}>
                         {kpis.clientsCount}
                       </div>
                     </div>
-                    <div className="rounded-lg border border-[#94A3B8] px-2 py-1.5" style={{ backgroundColor: '#ECFDF5' }}>
-                      <div className="text-[9.5px] font-bold" style={{ color: '#000000' }}>Objectifs Atteints</div>
-                      <div className="text-[13px] font-black tabular-nums mt-0.5" style={{ color: '#000000' }}>
+                    <div className="rounded-lg border border-[#94A3B8] px-2 py-1" style={{ backgroundColor: '#ECFDF5' }}>
+                      <div className="text-[9px] font-bold leading-[1.2]" style={{ color: '#000000' }}>Objectifs Atteints</div>
+                      <div className="text-[12.5px] font-black tabular-nums mt-0.5 leading-[1.2]" style={{ color: '#000000' }}>
                         {kpis.achievedTargets}/{kpis.totalTargets} ({kpis.targetsPct}%)
                       </div>
                     </div>
                   </div>
+                )}
 
-                  {/* Table 1: Meilleures Ventes (Top 5) */}
+                {hasProducts && (
                   <div>
-                    <div className="text-[11px] font-bold mb-1" style={{ color: '#000000' }}>
-                      1. Meilleures Ventes (Top 5) · الأكثر مبيعًا
+                    <div className="text-[10.5px] font-bold mb-0.5 leading-[1.2]" style={{ color: '#000000' }}>
+                      1. Meilleures Ventes (Top 5) · الأكثر مبيعًا{pg.productsContinued ? ' (suite)' : ''}
                     </div>
-                    <table className="w-full border-collapse text-[10px]" style={{ color: '#000000' }}>
+                    <table className="w-full border-collapse text-[9.5px] leading-[1.2]" style={{ color: '#000000' }}>
                       <thead>
                         <tr style={{ backgroundColor: '#F1F5F9' }}>
-                          <th className="border border-[#94A3B8] px-2 py-1 text-start font-bold" style={{ color: '#000000' }}>Produit</th>
-                          <th className="border border-[#94A3B8] px-2 py-1 text-center font-bold w-16" style={{ color: '#000000' }}>Qté</th>
-                          <th className="border border-[#94A3B8] px-2 py-1 text-end font-bold w-24" style={{ color: '#000000' }}>Total DH</th>
-                          <th className="border border-[#94A3B8] px-2 py-1 text-start font-bold w-32" style={{ color: '#000000' }}>Employé</th>
+                          <th className="border border-[#94A3B8] px-2 py-[3px] text-start font-bold leading-[1.2]" style={{ color: '#000000' }}>Produit</th>
+                          <th className="border border-[#94A3B8] px-2 py-[3px] text-center font-bold w-14 leading-[1.2]" style={{ color: '#000000' }}>Qté</th>
+                          <th className="border border-[#94A3B8] px-2 py-[3px] text-end font-bold w-24 leading-[1.2]" style={{ color: '#000000' }}>Total DH</th>
+                          <th className="border border-[#94A3B8] px-2 py-[3px] text-start font-bold w-32 leading-[1.2]" style={{ color: '#000000' }}>Employé</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {topProducts.length === 0 ? (
+                        {pg.showProductsEmpty ? (
                           <tr>
-                            <td colSpan={4} className="border border-[#94A3B8] px-2 py-1.5 text-center" style={{ color: '#000000' }}>
+                            <td colSpan={4} className="border border-[#94A3B8] px-2 py-[4px] text-center leading-[1.2]" style={{ color: '#000000' }}>
                               Aucune vente pour cette période
                             </td>
                           </tr>
                         ) : (
-                          topProducts.map((p, idx) => (
-                            <tr key={`${p.name}-${idx}`}>
-                              <td className="border border-[#94A3B8] px-2 py-1 font-semibold" style={{ color: '#000000' }}>{p.name}</td>
-                              <td className="border border-[#94A3B8] px-2 py-1 text-center tabular-nums" style={{ color: '#000000' }}>{fmtNum(p.qty)}</td>
-                              <td className="border border-[#94A3B8] px-2 py-1 text-end tabular-nums font-bold" style={{ color: '#000000' }}>{fmtNum(p.totalDH)} DH</td>
-                              <td className="border border-[#94A3B8] px-2 py-1" style={{ color: '#000000' }}>{p.employee}</td>
+                          pg.products.map((p, idx) => (
+                            <tr key={`${p.name}-${idx}`} className="break-inside-avoid">
+                              <td className="border border-[#94A3B8] px-2 py-[3px] font-semibold leading-[1.2]" style={{ color: '#000000' }}>{p.name}</td>
+                              <td className="border border-[#94A3B8] px-2 py-[3px] text-center tabular-nums leading-[1.2]" style={{ color: '#000000' }}>{fmtNum(p.qty)}</td>
+                              <td className="border border-[#94A3B8] px-2 py-[3px] text-end tabular-nums font-bold leading-[1.2]" style={{ color: '#000000' }}>{fmtNum(p.totalDH)} DH</td>
+                              <td className="border border-[#94A3B8] px-2 py-[3px] leading-[1.2]" style={{ color: '#000000' }}>{p.employee}</td>
                             </tr>
                           ))
                         )}
                       </tbody>
                     </table>
                   </div>
+                )}
 
-                  {/* Table 2: Meilleurs Clients (Top 5) */}
+                {hasClients && (
                   <div>
-                    <div className="text-[11px] font-bold mb-1" style={{ color: '#000000' }}>
-                      2. Meilleurs Clients (Top 5) · أفضل العملاء
+                    <div className="text-[10.5px] font-bold mb-0.5 leading-[1.2]" style={{ color: '#000000' }}>
+                      2. Meilleurs Clients (Top 5) · أفضل العملاء{pg.clientsContinued ? ' (suite)' : ''}
                     </div>
-                    <table className="w-full border-collapse text-[10px]" style={{ color: '#000000' }}>
+                    <table className="w-full border-collapse text-[9.5px] leading-[1.2]" style={{ color: '#000000' }}>
                       <thead>
                         <tr style={{ backgroundColor: '#F1F5F9' }}>
-                          <th className="border border-[#94A3B8] px-2 py-1 text-start font-bold" style={{ color: '#000000' }}>Client</th>
-                          <th className="border border-[#94A3B8] px-2 py-1 text-center font-bold w-28" style={{ color: '#000000' }}>Nb achats</th>
-                          <th className="border border-[#94A3B8] px-2 py-1 text-end font-bold w-32" style={{ color: '#000000' }}>Total dépensé DH</th>
+                          <th className="border border-[#94A3B8] px-2 py-[3px] text-start font-bold leading-[1.2]" style={{ color: '#000000' }}>Client</th>
+                          <th className="border border-[#94A3B8] px-2 py-[3px] text-center font-bold w-24 leading-[1.2]" style={{ color: '#000000' }}>Nb achats</th>
+                          <th className="border border-[#94A3B8] px-2 py-[3px] text-end font-bold w-32 leading-[1.2]" style={{ color: '#000000' }}>Total dépensé DH</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {topClients.length === 0 ? (
+                        {pg.showClientsEmpty ? (
                           <tr>
-                            <td colSpan={3} className="border border-[#94A3B8] px-2 py-1.5 text-center" style={{ color: '#000000' }}>
+                            <td colSpan={3} className="border border-[#94A3B8] px-2 py-[4px] text-center leading-[1.2]" style={{ color: '#000000' }}>
                               Aucun achat client pour cette période
                             </td>
                           </tr>
                         ) : (
-                          topClients.map((cl, idx) => (
-                            <tr key={`${cl.name}-${idx}`}>
-                              <td className="border border-[#94A3B8] px-2 py-1 font-semibold" style={{ color: '#000000' }}>{cl.name}</td>
-                              <td className="border border-[#94A3B8] px-2 py-1 text-center tabular-nums" style={{ color: '#000000' }}>{cl.purchases}</td>
-                              <td className="border border-[#94A3B8] px-2 py-1 text-end tabular-nums font-bold" style={{ color: '#000000' }}>{fmtNum(cl.totalSpent)} DH</td>
+                          pg.clients.map((cl, idx) => (
+                            <tr key={`${cl.name}-${idx}`} className="break-inside-avoid">
+                              <td className="border border-[#94A3B8] px-2 py-[3px] font-semibold leading-[1.2]" style={{ color: '#000000' }}>{cl.name}</td>
+                              <td className="border border-[#94A3B8] px-2 py-[3px] text-center tabular-nums leading-[1.2]" style={{ color: '#000000' }}>{cl.purchases}</td>
+                              <td className="border border-[#94A3B8] px-2 py-[3px] text-end tabular-nums font-bold leading-[1.2]" style={{ color: '#000000' }}>{fmtNum(cl.totalSpent)} DH</td>
                             </tr>
                           ))
                         )}
                       </tbody>
                     </table>
                   </div>
+                )}
 
-                  {/* Table 3: Objectifs */}
+                {hasTargets && (
                   <div>
-                    <div className="text-[11px] font-bold mb-1" style={{ color: '#000000' }}>
-                      3. Objectifs · الأهداف
+                    <div className="text-[10.5px] font-bold mb-0.5 leading-[1.2]" style={{ color: '#000000' }}>
+                      3. Objectifs · الأهداف{pg.targetsContinued ? ' (suite)' : ''}
                     </div>
-                    <table className="w-full border-collapse text-[10px]" style={{ color: '#000000' }}>
+                    <table className="w-full border-collapse text-[9.5px] leading-[1.2]" style={{ color: '#000000' }}>
                       <thead>
                         <tr style={{ backgroundColor: '#F1F5F9' }}>
-                          <th className="border border-[#94A3B8] px-2 py-1 text-start font-bold" style={{ color: '#000000' }}>Objectif</th>
-                          <th className="border border-[#94A3B8] px-2 py-1 text-start font-bold w-24" style={{ color: '#000000' }}>Employé</th>
-                          <th className="border border-[#94A3B8] px-2 py-1 text-end font-bold w-20" style={{ color: '#000000' }}>Cible</th>
-                          <th className="border border-[#94A3B8] px-2 py-1 text-end font-bold w-20" style={{ color: '#000000' }}>Actuel</th>
-                          <th className="border border-[#94A3B8] px-2 py-1 text-center font-bold w-24" style={{ color: '#000000' }}>%</th>
-                          <th className="border border-[#94A3B8] px-2 py-1 text-center font-bold w-20" style={{ color: '#000000' }}>Statut</th>
+                          <th className="border border-[#94A3B8] px-2 py-[3px] text-start font-bold leading-[1.2]" style={{ color: '#000000' }}>Objectif</th>
+                          <th className="border border-[#94A3B8] px-2 py-[3px] text-start font-bold w-24 leading-[1.2]" style={{ color: '#000000' }}>Employé</th>
+                          <th className="border border-[#94A3B8] px-2 py-[3px] text-end font-bold w-20 leading-[1.2]" style={{ color: '#000000' }}>Cible</th>
+                          <th className="border border-[#94A3B8] px-2 py-[3px] text-end font-bold w-20 leading-[1.2]" style={{ color: '#000000' }}>Actuel</th>
+                          <th className="border border-[#94A3B8] px-2 py-[3px] text-center font-bold w-22 leading-[1.2]" style={{ color: '#000000' }}>%</th>
+                          <th className="border border-[#94A3B8] px-2 py-[3px] text-center font-bold w-18 leading-[1.2]" style={{ color: '#000000' }}>Statut</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {computedTargets.length === 0 ? (
+                        {pg.showTargetsEmpty ? (
                           <tr>
-                            <td colSpan={6} className="border border-[#94A3B8] px-2 py-1.5 text-center" style={{ color: '#000000' }}>
+                            <td colSpan={6} className="border border-[#94A3B8] px-2 py-[4px] text-center leading-[1.2]" style={{ color: '#000000' }}>
                               Aucun objectif enregistré
                             </td>
                           </tr>
                         ) : (
-                          computedTargets.slice(0, 7).map((tg) => (
-                            <tr key={tg.id}>
-                              <td className="border border-[#94A3B8] px-2 py-1 font-semibold" style={{ color: '#000000' }}>{tg.title}</td>
-                              <td className="border border-[#94A3B8] px-2 py-1" style={{ color: '#000000' }}>{tg.employeeName}</td>
-                              <td className="border border-[#94A3B8] px-2 py-1 text-end tabular-nums" style={{ color: '#000000' }}>{fmtNum(tg.goal)} {tg.unit}</td>
-                              <td className="border border-[#94A3B8] px-2 py-1 text-end tabular-nums" style={{ color: '#000000' }}>{fmtNum(tg.current)} {tg.unit}</td>
-                              <td className="border border-[#94A3B8] px-2 py-1">
+                          pg.targets.map((tg) => (
+                            <tr key={tg.id} className="break-inside-avoid">
+                              <td className="border border-[#94A3B8] px-2 py-[3px] font-semibold leading-[1.2]" style={{ color: '#000000' }}>{tg.title}</td>
+                              <td className="border border-[#94A3B8] px-2 py-[3px] leading-[1.2]" style={{ color: '#000000' }}>{tg.employeeName}</td>
+                              <td className="border border-[#94A3B8] px-2 py-[3px] text-end tabular-nums whitespace-nowrap leading-[1.2]" style={{ color: '#000000' }}>{fmtNum(tg.goal)} {tg.unit}</td>
+                              <td className="border border-[#94A3B8] px-2 py-[3px] text-end tabular-nums whitespace-nowrap leading-[1.2]" style={{ color: '#000000' }}>{fmtNum(tg.current)} {tg.unit}</td>
+                              <td className="border border-[#94A3B8] px-1.5 py-[3px] leading-[1.2]">
                                 <div className="flex items-center gap-1">
                                   <div
                                     className="flex-1 h-2 rounded-full overflow-hidden border border-[#94A3B8]"
@@ -1479,7 +1517,7 @@ export const ReportsView: React.FC = () => {
                                   <span className="tabular-nums font-bold" style={{ color: '#000000' }}>{tg.pct}%</span>
                                 </div>
                               </td>
-                              <td className="border border-[#94A3B8] px-2 py-1 text-center font-bold" style={{ color: '#000000' }}>
+                              <td className="border border-[#94A3B8] px-1.5 py-[3px] text-center font-bold whitespace-nowrap leading-[1.2]" style={{ color: '#000000' }}>
                                 {STATUS_LABELS[tg.status].fr}
                               </td>
                             </tr>
@@ -1488,34 +1526,12 @@ export const ReportsView: React.FC = () => {
                       </tbody>
                     </table>
                   </div>
-                </div>
-
-                {/* Signatures Zone */}
-                <div className="grid grid-cols-2 gap-6 pt-2 border-t border-dashed border-[#94A3B8]" style={{ position: 'relative', zIndex: 10 }}>
-                  <div className="rounded-lg border border-[#94A3B8] px-3 pt-1.5 pb-8 text-center" style={{ backgroundColor: '#FFFFFF' }}>
-                    <div className="text-[10.5px] font-bold" style={{ color: '#000000' }}>
-                      Responsable · المسؤول
-                    </div>
-                  </div>
-                  <div className="rounded-lg border border-[#94A3B8] px-3 pt-1.5 pb-8 text-center" style={{ backgroundColor: '#FFFFFF' }}>
-                    <div className="text-[10.5px] font-bold" style={{ color: '#000000' }}>
-                      Direction {company.name || 'STE BELHAJ SUD'} · الإدارة
-                    </div>
-                  </div>
-                </div>
+                )}
               </div>
-
-              {/* Official STE BELHAJ SUD Footer */}
-              <div
-                className="official-print-footer pointer-events-none absolute bottom-0 left-0 right-0 z-20 mx-auto box-border flex flex-col items-center justify-center text-center text-[#0B3D91] font-normal font-[Arial,Helvetica,sans-serif] bg-gradient-to-b from-[#fcd79e] via-[#ffdda4] to-[#ffe49e] h-[8.8%] min-h-[64px] px-[3mm] py-[2mm] text-[11px] leading-[1.35] print:w-[190mm] print:max-w-[190mm] print:px-[3mm] print:py-[2mm] print:text-[11px] print:font-normal print:text-[#0B3D91] print:leading-[1.35]"
-                style={{ WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
-              >
-                <OfficialFooterText info={company} />
-              </div>
-            </div>
-          </div>
-        </ModalPortal>
-      )}
+            </PrintLayoutSheet>
+          );
+        })}
+      </PrintLayout>
     </div>
   );
 };

@@ -37,6 +37,8 @@ import { DailyCaisseView } from '../components/DailyCaisseView';
 import { ExpensesView } from '../components/ExpensesView';
 import { DebtsView } from '../components/DebtsView';
 import { getCompanyInfo } from '../utils/companyInfo';
+import { OfficialDocumentSheet, paginateDocumentItems } from '../components/OfficialDocumentSheet';
+import { PrintLayout } from '../components/PrintLayout';
 import { MISSING_PRICE_MESSAGE, computeDocumentFinancials, parseNumericValue } from '../utils/documentTotals';
 import { normSize } from '../utils/variantStock';
 import {
@@ -91,6 +93,7 @@ export const DocumentsPage: React.FC = () => {
   const canDeleteDoc = canDo('delete_records');
   const [filter, setFilter] = useState<'ALL' | DocType>('ALL');
   const [signingDocId, setSigningDocId] = useState<string | null>(null);
+  const [printAllOpen, setPrintAllOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [newDocType, setNewDocType] = useState<DocType>('Devis');
   const [detailDoc, setDetailDoc] = useState<BusinessDocument | null>(null);
@@ -392,6 +395,14 @@ export const DocumentsPage: React.FC = () => {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={docs.length === 0}
+            onClick={() => setPrintAllOpen(true)}
+            className="mx-btn-outline px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            <Printer className="w-4 h-4 text-[#0F2A4A]" /> {t('Imprimer tout', 'طباعة الكل', 'Print all')}
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -1413,6 +1424,45 @@ export const DocumentsPage: React.FC = () => {
           </div>
         </ModalPortal>
       )}
+
+      {/* Unified PrintLayout for printing all filtered Factures/Devis/Documents */}
+      <PrintLayout
+        isOpen={printAllOpen}
+        onClose={() => setPrintAllOpen(false)}
+        title={`Documents (${filter === 'ALL' ? 'Tous' : filter})`}
+        pageCountLabel={`${docs.length} document${docs.length > 1 ? 's' : ''}`}
+        printButtonLabel={t('Imprimer / PDF', 'طباعة / PDF', 'Print / PDF')}
+      >
+        {docs.flatMap((doc) => {
+          const company = getCompanyInfo(state.settings);
+          const fin = computeDocumentFinancials(doc, state.products);
+          const pages = paginateDocumentItems(fin.items, fin.hasMissingPrices);
+          const matchedClient = state.clients.find(
+            (c) => c.name.trim().toLowerCase() === doc.partyName.trim().toLowerCase()
+          );
+          let startIdx = 0;
+          return pages.map((pageItems, pIdx) => {
+            const itemStartIndex = startIdx;
+            startIdx += pageItems.length;
+            return (
+              <OfficialDocumentSheet
+                key={`all-${doc.id}-p${pIdx + 1}`}
+                doc={doc}
+                company={company}
+                products={state.products}
+                matchedClient={matchedClient}
+                language={language}
+                tvaRateOverride={doc.tvaRate}
+                pageNumber={pIdx + 1}
+                totalPages={pages.length}
+                itemsOverride={pageItems}
+                itemStartIndex={itemStartIndex}
+                t={t}
+              />
+            );
+          });
+        })}
+      </PrintLayout>
     </div>
   );
 };

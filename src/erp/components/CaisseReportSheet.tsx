@@ -300,12 +300,12 @@ export const CaisseReportSheet: React.FC<CaisseReportSheetProps> = ({
         </div>
 
         {/* Two signatures */}
-        <div className="grid grid-cols-2 gap-4 shrink-0">
-          <div className="rounded border border-[#94A3B8] bg-white/90 h-[60px] px-3 py-1.5 flex flex-col justify-between text-center">
+        <div className="print-signatures grid grid-cols-2 gap-4 shrink-0 mb-4">
+          <div className="signature-box rounded border border-[#94A3B8] bg-transparent h-[60px] px-3 py-1.5 flex flex-col justify-between text-center">
             <span className="text-[11px] font-bold text-[#0F2A4A]">توقيع المسؤول</span>
             <span className="text-[9.5px] text-[#64748B]">{report.closedBy || '—'}</span>
           </div>
-          <div className="rounded border border-[#94A3B8] bg-white/90 h-[60px] px-3 py-1.5 flex flex-col justify-between text-center">
+          <div className="signature-box rounded border border-[#94A3B8] bg-transparent h-[60px] px-3 py-1.5 flex flex-col justify-between text-center">
             <span className="text-[11px] font-bold text-[#0F2A4A]">توقيع المدير</span>
             <span className="text-[9.5px] text-[#64748B]">الخاتم والتوقيع</span>
           </div>
@@ -315,7 +315,8 @@ export const CaisseReportSheet: React.FC<CaisseReportSheetProps> = ({
       {/* Legal Footer */}
       <div
         dir="ltr"
-        className="official-print-footer pointer-events-none absolute bottom-0 left-0 right-0 z-20 mx-auto box-border flex flex-col items-center justify-center text-center text-[#0B3D91] font-normal font-[Arial,Helvetica,sans-serif] bg-gradient-to-b from-[#fcd79e] via-[#ffdda4] to-[#ffe49e] h-[8.8%] min-h-[64px] px-[3mm] py-[2mm] text-[11px] leading-[1.35] print:w-[190mm] print:max-w-[190mm] print:px-[3mm] print:py-[2mm] print:text-[11px] print:font-normal print:text-[#0B3D91] print:leading-[1.35]"
+        className="print-footer official-print-footer pointer-events-none absolute bottom-0 left-0 right-0 z-20 mx-auto box-border flex flex-col items-center justify-center text-center text-[#0B3D91] font-normal font-[Arial,Helvetica,sans-serif] h-[8.8%] min-h-[64px] px-[3mm] py-[2mm] text-[11px] leading-[1.35] print:w-[190mm] print:max-w-[190mm] print:px-[3mm] print:py-[2mm] print:text-[11px] print:font-normal print:text-[#0B3D91] print:leading-[1.35]"
+        style={{ backgroundColor: 'transparent' }}
       >
         <OfficialFooterText info={company} />
       </div>

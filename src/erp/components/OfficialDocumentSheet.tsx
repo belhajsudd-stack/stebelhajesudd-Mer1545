@@ -114,25 +114,52 @@ function splitProductDesignationAndVariant(
   };
 }
 
-export const DOCUMENT_ROWS_PER_PAGE = 17;
+export const DOCUMENT_ROWS_PER_PAGE = 19;
+const CONTINUATION_ROWS_PER_PAGE = 23;
+const LAST_PAGE_MAX_SINGLE = 13;
+const LAST_PAGE_MAX_MULTI = 16;
 
 /**
- * Split document line items across A4 pages with a fixed maximum of 17 rows per page:
- * - Page 1: rows 1–17
- * - Page 2: rows 18–34
- * - Page 3: rows 35–51, etc.
- * Each row stays intact on a single page.
+ * Smart A4 pagination up to the golden wave footer limit:
+ * - Non-last Page 1 (with client box): up to 19 rows
+ * - Non-last continuation pages (no client box): up to 23 rows
+ * - Last page (with TVA recap + Totals + Arrêté + signature):
+ *   up to 13 rows if single page, up to 16 rows if continuation page.
+ * Each row stays intact on a single page (never split).
  */
 export function paginateDocumentItems(
   items: ResolvedDocumentItem[],
   _hasMissingPrices = false
 ): ResolvedDocumentItem[][] {
   if (items.length === 0) return [[]];
+  if (items.length <= LAST_PAGE_MAX_SINGLE) {
+    return [items];
+  }
 
   const pages: ResolvedDocumentItem[][] = [];
-  for (let i = 0; i < items.length; i += DOCUMENT_ROWS_PER_PAGE) {
-    pages.push(items.slice(i, i + DOCUMENT_ROWS_PER_PAGE));
+  let cursor = 0;
+
+  while (cursor < items.length) {
+    const remaining = items.length - cursor;
+    const isFirst = pages.length === 0;
+    const lastCap = isFirst ? LAST_PAGE_MAX_SINGLE : LAST_PAGE_MAX_MULTI;
+    const fullCap = isFirst ? DOCUMENT_ROWS_PER_PAGE : CONTINUATION_ROWS_PER_PAGE;
+
+    if (remaining <= lastCap) {
+      pages.push(items.slice(cursor));
+      break;
+    }
+
+    if (remaining <= fullCap) {
+      // Leave at least 1 row for the final page so totals + signature sit cleanly above the golden wave
+      pages.push(items.slice(cursor, cursor + Math.max(1, remaining - 1)));
+      cursor += Math.max(1, remaining - 1);
+    } else {
+      pages.push(items.slice(cursor, cursor + fullCap));
+      cursor += fullCap;
+    }
   }
+
   return pages;
 }
 
@@ -238,7 +265,7 @@ export const OfficialDocumentSheet: React.FC<OfficialDocumentSheetProps> = ({
   return (
     <div
       dir="ltr"
-      className={`print-only-sheet print-only-a4 relative mx-auto w-full bg-white text-[#111827] border border-[#CBD5E1] rounded-lg shadow-sm overflow-hidden aspect-[1240/1754] ${
+      className={`print-only-sheet print-only-a4 print-page relative mx-auto w-full bg-white text-[#111827] border border-[#CBD5E1] rounded-lg shadow-sm overflow-hidden aspect-[1240/1754] ${
         compactPreview ? 'max-w-[520px] text-[9.5px]' : 'max-w-[780px] text-[14px]'
       } print:w-[190mm] print:h-[277mm] print:max-w-[190mm] print:aspect-auto print:border-0 print:rounded-none print:shadow-none`}
     >
@@ -263,35 +290,35 @@ export const OfficialDocumentSheet: React.FC<OfficialDocumentSheetProps> = ({
         />
       </div>
 
-      {/* Content area positioned cleanly below top wave on ALL pages */}
+      {/* Content area positioned strictly between official header and golden footer wave */}
       <div
-        className={`absolute top-[16%] left-[4%] right-[4%] z-10 flex flex-col justify-start ${
-          isLastPage && displayedItems.length >= 13 ? 'bottom-[9.8%]' : 'bottom-[13.5%]'
+        className={`print-content absolute top-[16%] left-[4%] right-[4%] z-10 flex flex-col justify-start ${
+          isLastPage ? 'bottom-[14.2%]' : 'bottom-[15%]'
         }`}
       >
         {isFirstPage ? (
           /* Page 1: Document N° | Agadir, Le | Page 1 / Y */
           <div
-            className={`grid grid-cols-12 items-stretch ${
+            className={`print-header-info grid grid-cols-12 items-stretch ${
               compactPreview ? 'mt-[2px] gap-1.5' : 'mt-[6px] gap-2'
             }`}
           >
             <div
-              className={`col-span-5 rounded-sm border border-[#0B3D91] bg-white px-2 text-center font-bold text-[#0F2A4A] tabular-nums whitespace-nowrap flex items-center justify-center ${
+              className={`col-span-5 rounded-sm border border-[#0B3D91] bg-transparent px-2 text-center font-bold text-[#0F2A4A] tabular-nums whitespace-nowrap flex items-center justify-center ${
                 compactPreview ? 'py-[1.5px] text-[7.5px] leading-[1.25]' : 'py-[3px] text-[13px] leading-[1.3]'
               }`}
             >
               {docTitle} N° : {formattedNumber}
             </div>
             <div
-              className={`col-span-4 rounded-sm border border-[#0B3D91] bg-white px-2 text-center font-bold text-[#0F2A4A] tabular-nums whitespace-nowrap flex items-center justify-center ${
+              className={`col-span-4 rounded-sm border border-[#0B3D91] bg-transparent px-2 text-center font-bold text-[#0F2A4A] tabular-nums whitespace-nowrap flex items-center justify-center ${
                 compactPreview ? 'py-[1.5px] text-[7.5px] leading-[1.25]' : 'py-[3px] text-[13px] leading-[1.3]'
               }`}
             >
               Agadir, Le : {formattedDate}
             </div>
             <div
-              className={`col-span-3 rounded-sm border border-[#0B3D91] bg-white px-2 text-center font-bold text-[#0F2A4A] tabular-nums whitespace-nowrap flex items-center justify-center ${
+              className={`col-span-3 rounded-sm border border-[#0B3D91] bg-transparent px-2 text-center font-bold text-[#0F2A4A] tabular-nums whitespace-nowrap flex items-center justify-center ${
                 compactPreview ? 'py-[1.5px] text-[7.5px] leading-[1.25]' : 'py-[3px] text-[13px] leading-[1.3]'
               }`}
             >
@@ -300,9 +327,9 @@ export const OfficialDocumentSheet: React.FC<OfficialDocumentSheetProps> = ({
           </div>
         ) : (
           /* Pages 2+: ONLY "Page X / Y" at top right */
-          <div className={`flex justify-end ${compactPreview ? 'mb-1' : 'mb-2'}`}>
+          <div className={`print-header-info flex justify-end ${compactPreview ? 'mb-1' : 'mb-2'}`}>
             <div
-              className={`rounded-sm border border-[#0B3D91] bg-white px-3 text-center font-bold text-[#0F2A4A] tabular-nums whitespace-nowrap flex items-center justify-center ${
+              className={`rounded-sm border border-[#0B3D91] bg-transparent px-3 text-center font-bold text-[#0F2A4A] tabular-nums whitespace-nowrap flex items-center justify-center ${
                 compactPreview ? 'py-[1.5px] text-[7.5px] leading-[1.25]' : 'py-[3px] text-[13px] leading-[1.3]'
               }`}
             >
@@ -630,18 +657,17 @@ export const OfficialDocumentSheet: React.FC<OfficialDocumentSheetProps> = ({
         )}
       </div>
 
-      {/* Dynamic Legal Footer — ONLY on the LAST page (3 forced lines, 11px, #0B3D91, exact bold keywords) */}
-      {isLastPage && (
-        <div
-          className={`official-print-footer pointer-events-none absolute bottom-0 left-0 right-0 z-20 mx-auto box-border flex flex-col items-center justify-center text-center text-[#0B3D91] font-normal font-[Arial,Helvetica,sans-serif] bg-gradient-to-b from-[#fcd79e] via-[#ffdda4] to-[#ffe49e] ${
-            compactPreview
-              ? 'h-[8.8%] min-h-[42px] px-1.5 py-1 text-[7.2px] leading-[1.35]'
-              : 'h-[8.8%] min-h-[64px] px-[3mm] py-[2mm] text-[11px] leading-[1.35]'
-          } print:w-[190mm] print:max-w-[190mm] print:px-[3mm] print:py-[2mm] print:text-[11px] print:font-normal print:text-[#0B3D91] print:leading-[1.35]`}
-        >
-          <OfficialFooterText info={company} />
-        </div>
-      )}
+      {/* Official Legal Footer over golden wave image — on EVERY page */}
+      <div
+        className={`print-footer official-print-footer pointer-events-none absolute bottom-0 left-0 right-0 z-20 mx-auto box-border flex flex-col items-center justify-center text-center text-[#0B3D91] font-normal font-[Arial,Helvetica,sans-serif] ${
+          compactPreview
+            ? 'h-[8.8%] min-h-[42px] px-1.5 py-1 text-[7.2px] leading-[1.35]'
+            : 'h-[8.8%] min-h-[64px] px-[3mm] py-[2mm] text-[11px] leading-[1.35]'
+        } print:w-[190mm] print:max-w-[190mm] print:px-[3mm] print:py-[2mm] print:text-[11px] print:font-normal print:text-[#0B3D91] print:leading-[1.35]`}
+        style={{ backgroundColor: 'transparent' }}
+      >
+        <OfficialFooterText info={company} />
+      </div>
     </div>
   );
 };

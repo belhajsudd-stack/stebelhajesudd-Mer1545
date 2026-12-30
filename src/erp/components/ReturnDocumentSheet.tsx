@@ -4,14 +4,38 @@ import { EffectiveCompanyInfo, OFFICIAL_LETTERHEAD_URL } from '../utils/companyI
 import { OfficialFooterText } from './OfficialFooterText';
 import { amountToFrenchDH, formatAmount2, formatInvoiceDate } from '../utils/frenchNumbers';
 import { formatDocNumberDisplay } from '../utils/docCounters';
-import { DOCUMENT_ROWS_PER_PAGE } from './OfficialDocumentSheet';
+const RETURN_ROWS_FIRST_PAGE = 17;
+const RETURN_ROWS_CONT_PAGE = 21;
+const RETURN_LAST_MAX_SINGLE = 10;
+const RETURN_LAST_MAX_MULTI = 13;
 
 export function paginateReturnItems(items: ReturnItemLine[]): ReturnItemLine[][] {
   if (!items || items.length === 0) return [[]];
+  if (items.length <= RETURN_LAST_MAX_SINGLE) return [items];
+
   const pages: ReturnItemLine[][] = [];
-  for (let i = 0; i < items.length; i += DOCUMENT_ROWS_PER_PAGE) {
-    pages.push(items.slice(i, i + DOCUMENT_ROWS_PER_PAGE));
+  let idx = 0;
+
+  while (idx < items.length) {
+    const isFirst = pages.length === 0;
+    const remaining = items.length - idx;
+    const maxNonLast = isFirst ? RETURN_ROWS_FIRST_PAGE : RETURN_ROWS_CONT_PAGE;
+    const maxLast = isFirst ? RETURN_LAST_MAX_SINGLE : RETURN_LAST_MAX_MULTI;
+
+    if (remaining <= maxLast) {
+      pages.push(items.slice(idx));
+      break;
+    }
+
+    let take = maxNonLast;
+    if (remaining <= maxNonLast) {
+      // Split so totals + signatures fit on the next page without leaving it empty
+      take = Math.max(1, remaining - 1);
+    }
+    pages.push(items.slice(idx, idx + take));
+    idx += take;
   }
+
   return pages;
 }
 
@@ -100,7 +124,7 @@ export const ReturnDocumentSheet: React.FC<ReturnDocumentSheetProps> = ({
   return (
     <div
       dir="ltr"
-      className="print-only-sheet print-only-a4 relative mx-auto w-full max-w-[780px] bg-white text-[#111827] border border-[#CBD5E1] rounded-lg shadow-sm overflow-hidden aspect-[1240/1754] text-[13px] print:w-[190mm] print:h-[277mm] print:max-w-[190mm] print:aspect-auto print:border-0 print:rounded-none print:shadow-none"
+      className="print-only-sheet print-only-a4 print-page relative mx-auto w-full max-w-[780px] bg-white text-[#111827] border border-[#CBD5E1] rounded-lg shadow-sm overflow-hidden aspect-[1240/1754] text-[13px] print:w-[190mm] print:h-[277mm] print:max-w-[190mm] print:aspect-auto print:border-0 print:rounded-none print:shadow-none"
     >
       {/* Official STE BELHAJ SUD NEGOCES Letterhead on EVERY page */}
       <img
@@ -121,23 +145,21 @@ export const ReturnDocumentSheet: React.FC<ReturnDocumentSheetProps> = ({
         />
       </div>
 
-      {/* Main content area */}
+      {/* Main content area strictly above golden wave footer */}
       <div
-        className={`absolute top-[16%] left-[4%] right-[4%] z-10 flex flex-col justify-start ${
-          isLastPage && itemsOverride.length >= 13 ? 'bottom-[9.8%]' : 'bottom-[12.5%]'
-        }`}
+        className="print-content absolute top-[16%] bottom-[15%] left-[4%] right-[4%] z-10 flex flex-col justify-start"
       >
         {isFirstPage ? (
           <>
             {/* Top title row */}
-            <div className="grid grid-cols-12 items-stretch gap-2 mt-[6px]">
-              <div className="col-span-6 rounded-sm border border-[#0B3D91] bg-white px-2.5 py-[4px] text-center font-extrabold text-[#0F2A4A] tabular-nums whitespace-nowrap flex items-center justify-center text-[13px]">
+            <div className="print-header-info grid grid-cols-12 items-stretch gap-2 mt-[6px]">
+              <div className="col-span-6 rounded-sm border border-[#0B3D91] bg-transparent px-2.5 py-[4px] text-center font-extrabold text-[#0F2A4A] tabular-nums whitespace-nowrap flex items-center justify-center text-[13px]">
                 BON DE RETOUR N° : {formattedNumber}
               </div>
-              <div className="col-span-3 rounded-sm border border-[#0B3D91] bg-white px-2 py-[4px] text-center font-bold text-[#0F2A4A] tabular-nums whitespace-nowrap flex items-center justify-center text-[12.5px]">
+              <div className="col-span-3 rounded-sm border border-[#0B3D91] bg-transparent px-2 py-[4px] text-center font-bold text-[#0F2A4A] tabular-nums whitespace-nowrap flex items-center justify-center text-[12.5px]">
                 Date : {formattedDate}
               </div>
-              <div className="col-span-3 rounded-sm border border-[#0B3D91] bg-white px-2 py-[4px] text-center font-bold text-[#0F2A4A] tabular-nums whitespace-nowrap flex items-center justify-center text-[12.5px]">
+              <div className="col-span-3 rounded-sm border border-[#0B3D91] bg-transparent px-2 py-[4px] text-center font-bold text-[#0F2A4A] tabular-nums whitespace-nowrap flex items-center justify-center text-[12.5px]">
                 Page {pageNumber} / {totalPages}
               </div>
             </div>
@@ -313,8 +335,8 @@ export const ReturnDocumentSheet: React.FC<ReturnDocumentSheetProps> = ({
             </div>
 
             {/* Two signature zones */}
-            <div className="grid grid-cols-2 gap-4 pt-1">
-              <div className="rounded-sm border border-[#94A3B8] bg-white/90 h-[66px] px-3 py-1.5 flex flex-col justify-between">
+            <div className="print-signatures grid grid-cols-2 gap-4 pt-1 mb-5">
+              <div className="signature-box rounded-sm border border-[#94A3B8] bg-transparent h-[66px] px-3 py-1.5 flex flex-col justify-between">
                 <span className="text-[11px] font-bold text-[#0F2A4A] text-center">
                   Signature {partyLabel}
                 </span>
@@ -322,7 +344,7 @@ export const ReturnDocumentSheet: React.FC<ReturnDocumentSheetProps> = ({
                   Cachet &amp; Signature
                 </span>
               </div>
-              <div className="rounded-sm border border-[#94A3B8] bg-white/90 h-[66px] px-3 py-1.5 flex flex-col justify-between">
+              <div className="signature-box rounded-sm border border-[#94A3B8] bg-transparent h-[66px] px-3 py-1.5 flex flex-col justify-between">
                 <span className="text-[11px] font-bold text-[#0F2A4A] text-center">
                   Signature STE BELHAJ SUD
                 </span>
@@ -335,12 +357,13 @@ export const ReturnDocumentSheet: React.FC<ReturnDocumentSheetProps> = ({
         )}
       </div>
 
-      {/* Dynamic Legal Footer — strictly on the LAST page */}
-      {isLastPage && (
-        <div className="official-print-footer pointer-events-none absolute bottom-0 left-0 right-0 z-20 mx-auto box-border flex flex-col items-center justify-center text-center text-[#0B3D91] font-normal font-[Arial,Helvetica,sans-serif] bg-gradient-to-b from-[#fcd79e] via-[#ffdda4] to-[#ffe49e] h-[8.8%] min-h-[64px] px-[3mm] py-[2mm] text-[11px] leading-[1.35] print:w-[190mm] print:max-w-[190mm] print:px-[3mm] print:py-[2mm] print:text-[11px] print:font-normal print:text-[#0B3D91] print:leading-[1.35]">
-          <OfficialFooterText info={company} />
-        </div>
-      )}
+      {/* Official Legal Footer — on EVERY page */}
+      <div
+        className="print-footer official-print-footer pointer-events-none absolute bottom-0 left-0 right-0 z-20 mx-auto box-border flex flex-col items-center justify-center text-center text-[#0B3D91] font-normal font-[Arial,Helvetica,sans-serif] h-[8.8%] min-h-[64px] px-[3mm] py-[2mm] text-[11px] leading-[1.35] print:w-[190mm] print:max-w-[190mm] print:px-[3mm] print:py-[2mm] print:text-[11px] print:font-normal print:text-[#0B3D91] print:leading-[1.35]"
+        style={{ backgroundColor: 'transparent' }}
+      >
+        <OfficialFooterText info={company} />
+      </div>
     </div>
   );
 };

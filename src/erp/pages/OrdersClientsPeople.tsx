@@ -16,6 +16,7 @@ import {
   MessageCircle,
   Eye,
   Search,
+  Printer,
 } from 'lucide-react';
 import { useApp } from '../store';
 import {
@@ -36,6 +37,8 @@ import { DiscardConfirmDialog, ModalCloseButton, ModalPortal } from '../componen
 import { ClientFormModal } from '../components/ClientFormModal';
 import { ClientDeleteConfirmModal } from '../components/ClientDeleteConfirmModal';
 import { ClientDetailModal } from '../components/ClientDetailModal';
+import { PrintLayout, PrintLayoutSheet, paginatePrintRows } from '../components/PrintLayout';
+import { getCompanyInfo } from '../utils/companyInfo';
 import { WorkerFormModal } from '../components/WorkerFormModal';
 import { WorkerDeleteConfirmModal } from '../components/WorkerDeleteConfirmModal';
 import { WorkerDetailModal } from '../components/WorkerDetailModal';
@@ -304,6 +307,7 @@ export const ClientsPage: React.FC = () => {
   const [detailClientId, setDetailClientId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Client | null>(null);
   const [highlightedClientId, setHighlightedClientId] = useState<string | null>(null);
+  const [printingClient, setPrintingClient] = useState<Client | null>(null);
   const clientRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   const detailClient = detailClientId
@@ -638,6 +642,18 @@ export const ClientsPage: React.FC = () => {
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
+                        setPrintingClient(c);
+                      }}
+                      title={t('Imprimer', 'طباعة', 'Print')}
+                      aria-label={`Imprimer ${c.name}`}
+                      className="p-1.5 rounded-[9px] bg-[#0F2A4A]/[0.07] hover:bg-[#0F2A4A] text-[#0F2A4A] dark:text-white hover:text-white transition-colors cursor-pointer"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
                         setFormModal({ mode: 'edit', client: c });
                       }}
                       title="Modifier"
@@ -702,6 +718,130 @@ export const ClientsPage: React.FC = () => {
         onCancel={() => setDeleteTarget(null)}
         onConfirmDelete={handleConfirmDeleteClient}
       />
+
+      {/* Unified Official A4 PrintLayout — Fiche Client */}
+      {printingClient && (() => {
+        const company = getCompanyInfo(state.settings);
+        const history = Array.isArray(printingClient.history) ? printingClient.history : [];
+        const historyPages = paginatePrintRows(history, {
+          firstPageBudget: 430,
+          contPageBudget: 620,
+          signaturesHeight: 74,
+          estimateRowHeight: (h) => 12 + Math.max(1, Math.ceil((h.summary || '').length / 46)) * 13,
+        });
+        const totalPages = historyPages.length;
+        const printDate = new Date().toLocaleDateString('fr-FR');
+        return (
+          <PrintLayout
+            isOpen={Boolean(printingClient)}
+            onClose={() => setPrintingClient(null)}
+            title={`Fiche Client — ${printingClient.name}`}
+            pageCountLabel={`${totalPages} page${totalPages > 1 ? 's' : ''} A4`}
+            printButtonLabel={t('Imprimer / PDF', 'طباعة / PDF', 'Print / PDF')}
+          >
+            {historyPages.map((pg, idx) => (
+              <PrintLayoutSheet
+                key={`client-print-${printingClient.id}-p${idx + 1}`}
+                company={company}
+                pageNumber={idx + 1}
+                totalPages={totalPages}
+                headerLeft={`Fiche Client — ${printingClient.name}`}
+                headerCenter={`Agadir, Le : ${printDate}`}
+                title={idx === 0 ? 'Fiche Client · بطاقة العميل' : undefined}
+                subtitle={idx === 0 ? `${printingClient.name} · ${printingClient.type}` : undefined}
+                showSignatures={pg.showSignatures}
+                leftSignatureLabel="Signature Client · توقيع العميل"
+              >
+                <div className="space-y-3" style={{ color: '#000000' }}>
+                  {idx === 0 && (
+                    <>
+                      <div className="grid grid-cols-2 gap-2.5 text-[11px] leading-[1.3]">
+                        <div className="rounded-md border border-[#94A3B8] px-3 py-2 space-y-1">
+                          <div><strong>Nom / الاسم :</strong> {printingClient.name}</div>
+                          <div><strong>Type :</strong> {printingClient.type}</div>
+                          <div><strong>Ville :</strong> {printingClient.city || '—'}</div>
+                          <div><strong>Adresse :</strong> {printingClient.address || '—'}</div>
+                        </div>
+                        <div className="rounded-md border border-[#94A3B8] px-3 py-2 space-y-1 tabular-nums">
+                          <div><strong>Tél :</strong> {printingClient.phone || '—'}</div>
+                          <div><strong>WhatsApp :</strong> {printingClient.whatsapp || printingClient.phone || '—'}</div>
+                          <div><strong>ICE :</strong> {printingClient.ice || '—'}</div>
+                          <div><strong>Email :</strong> {printingClient.email || '—'}</div>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-4 gap-2 text-center text-[10.5px] leading-[1.25] tabular-nums">
+                        <div className="rounded-md border border-[#94A3B8] px-2 py-1.5" style={{ backgroundColor: '#EEF4FC' }}>
+                          <div className="font-bold">Total Achats</div>
+                          <div className="text-[12.5px] font-black mt-0.5">{formatMAD(printingClient.totalSpent)}</div>
+                        </div>
+                        <div className="rounded-md border border-[#94A3B8] px-2 py-1.5" style={{ backgroundColor: '#F8FAFD' }}>
+                          <div className="font-bold">Nb Achats</div>
+                          <div className="text-[12.5px] font-black mt-0.5">{printingClient.purchasesCount}</div>
+                        </div>
+                        <div className="rounded-md border border-[#94A3B8] px-2 py-1.5" style={{ backgroundColor: '#FFF4E8' }}>
+                          <div className="font-bold">Dette Actuelle</div>
+                          <div className="text-[12.5px] font-black mt-0.5">{formatMAD(printingClient.debt)}</div>
+                        </div>
+                        <div className="rounded-md border border-[#94A3B8] px-2 py-1.5" style={{ backgroundColor: '#ECFDF5' }}>
+                          <div className="font-bold">Plafond / Points</div>
+                          <div className="text-[11.5px] font-black mt-0.5">
+                            {formatMAD(printingClient.creditLimit)} · {printingClient.loyaltyPoints} pts
+                          </div>
+                        </div>
+                      </div>
+
+                      {printingClient.notes && (
+                        <div className="rounded-md border border-[#94A3B8] px-3 py-1.5 text-[10.5px] leading-[1.3]">
+                          <strong>Notes :</strong> {printingClient.notes}
+                        </div>
+                      )}
+                    </>
+                  )}
+
+                  {(pg.rows.length > 0 || idx === 0) && (
+                    <div>
+                      <div className="text-[11px] font-bold mb-1">
+                        Historique des opérations · سجل المعاملات{idx > 0 ? ' (suite)' : ''}
+                      </div>
+                      <table className="w-full border-collapse text-[10px] leading-[1.25]" style={{ color: '#000000' }}>
+                        <thead>
+                          <tr style={{ backgroundColor: '#F1F5F9' }}>
+                            <th className="border border-[#94A3B8] px-2 py-[3px] text-start font-bold w-24">Date</th>
+                            <th className="border border-[#94A3B8] px-2 py-[3px] text-start font-bold">Opération</th>
+                            <th className="border border-[#94A3B8] px-2 py-[3px] text-end font-bold w-24">Montant</th>
+                            <th className="border border-[#94A3B8] px-2 py-[3px] text-center font-bold w-20">Statut</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {pg.rows.length === 0 ? (
+                            <tr>
+                              <td colSpan={4} className="border border-[#94A3B8] px-2 py-2 text-center">
+                                Aucune opération enregistrée
+                              </td>
+                            </tr>
+                          ) : (
+                            pg.rows.map((h, rIdx) => (
+                              <tr key={`${h.date}-${rIdx}`} className="break-inside-avoid">
+                                <td className="border border-[#94A3B8] px-2 py-[3px] tabular-nums whitespace-nowrap">{h.date}</td>
+                                <td className="border border-[#94A3B8] px-2 py-[3px]">{h.summary}</td>
+                                <td className="border border-[#94A3B8] px-2 py-[3px] text-end tabular-nums font-bold whitespace-nowrap">
+                                  {formatMAD(h.amount)}
+                                </td>
+                                <td className="border border-[#94A3B8] px-2 py-[3px] text-center font-semibold">{h.status}</td>
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              </PrintLayoutSheet>
+            ))}
+          </PrintLayout>
+        );
+      })()}
     </div>
   );
 };

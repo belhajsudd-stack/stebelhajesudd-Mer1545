@@ -45,6 +45,7 @@ import {
 } from '../utils/promoPricing';
 import { getCompanyInfo } from '../utils/companyInfo';
 import { PrintableTargetItem, TargetReportSheet } from './TargetReportSheet';
+import { PrintLayout } from './PrintLayout';
 
 const ALL_TEAM_ID = '__ALL__';
 const ALL_TEAM_LABEL = 'الكل / الفريق كامل';
@@ -651,77 +652,7 @@ export const TargetsView: React.FC = () => {
   const [printingItems, setPrintingItems] = useState<PrintableTargetItem[] | null>(
     null
   );
-  const printAreaRef = useRef<HTMLDivElement | null>(null);
   const company = useMemo(() => getCompanyInfo(state.settings), [state.settings]);
-
-  useEffect(() => {
-    if (!printingItems || printingItems.length === 0) {
-      document.body.classList.remove('mx-printing-modal', 'format-a4', 'orient-portrait');
-      return;
-    }
-
-    document.body.classList.add('mx-printing-modal', 'format-a4', 'orient-portrait');
-
-    let cancelled = false;
-    let printed = false;
-    let timerId: number | null = null;
-    const listeners: Array<{ img: HTMLImageElement; handler: () => void }> = [];
-
-    const handleAfterPrint = () => {
-      if (!cancelled) setPrintingItems(null);
-    };
-    window.addEventListener('afterprint', handleAfterPrint);
-
-    const triggerPrint = () => {
-      if (cancelled || printed) return;
-      const el = printAreaRef.current;
-      if (!el) return;
-      const rect = el.getBoundingClientRect();
-      if (rect.width === 0 || rect.height === 0 || el.innerText.trim().length === 0) {
-        return;
-      }
-      printed = true;
-      try {
-        window.print();
-      } catch {
-        // ignore print errors in sandboxed frames
-      }
-    };
-
-    const container = printAreaRef.current;
-    const imgs = container ? Array.from(container.querySelectorAll('img')) : [];
-    const pendingImgs = imgs.filter((img) => !img.complete);
-
-    if (pendingImgs.length > 0) {
-      let remaining = pendingImgs.length;
-      const onDone = () => {
-        remaining -= 1;
-        if (remaining <= 0 && !cancelled) {
-          if (timerId !== null) window.clearTimeout(timerId);
-          timerId = window.setTimeout(triggerPrint, 500);
-        }
-      };
-      pendingImgs.forEach((img) => {
-        img.addEventListener('load', onDone, { once: true });
-        img.addEventListener('error', onDone, { once: true });
-        listeners.push({ img, handler: onDone });
-      });
-      timerId = window.setTimeout(triggerPrint, 1800);
-    } else {
-      timerId = window.setTimeout(triggerPrint, 500);
-    }
-
-    return () => {
-      cancelled = true;
-      document.body.classList.remove('mx-printing-modal', 'format-a4', 'orient-portrait');
-      window.removeEventListener('afterprint', handleAfterPrint);
-      if (timerId !== null) window.clearTimeout(timerId);
-      listeners.forEach(({ img, handler }) => {
-        img.removeEventListener('load', handler);
-        img.removeEventListener('error', handler);
-      });
-    };
-  }, [printingItems]);
 
   const visibleTargets = useMemo(() => {
     const base =
@@ -2095,62 +2026,28 @@ export const TargetsView: React.FC = () => {
         onConfirm={handleConfirmDelete}
       />
 
-      {/* Clean Full-Screen A4 Print Portal (single or all objectives, 1 per A4 page) */}
-      {printingItems && printingItems.length > 0 && (
-        <ModalPortal
-          onClose={() => setPrintingItems(null)}
-          zIndexClass="z-[140]"
-          ariaLabel="طباعة تقرير الهدف"
-          overlayClassName="mx-print-portal bg-white flex flex-col items-center overflow-y-auto print:static print:inset-auto print:bg-white print:p-0 print:block"
-        >
-          <div className="no-print sticky top-0 z-20 w-full bg-[#0F2A4A] text-white px-4 py-2.5 flex items-center justify-between shadow">
-            <span className="text-xs sm:text-sm font-bold">
-              {printingItems.length === 1
-                ? `تقرير الهدف — ${printingItems[0].title}`
-                : `طباعة كل الأهداف (${printingItems.length} صفحات A4)`}
-            </span>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  const el = printAreaRef.current;
-                  if (!el || el.getBoundingClientRect().height === 0 || !el.innerText.trim()) {
-                    return;
-                  }
-                  window.print();
-                }}
-                className="px-3.5 py-1.5 rounded-lg bg-[#FF7A00] hover:brightness-95 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                <span>طباعة / PDF</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setPrintingItems(null)}
-                className="px-3.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-bold cursor-pointer"
-              >
-                العودة للأهداف
-              </button>
-            </div>
-          </div>
-
-          <div
-            ref={printAreaRef}
-            onClick={(e) => e.stopPropagation()}
-            className="print-area w-full py-4 px-2 space-y-6 flex flex-col items-center bg-slate-100/70 print:bg-white print:p-0 print:space-y-0"
-          >
-            {printingItems.map((item, idx) => (
-              <TargetReportSheet
-                key={item.id}
-                item={item}
-                company={company}
-                pageIndex={idx}
-                totalPages={printingItems.length}
-              />
-            ))}
-          </div>
-        </ModalPortal>
-      )}
+      {/* Unified Official A4 PrintLayout (exact Documents model) */}
+      <PrintLayout
+        isOpen={Boolean(printingItems && printingItems.length > 0)}
+        onClose={() => setPrintingItems(null)}
+        title={
+          printingItems && printingItems.length === 1
+            ? `تقرير الهدف — ${printingItems[0].title}`
+            : `طباعة كل الأهداف (${printingItems?.length || 0} صفحات A4)`
+        }
+        printButtonLabel="طباعة / PDF"
+        backButtonLabel="العودة للأهداف"
+      >
+        {(printingItems || []).map((item, idx) => (
+          <TargetReportSheet
+            key={item.id}
+            item={item}
+            company={company}
+            pageIndex={idx}
+            totalPages={printingItems?.length || 1}
+          />
+        ))}
+      </PrintLayout>
     </div>
   );
 };

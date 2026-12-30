@@ -58,7 +58,7 @@ export const TargetReportSheet: React.FC<TargetReportSheetProps> = ({
   return (
     <div
       dir="rtl"
-      className="print-only-sheet print-only-a4 relative mx-auto w-full max-w-[780px] bg-white border border-[#CBD5E1] rounded-lg shadow-sm overflow-hidden aspect-[1240/1754] print:w-[190mm] print:h-[277mm] print:max-w-[190mm] print:aspect-auto print:border-0 print:rounded-none print:shadow-none print:break-after-page last:print:break-after-auto"
+      className="print-only-sheet print-only-a4 print-page relative mx-auto w-full max-w-[780px] bg-white border border-[#CBD5E1] rounded-lg shadow-sm overflow-hidden aspect-[1240/1754] print:w-[190mm] print:h-[277mm] print:max-w-[190mm] print:aspect-auto print:border-0 print:rounded-none print:shadow-none print:break-after-page last:print:break-after-auto"
       style={{
         fontFamily: 'Cairo, Arial, Helvetica, sans-serif',
         backgroundColor: '#FFFFFF',
@@ -73,10 +73,10 @@ export const TargetReportSheet: React.FC<TargetReportSheetProps> = ({
         style={{ zIndex: 0 }}
       />
 
-      {/* Clean white center mask + faint watermark behind all text */}
+      {/* Clean white center mask + faint watermark strictly behind middle text (exposes golden wave!) */}
       <div
         aria-hidden="true"
-        className="pointer-events-none select-none absolute top-[15.6%] bottom-[10.5%] left-0 right-0 flex items-center justify-center overflow-hidden"
+        className="pointer-events-none select-none absolute top-[15.6%] bottom-[24.2%] left-0 right-0 flex items-center justify-center overflow-hidden"
         style={{ backgroundColor: '#FFFFFF', zIndex: 1 }}
       >
         <img
@@ -87,19 +87,19 @@ export const TargetReportSheet: React.FC<TargetReportSheetProps> = ({
         />
       </div>
 
-      {/* Main Content strictly between header wave and official footer, above watermark */}
+      {/* Main Content strictly between header wave and top edge of golden footer wave */}
       <div
-        className="absolute top-[16.2%] bottom-[9.8%] left-[5%] right-[5%] flex flex-col justify-between gap-2.5"
+        className="print-content absolute top-[16%] bottom-[15%] left-[5%] right-[5%] flex flex-col justify-start gap-4"
         style={{
           zIndex: 10,
           color: '#000000',
           backgroundColor: 'transparent',
-          padding: '10px 6px 14px 6px',
+          padding: '6px 4px 0 4px',
         }}
       >
         <div className="space-y-2.5" style={{ position: 'relative', zIndex: 10, color: '#000000' }}>
           {/* Title Banner */}
-          <div className="text-center border-b-2 border-[#FF7A00] pb-2">
+          <div className="print-header-info text-center border-b-2 border-[#FF7A00] pb-2" style={{ background: 'transparent' }}>
             <h1
               className="font-extrabold leading-tight"
               style={{
@@ -355,14 +355,14 @@ export const TargetReportSheet: React.FC<TargetReportSheetProps> = ({
           </div>
         </div>
 
-        {/* Signatures Zone */}
+        {/* Signatures Zone — transparent thin borders, >10mm above footer */}
         <div
-          className="grid grid-cols-2 gap-5 pt-3 border-t border-dashed border-[#94A3B8]"
-          style={{ position: 'relative', zIndex: 10, color: '#000000' }}
+          className="print-signatures grid grid-cols-2 gap-5 pt-2.5 border-t border-dashed border-[#94A3B8]"
+          style={{ position: 'relative', zIndex: 10, color: '#000000', background: 'transparent' }}
         >
           <div
-            className="rounded-xl border border-[#94A3B8] px-4 pt-2.5 pb-12 text-center"
-            style={{ backgroundColor: 'rgba(255, 255, 255, 0.96)' }}
+            className="signature-box rounded-xl border border-[#94A3B8] px-4 pt-2 pb-10 text-center"
+            style={{ background: 'transparent' }}
           >
             <div className="text-xs font-bold" style={{ color: '#000000' }}>
               توقيع الموظف (Employé)
@@ -372,8 +372,8 @@ export const TargetReportSheet: React.FC<TargetReportSheetProps> = ({
             </div>
           </div>
           <div
-            className="rounded-xl border border-[#94A3B8] px-4 pt-2.5 pb-12 text-center"
-            style={{ backgroundColor: 'rgba(255, 255, 255, 0.96)' }}
+            className="signature-box rounded-xl border border-[#94A3B8] px-4 pt-2 pb-10 text-center"
+            style={{ background: 'transparent' }}
           >
             <div className="text-xs font-bold" style={{ color: '#000000' }}>
               توقيع المدير (Directeur)
@@ -385,10 +385,11 @@ export const TargetReportSheet: React.FC<TargetReportSheetProps> = ({
         </div>
       </div>
 
-      {/* Official STE BELHAJ SUD Footer */}
+      {/* Official STE BELHAJ SUD Footer over official golden wave image */}
       <div
-        className="official-print-footer pointer-events-none absolute bottom-0 left-0 right-0 z-20 mx-auto box-border flex flex-col items-center justify-center text-center text-[#0B3D91] font-normal font-[Arial,Helvetica,sans-serif] bg-gradient-to-b from-[#fcd79e] via-[#ffdda4] to-[#ffe49e] h-[8.8%] min-h-[64px] px-[3mm] py-[2mm] text-[11px] leading-[1.35] print:w-[190mm] print:max-w-[190mm] print:px-[3mm] print:py-[2mm] print:text-[11px] print:font-normal print:text-[#0B3D91] print:leading-[1.35]"
+        className="print-footer official-print-footer pointer-events-none absolute bottom-0 left-0 right-0 z-20 mx-auto box-border flex flex-col items-center justify-center text-center text-[#0B3D91] font-normal font-[Arial,Helvetica,sans-serif] h-[8.8%] min-h-[64px] px-[3mm] py-[2mm] text-[11px] leading-[1.35] print:w-[190mm] print:max-w-[190mm] print:px-[3mm] print:py-[2mm] print:text-[11px] print:font-normal print:text-[#0B3D91] print:leading-[1.35]"
         style={{
+          backgroundColor: 'transparent',
           WebkitPrintColorAdjust: 'exact',
           printColorAdjust: 'exact',
         }}
