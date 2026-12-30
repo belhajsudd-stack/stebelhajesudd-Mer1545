@@ -29,6 +29,7 @@ import { DeliveryView } from '../components/DeliveryView';
 import { ContractsView } from '../components/ContractsView';
 import { OffersView } from '../components/OffersView';
 import { TargetsView } from '../components/TargetsView';
+import { ReportsView } from '../components/ReportsView';
 
 /* ---------------- 15. DELIVERY & ZONES (Driver = Today Only, Zero Prices) ---------------- */
 export const DeliveryPage: React.FC = () => <DeliveryView />;
@@ -43,74 +44,7 @@ export const OffersPage: React.FC = () => <OffersView />;
 export const TargetsPage: React.FC = () => <TargetsView />;
 
 /* ---------------- 19. REPORTS ---------------- */
-export const ReportsPage: React.FC = () => {
-  const { state, exportReportExcel, t, language } = useApp();
-  const [period, setPeriod] = useState<'Semaine' | 'Mois' | 'Année'>('Mois');
-
-  const bestSellers = [...state.products].sort((a, b) => b.soldThisMonth - a.soldThisMonth).slice(0, 6);
-  const chartData = bestSellers.map((p) => ({ name: p.name.replace('MOTORXIA ', ''), vendus: p.soldThisMonth }));
-
-  return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-[28px] font-bold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">
-            {t('Rapports & Export', 'التقارير والتصدير', 'Reports & Export')}
-          </h1>
-          <p className="text-xs sm:text-sm text-[#777777]">
-            {t('Semaine / Mois / Année · Meilleures ventes · Export Excel & PDF', 'أسبوع / شهر / سنة · الأكثر مبيعًا · تصدير Excel و PDF', 'Week / Month / Year · Best sellers · Excel & PDF Export')}
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() =>
-              exportReportExcel(
-                bestSellers.map((p) => ({
-                  [t('Produit', 'المنتج', 'Product')]: p.name,
-                  [t('Taille', 'الحجم', 'Size')]: p.size,
-                  [t('Vendus', 'المباع', 'Sold')]: p.soldThisMonth,
-                  [t('CA_Estime_DH', 'الإيرادات_درهم', 'Est_Revenue_MAD')]: p.soldThisMonth * p.salePrice,
-                })),
-                `Rapport_${period}`
-              )
-            }
-            className="mx-btn-primary px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5"
-          >
-            <Download className="w-3.5 h-3.5" /> Excel (.xlsx)
-          </button>
-          <button onClick={() => window.print()} className="mx-btn-outline px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5">
-            <Printer className="w-3.5 h-3.5" /> {t('PDF / Imprimer', 'PDF / طباعة', 'PDF / Print')}
-          </button>
-        </div>
-      </div>
-
-      <div className="flex gap-2">
-        {(['Semaine', 'Mois', 'Année'] as const).map((p) => (
-          <button key={p} onClick={() => setPeriod(p)} className={`px-4 py-1.5 rounded-full text-xs font-semibold ${period === p ? 'mx-btn-primary' : 'bg-white border border-[#D6E2F0] text-[#000000]'}`}>
-            {translateTerm(p, language)}
-          </button>
-        ))}
-      </div>
-
-      <div className="mx-card p-5">
-        <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start mb-4">
-          {t(`Meilleures ventes (${period})`, `الأكثر مبيعًا (${translateTerm(period, language)})`, `Best Sellers (${translateTerm(period, language)})`)}
-        </h2>
-        <div className="h-64">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={chartData} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#E2EAF4" vertical={false} />
-              <XAxis dataKey="name" tick={{ fill: '#777777', fontSize: 11 }} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fill: '#777777', fontSize: 11 }} axisLine={false} tickLine={false} />
-              <Tooltip contentStyle={{ borderRadius: 12, border: '1px solid #D6E2F0' }} />
-              <Bar dataKey="vendus" name={t('Unités vendues', 'الوحدات المباعة', 'Units Sold')} fill="#FF7A00" radius={[8, 8, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-      </div>
-    </div>
-  );
-};
+export const ReportsPage: React.FC = () => <ReportsView />;
 
 /* ---------------- 20. PRICE REVIEW ---------------- */
 export const PriceReviewPage: React.FC = () => {
