@@ -41,7 +41,17 @@ import {
 import { AppProvider, useApp } from './erp/store';
 import { PageId } from './erp/types';
 import { getRoleLabel, getRoleShortLabel } from './erp/i18n';
-import { getFirstTaskPage } from './erp/utils/permissions';
+import {
+  canRoleDoAction,
+  getFirstAccessiblePageForRole,
+  resolveRoleIdForUser,
+} from './erp/utils/rolesStore';
+import {
+  CommercialDashboardView,
+  DriverDashboardView,
+  GuardDashboardView,
+  WarehouseDashboardView,
+} from './erp/components/RoleDashboards';
 import { LoginScreen } from './erp/components/LoginScreen';
 import { LanguageSwitcher } from './erp/components/LanguageSwitcher';
 import { MoroccanSidePattern } from './erp/components/Brand';
@@ -114,9 +124,14 @@ const ALL_NAV_ITEMS: NavEntry[] = [
   { id: 'advice', fr: 'Conseils Société', ar: 'نصائح الشركة', en: 'Business Advice', icon: Lightbulb, group: 'Système' },
 ];
 
-const PageRenderer: React.FC<{ page: PageId }> = ({ page }) => {
+const PageRenderer: React.FC<{ page: PageId; roleId: string }> = ({ page, roleId }) => {
   switch (page) {
-    case 'dashboard': return <DashboardPage />;
+    case 'dashboard':
+      if (roleId === 'driver') return <DriverDashboardView />;
+      if (roleId === 'worker') return <GuardDashboardView />;
+      if (roleId === 'warehouse') return <WarehouseDashboardView />;
+      if (roleId === 'commercial') return <CommercialDashboardView />;
+      return <DashboardPage />;
     case 'products': return <ProductsPage />;
     case 'stock': return <StockPage />;
     case 'sales': return <SalesPage />;
@@ -155,7 +170,9 @@ const ErpShell: React.FC = () => {
     activePage,
     setActivePage,
     canAccessPage,
-    taskPermissions,
+    rolesStore,
+    activeRoleName,
+    isOwner,
     logout,
     state,
     language,
@@ -246,16 +263,16 @@ const ErpShell: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [drawerOpen]);
 
-  // Immediately redirect if the Gérant revokes access to the current page
+  // Immediately redirect if the owner revokes access to the current page
   useEffect(() => {
     if (!currentUser) return;
     if (!canAccessPage(activePage)) {
-      const next = getFirstTaskPage(currentUser, taskPermissions) || 'notifications';
+      const next = getFirstAccessiblePageForRole(currentUser, rolesStore) || 'notifications';
       if (next !== activePage) {
         setActivePage(next);
       }
     }
-  }, [currentUser, activePage, taskPermissions, canAccessPage, setActivePage]);
+  }, [currentUser, activePage, rolesStore, canAccessPage, setActivePage]);
 
   if (!currentUser) {
     return (
@@ -358,7 +375,7 @@ const ErpShell: React.FC = () => {
           <div className="min-w-0">
             <div className="text-sm font-semibold text-white truncate">{currentUser.name}</div>
             <div className="text-xs text-white/70 truncate">
-              {getRoleLabel(currentUser.role, currentUser.roleLabel, language)}
+              {activeRoleName}
             </div>
           </div>
         </button>
@@ -462,12 +479,9 @@ const ErpShell: React.FC = () => {
                 userInitials || 'SB'
               )}
             </div>
-            <div className="hidden xl:flex flex-col leading-tight min-w-0">
-              <span className="text-[14px] font-semibold text-[#0F2A4A] truncate max-w-[160px]">
-                {currentUser.name}
-              </span>
-              <span className="text-[12px] text-[#64748B] truncate max-w-[160px]">
-                {getRoleShortLabel(currentUser.role, currentUser.roleLabel, language)}
+            <div className="hidden lg:flex flex-col leading-tight min-w-0">
+              <span className="text-[13px] font-semibold text-[#0F2A4A] truncate max-w-[300px]">
+                {t('Connecté', 'متصل', 'Connected')} : {currentUser.name} - {activeRoleName}
               </span>
             </div>
           </button>
@@ -580,7 +594,7 @@ const ErpShell: React.FC = () => {
       <div className="flex-1 flex flex-col min-w-0 w-full max-w-full overflow-x-hidden relative z-10 pt-[64px] lg:pt-[72px]">
         {/* Active Page Viewport */}
         <main className="flex-1 w-full max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 pb-24 lg:pb-10 min-w-0 space-y-4">
-          {currentUser.role !== 'owner' && !getFirstTaskPage(currentUser, taskPermissions) && (
+          {!isOwner && !getFirstAccessiblePageForRole(currentUser, rolesStore) && (
             <div className="mx-card p-5 border-2 border-[#FF7A00]/35 bg-[#FFF4E8]/70 dark:bg-[#FF7A00]/10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
               <div className="flex items-start gap-3">
                 <div className="w-10 h-10 rounded-xl bg-[#FF7A00] text-white flex items-center justify-center shrink-0">
@@ -612,7 +626,7 @@ const ErpShell: React.FC = () => {
               </button>
             </div>
           )}
-          <PageRenderer page={activePage} />
+          <PageRenderer page={activePage} roleId={resolveRoleIdForUser(currentUser, rolesStore)} />
         </main>
       </div>
 
@@ -639,7 +653,7 @@ const ErpShell: React.FC = () => {
       </nav>
 
       <HideNumbersMask />
-      <GlobalAiAssistant />
+      {canRoleDoAction(currentUser, 'ai', 'view', rolesStore) && <GlobalAiAssistant />}
       <GlobalQuickAddButton />
       <PrintModal />
       <ProfileModal

@@ -20,6 +20,10 @@ import {
 } from 'lucide-react';
 import { useApp } from '../store';
 import {
+  canRoleDoAction,
+  resolveRoleIdForUser,
+} from '../utils/rolesStore';
+import {
   Client,
   ClientPaymentPreference,
   ClientType,
@@ -287,6 +291,7 @@ export const ClientsPage: React.FC = () => {
     state,
     setState,
     currentUser,
+    rolesStore,
     canDo,
     logTaskActivity,
     focusTarget,
@@ -299,6 +304,11 @@ export const ClientsPage: React.FC = () => {
     t,
     language,
   } = useApp();
+  const activeRoleId = resolveRoleIdForUser(currentUser, rolesStore);
+  const isDriverOnly = activeRoleId === 'driver';
+  const isCommercialScoped = activeRoleId === 'commercial';
+  const canCreateClients = canRoleDoAction(currentUser, 'clients', 'create', rolesStore);
+  const canEditClients = canRoleDoAction(currentUser, 'clients', 'edit', rolesStore);
   const canDeleteClients = canDo('delete_records');
 
   const [search, setSearch] = useState('');
@@ -338,7 +348,7 @@ export const ClientsPage: React.FC = () => {
   }, [focusTarget, state.clients, clearFocusTarget]);
 
   const visibleClients = state.clients.filter((c) => {
-    const allowed = currentUser?.role === 'commercial' ? c.commercialId === currentUser.id : true;
+    const allowed = isCommercialScoped ? c.commercialId === currentUser?.id : true;
     if (!allowed) return false;
     if (typeFilter !== 'ALL' && c.type !== typeFilter) return false;
     const q = search.trim().toLowerCase();
@@ -447,20 +457,24 @@ export const ClientsPage: React.FC = () => {
             {t('Clients', 'العملاء', 'Clients')}
           </h1>
           <p className="text-xs sm:text-sm text-[#777777] dark:text-neutral-300">
-            {t(
-              'Fiches complètes, fidélité, plafonds crédit, dettes et historique',
-              'السجل، نقاط الولاء، الملاحظات وتقييم العميل',
-              'Complete profiles, loyalty, credit limits, debts and history'
-            )}
+            {isDriverOnly
+              ? t('Coordonnées de livraison (Nom, Téléphone, Adresse)', 'بيانات التوصيل فقط (الاسم، الهاتف، العنوان)', 'Delivery contacts only (Name, Phone, Address)')
+              : t(
+                  'Fiches complètes, fidélité, plafonds crédit, dettes et historique',
+                  'السجل، نقاط الولاء، الملاحظات وتقييم العميل',
+                  'Complete profiles, loyalty, credit limits, debts and history'
+                )}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setFormModal({ mode: 'create', client: null })}
-          className="mx-btn-primary px-4 py-2.5 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
-        >
-          <Plus className="w-4 h-4" /> {t('Nouveau client', 'عميل جديد', 'New Client')}
-        </button>
+        {canCreateClients && (
+          <button
+            type="button"
+            onClick={() => setFormModal({ mode: 'create', client: null })}
+            className="mx-btn-primary px-4 py-2.5 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" /> {t('Nouveau client', 'عميل جديد', 'New Client')}
+          </button>
+        )}
       </div>
 
       {/* Search + Type Filters */}
@@ -507,6 +521,25 @@ export const ClientsPage: React.FC = () => {
             const debtStatus = getDebtStatus(c.debt, c.creditLimit);
             const loyalty = getLoyaltyTier(c.loyaltyPoints);
             const waHref = getWhatsAppHref(c.whatsapp || c.phone, `Bonjour ${c.name}, `);
+            if (isDriverOnly) {
+              return (
+                <div
+                  key={c.id}
+                  className="mx-card p-4 space-y-2 min-w-0"
+                >
+                  <div className="text-[15px] font-bold text-[#0F2A4A] dark:text-white break-words">
+                    {c.name}
+                  </div>
+                  <div className="text-xs text-[#475569] flex items-center gap-1.5">
+                    <Phone className="w-3.5 h-3.5 text-[#FF7A00] shrink-0" />
+                    <span className="tabular-nums font-medium">{c.phone || '—'}</span>
+                  </div>
+                  <div className="text-xs text-[#475569] break-words">
+                    {c.city || '—'}{c.address ? ` — ${c.address}` : ''}
+                  </div>
+                </div>
+              );
+            }
             return (
               <div
                 key={c.id}
@@ -650,18 +683,20 @@ export const ClientsPage: React.FC = () => {
                     >
                       <Printer className="w-3.5 h-3.5" />
                     </button>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setFormModal({ mode: 'edit', client: c });
-                      }}
-                      title="Modifier"
-                      aria-label={`Modifier ${c.name}`}
-                      className="p-1.5 rounded-[9px] bg-[#FF7A00]/10 hover:bg-[#FF7A00] text-[#FF7A00] hover:text-white transition-colors cursor-pointer"
-                    >
-                      <Edit3 className="w-3.5 h-3.5" />
-                    </button>
+                    {canEditClients && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setFormModal({ mode: 'edit', client: c });
+                        }}
+                        title="Modifier"
+                        aria-label={`Modifier ${c.name}`}
+                        className="p-1.5 rounded-[9px] bg-[#FF7A00]/10 hover:bg-[#FF7A00] text-[#FF7A00] hover:text-white transition-colors cursor-pointer"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                     {canDeleteClients && (
                       <button
                         type="button"

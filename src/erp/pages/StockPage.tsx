@@ -23,6 +23,10 @@ import {
   Wallet,
 } from 'lucide-react';
 import { useApp } from '../store';
+import {
+  canRoleDoAction,
+  canSeePurchasePrice,
+} from '../utils/rolesStore';
 import { Product, ProductVariant, StockMovement, Supplier } from '../types';
 import { ProductImage, formatMAD, nowTimestamp, todayDate } from '../components/Brand';
 import { DiscardConfirmDialog, ModalCloseButton, ModalPortal } from '../components/ModalPortal';
@@ -231,6 +235,7 @@ export const StockPage: React.FC = () => {
     state,
     setState,
     currentUser,
+    rolesStore,
     isOwner,
     showToast,
     triggerBackup,
@@ -241,6 +246,8 @@ export const StockPage: React.FC = () => {
     clearFocusTarget,
     setActivePage,
   } = useApp();
+  const canCreateStock = canRoleDoAction(currentUser, 'stock', 'create', rolesStore);
+  const showCostPrice = canSeePurchasePrice(currentUser, rolesStore);
 
   const lowThreshold = Math.max(1, state.settings.stockLowThreshold || 10);
   const formRef = useRef<HTMLDivElement>(null);
@@ -894,8 +901,9 @@ export const StockPage: React.FC = () => {
       </div>
 
       {/* ---------------- MAIN 2-COLUMN LAYOUT ---------------- */}
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(400px,5fr)_minmax(0,6fr)] gap-4 sm:gap-6 items-start no-print min-w-0">
+      <div className={`grid grid-cols-1 ${canCreateStock ? 'lg:grid-cols-[minmax(400px,5fr)_minmax(0,6fr)]' : ''} gap-4 sm:gap-6 items-start no-print min-w-0`}>
         {/* ========== LEFT: FORM ENTRÉE / SORTIE (40%) ========== */}
+        {canCreateStock && (
         <div
           ref={formRef}
           className="bg-white dark:bg-[#163063] rounded-[20px] border border-[#E8ECF1] dark:border-white/10 shadow-[0_10px_30px_-12px_rgba(15,42,74,0.12)] p-4 sm:p-6 min-w-0"
@@ -932,7 +940,7 @@ export const StockPage: React.FC = () => {
               direction="IN"
               products={state.products}
               suppliers={state.suppliers}
-              isOwner={isOwner}
+              isOwner={showCostPrice}
               defaultDate={todayDate()}
               externalSelection={wizardSelection}
               latestSupplierName={latestSupplierName}
@@ -947,7 +955,7 @@ export const StockPage: React.FC = () => {
               products={state.products}
               suppliers={state.suppliers}
               clients={state.clients}
-              isOwner={isOwner}
+              isOwner={showCostPrice}
               defaultDate={todayDate()}
               externalSelection={wizardSelection}
               onCommitAll={handleCommitWizardExit}
@@ -955,6 +963,7 @@ export const StockPage: React.FC = () => {
             />
           )}
         </div>
+        )}
 
         {/* ========== RIGHT: INVENTAIRE + HISTORIQUE (60%) ========== */}
         <div className="space-y-6 min-w-0">

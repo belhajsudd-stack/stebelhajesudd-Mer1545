@@ -37,6 +37,12 @@ import {
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useApp } from '../store';
+import {
+  canRoleDoAction,
+  canSeePurchasePrice,
+  canSeeSalePrice,
+  resolveRoleIdForUser,
+} from '../utils/rolesStore';
 import { getProductDescription, translateTerm } from '../i18n';
 import {
   BusinessDocument,
@@ -516,8 +522,13 @@ export const DashboardPage: React.FC = () => {
 
 /* ---------------- 2. PRODUCTS ---------------- */
 export const ProductsPage: React.FC = () => {
-  const { state, setState, canSeeFinance, isOwner, canDo, logTaskActivity, currentUser, showToast, triggerBackup, addSecurityLog, getStockLevel, setActivePage, focusTarget, clearFocusTarget, language, t } = useApp();
+  const { state, setState, canSeeFinance, isOwner, rolesStore, canDo, logTaskActivity, currentUser, showToast, triggerBackup, addSecurityLog, getStockLevel, setActivePage, focusTarget, clearFocusTarget, language, t } = useApp();
   const canDeleteProduct = canDo('delete_records');
+  const canCreateProduct = canRoleDoAction(currentUser, 'products', 'create', rolesStore);
+  const canEditProduct = canRoleDoAction(currentUser, 'products', 'edit', rolesStore);
+  const canCreateSale = canRoleDoAction(currentUser, 'sales', 'create', rolesStore);
+  const showSalePrice = canSeeSalePrice(currentUser, rolesStore);
+  const showPurchasePrice = canSeePurchasePrice(currentUser, rolesStore);
   const canEditPrices = canDo('edit_prices');
   const [search, setSearch] = useState('');
   const [sizeFilter, setSizeFilter] = useState<'ALL' | ProductSize>('ALL');
@@ -861,7 +872,7 @@ export const ProductsPage: React.FC = () => {
           <button onClick={() => setScanOpen(true)} className="mx-btn-outline px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5">
             <ScanBarcode className="w-4 h-4 text-[#1A3A7A]" /> {t('Scanner', 'مسح الباركود', 'Scan')}
           </button>
-          {isOwner && (
+          {canCreateProduct && (
             <button
               onClick={() => setEditing({ size: '5L', status: 'Brouillon', category: 'Huile Moteur', purchasePrice: 0, salePrice: 0 })}
               className="mx-btn-primary px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5"
@@ -1205,7 +1216,11 @@ export const ProductsPage: React.FC = () => {
                             >
                               {v.size}
                             </span>
-                            {vPromo ? (
+                            {!showSalePrice ? (
+                              <span className="text-[11px] font-semibold text-[#64748B]">
+                                {t('Quantité', 'الكمية', 'Qty')}
+                              </span>
+                            ) : vPromo ? (
                               <div className="flex flex-col min-w-0 leading-tight tabular-nums">
                                 <div className="flex items-baseline gap-1.5 flex-wrap">
                                   <span className="text-[11px] text-[#94A3B8] line-through font-medium">
@@ -1241,7 +1256,7 @@ export const ProductsPage: React.FC = () => {
                         </span>
                       </div>
                     )}
-                    {canSeeFinance && activeVariant && (activeVariant.purchasePrice || 0) > 0 && (
+                    {showPurchasePrice && activeVariant && (activeVariant.purchasePrice || 0) > 0 && (
                       <div className="px-1 text-[11px] text-[#64748B] tabular-nums">
                         {t('Prix Achat', 'سعر الشراء', 'Cost')} ({activeVariant.size}):{' '}
                         {formatMAD(activeVariant.purchasePrice || 0)}
@@ -1262,26 +1277,26 @@ export const ProductsPage: React.FC = () => {
                       <Eye className="w-3.5 h-3.5" /> {t('Voir Détails', 'عرض التفاصيل', 'View Details')}
                     </button>
                     <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (!isOwner && !canEditPrices) {
-                            showToast(t('Accès refusé — tâche Modifier Prix non attribuée', 'تم رفض الوصول — تعديل الأسعار غير مسند', 'Access denied — Edit Prices not assigned'), 'error');
-                            return;
-                          }
-                          setEditing(p);
-                        }}
-                        className="flex-1 py-2 rounded-[12px] bg-white border border-[#0F2A4A] text-[#0F2A4A] hover:bg-[#0F2A4A]/5 text-xs font-semibold transition-colors cursor-pointer"
-                      >
-                        {t('Modifier', 'تعديل', 'Edit')}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setActivePage('sales')}
-                        className="flex-1 py-2 rounded-[12px] bg-[#FF7A00] hover:bg-[#E86E00] text-white text-xs font-semibold transition-colors cursor-pointer"
-                      >
-                        {t('Vendre', 'بيع', 'Sell')}
-                      </button>
+                      {canEditProduct && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditing(p);
+                          }}
+                          className="flex-1 py-2 rounded-[12px] bg-white border border-[#0F2A4A] text-[#0F2A4A] hover:bg-[#0F2A4A]/5 text-xs font-semibold transition-colors cursor-pointer"
+                        >
+                          {t('Modifier', 'تعديل', 'Edit')}
+                        </button>
+                      )}
+                      {canCreateSale && (
+                        <button
+                          type="button"
+                          onClick={() => setActivePage('sales')}
+                          className="flex-1 py-2 rounded-[12px] bg-[#FF7A00] hover:bg-[#E86E00] text-white text-xs font-semibold transition-colors cursor-pointer"
+                        >
+                          {t('Vendre', 'بيع', 'Sell')}
+                        </button>
+                      )}
                       {canDeleteProduct && (
                         <button
                           type="button"
@@ -2051,8 +2066,17 @@ export { StockPage } from './StockPage';
 
 /* ---------------- 4. SALES + QUICK SALE ---------------- */
 export const SalesPage: React.FC = () => {
-  const { state, setState, currentUser, canSeeFinance, canDo, logTaskActivity, focusTarget, clearFocusTarget, showToast, setPrintDoc, triggerBackup, language, t } = useApp();
+  const { state, setState, currentUser, rolesStore, canSeeFinance, canDo, logTaskActivity, focusTarget, clearFocusTarget, showToast, setPrintDoc, triggerBackup, language, t } = useApp();
   const canDeleteSale = canDo('delete_records');
+  const canEditSale = canRoleDoAction(currentUser, 'sales', 'edit', rolesStore);
+  const isCommercialScopedSales = resolveRoleIdForUser(currentUser, rolesStore) === 'commercial';
+  const visibleSales = useMemo(
+    () =>
+      isCommercialScopedSales
+        ? state.sales.filter((s) => s.commercialId === currentUser?.id)
+        : state.sales,
+    [state.sales, isCommercialScopedSales, currentUser?.id]
+  );
   const [cart, setCart] = useState<SaleItem[]>([]);
   const [clientId, setClientId] = useState<string>(state.clients[0]?.id || '');
   const [payment, setPayment] = useState<PaymentMethod>('Espèces');
@@ -2984,7 +3008,7 @@ export const SalesPage: React.FC = () => {
         <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start mb-3">{t('Dernières ventes', 'آخر المبيعات', 'Recent Sales')}</h2>
         {/* Mobile Cards */}
         <div className="md:hidden space-y-3">
-          {state.sales.map((s) => (
+          {visibleSales.map((s) => (
             <div key={s.id} className="rounded-2xl border border-[#E2EAF4] dark:border-white/10 bg-[#F8FAFD] dark:bg-white/5 p-3.5 space-y-2 text-xs">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -3087,7 +3111,7 @@ export const SalesPage: React.FC = () => {
               </tr>
             </thead>
             <tbody>
-              {state.sales.map((s) => (
+              {visibleSales.map((s) => (
                 <tr key={s.id} className="border-b border-[#F2F6FC] last:border-0">
                   <td className="py-2.5 pe-2 font-semibold text-[#000000] tabular-nums">{formatDocNumberDisplay('Facture', s.invoiceNumber, s.date)}</td>
                   <td className="py-2.5 px-2 tabular-nums text-[#64748B]">{s.date}</td>
@@ -3111,22 +3135,24 @@ export const SalesPage: React.FC = () => {
                       >
                         <Eye className="w-3 h-3" /> {t('Voir Détails', 'عرض التفاصيل', 'View Details')}
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditSaleNumError(null);
-                          setEditSalePayRefError(null);
-                          setEditingSale({
-                            ...s,
-                            invoiceNumber: formatDocNumberDisplay('Facture', s.invoiceNumber, s.date),
-                            payment: normalizePaymentDisplay(s.payment) as PaymentMethod,
-                          });
-                        }}
-                        title="Modifier"
-                        className="p-1.5 rounded-lg bg-[#FF7A00]/10 hover:bg-[#FF7A00] text-[#FF7A00] hover:text-white cursor-pointer"
-                      >
-                        <Edit3 className="w-3.5 h-3.5" />
-                      </button>
+                      {canEditSale && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditSaleNumError(null);
+                            setEditSalePayRefError(null);
+                            setEditingSale({
+                              ...s,
+                              invoiceNumber: formatDocNumberDisplay('Facture', s.invoiceNumber, s.date),
+                              payment: normalizePaymentDisplay(s.payment) as PaymentMethod,
+                            });
+                          }}
+                          title="Modifier"
+                          className="p-1.5 rounded-lg bg-[#FF7A00]/10 hover:bg-[#FF7A00] text-[#FF7A00] hover:text-white cursor-pointer"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                       {canDeleteSale && (
                         <button
                           type="button"

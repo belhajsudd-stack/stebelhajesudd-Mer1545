@@ -43,6 +43,18 @@ import {
   cleanCatalogText,
   isBadImportedProductName,
 } from './utils/localCatalogParser';
+import {
+  ROLES_STORAGE_KEY,
+  ROLES_UPDATED_EVENT,
+  StoredRolesState,
+  canRoleDoAction,
+  canRoleDoTask,
+  canRoleViewPage,
+  getFirstAccessiblePageForRole,
+  getRoleDisplayName,
+  loadRolesStore,
+  resolveRoleForUser,
+} from './utils/rolesStore';
 
 const STORAGE_KEY = 'motorxia_erp_site2_v2_catalog';
 const CAT3_MIGRATION_KEY = 'motorxia_cat3_cleanup_v1';
@@ -93,6 +105,8 @@ interface AppContextValue {
   t: (fr: string, ar: string, en?: string) => string;
   getStockLevel: (p: Product) => { label: string; color: 'green' | 'yellow' | 'red' | 'blue'; total: number };
   resetDemoData: () => void;
+  rolesStore: StoredRolesState;
+  activeRoleName: string;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -100,17 +114,20 @@ const AppContext = createContext<AppContextValue | null>(null);
 export const canUserAccessPage = (
   user: UserAccount | null,
   page: PageId,
-  taskPermissions: TaskPermissionsMap = DEFAULT_TASK_PERMISSIONS
-): boolean => canRoleAccessPageWithTasks(user, page, taskPermissions);
+  _taskPermissions: TaskPermissionsMap = DEFAULT_TASK_PERMISSIONS,
+  rolesStore?: StoredRolesState
+): boolean => canRoleViewPage(user, page, rolesStore || loadRolesStore());
 
 export const defaultLandingPage = (
   role: UserRole,
-  taskPermissions: TaskPermissionsMap = DEFAULT_TASK_PERMISSIONS,
-  user?: UserAccount | null
+  _taskPermissions: TaskPermissionsMap = DEFAULT_TASK_PERMISSIONS,
+  user?: UserAccount | null,
+  rolesStore?: StoredRolesState
 ): PageId => {
+  const store = rolesStore || loadRolesStore();
   if (role === 'owner') return 'dashboard';
   const dummyUser = user || ({ role, blocked: false } as UserAccount);
-  return getFirstTaskPage(dummyUser, taskPermissions) || 'notifications';
+  return getFirstAccessiblePageForRole(dummyUser, store) || 'notifications';
 };
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -266,8 +283,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setFocusTargetRaw(null);
   }, []);
 
+  const [rolesStore, setRolesStore] = useState<StoredRolesState>(() => loadRolesStore());
+
+  useEffect(() => {
+    const onRolesUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<StoredRolesState>).detail;
+      if (detail && Array.isArray(detail.roles)) {
+        setRolesStore(detail);
+      } else {
+        setRolesStore(loadRolesStore());
+      }
+    };
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === ROLES_STORAGE_KEY) {
+        setRolesStore(loadRolesStore());
+      }
+    };
+    window.addEventListener(ROLES_UPDATED_EVENT, onRolesUpdated);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(ROLES_UPDATED_EVENT, onRolesUpdated);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, []);
+
   const language: Language = normalizeLanguage(state.settings.language);
   const currentUser = state.users.find((u) => u.id === currentUserId) || null;
+  const activeRoleDef = currentUser ? resolveRoleForUser(currentUser, rolesStore) : null;
+  const activeRoleName = currentUser ? getRoleDisplayName(currentUser, rolesStore, language) : '';
   const taskPermissions = normalizeTaskPermissions(state.taskPermissions);
 
   useEffect(() => {
@@ -467,9 +510,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [resetExitAttempt, showToast]);
 
   const setActivePage = (page: PageId) => {
-    if (currentUser && !canUserAccessPage(currentUser, page, taskPermissions)) {
+    if (currentUser && !canUserAccessPage(currentUser, page, taskPermissions, rolesStore)) {
       showToast(
-        tr(language, 'Accès refusé — tâche non attribuée', 'تم رفض الوصول — المهمة غير مسندة', 'Access denied — task not assigned'),
+        tr(language, 'Accès refusé — permission non accordée', 'تم رفض الوصول — الصلاحية غير ممنوحة', 'Access denied — permission not granted'),
         'error'
       );
       return;
@@ -488,7 +531,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const loginWithPin = (pin: string, method: 'PIN' | 'Empreinte' = 'PIN') => {
-    const user = state.users.find((u) => u.pin === pin);
+    const cleanPin = pin.trim();
+    const latestRoles = loadRolesStore();
+    let user = state.users.find((u) => u.pin === cleanPin);
+    if (!user) {
+      const matchedRole = latestRoles.roles.find((r) => r.pin === cleanPin);
+      if (matchedRole) {
+        user =
+          state.users.find((u) => latestRoles.userRoleAssignments[u.id] === matchedRole.id) ||
+          (matchedRole.mappedUserRole
+            ? state.users.find((u) => u.role === matchedRole.mappedUserRole)
+            : undefined);
+      }
+    }
     if (!user) {
       return {
         ok: false,
@@ -507,7 +562,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
     }
     const ts = nowTimestamp();
-    const landing = defaultLandingPage(user.role, taskPermissions, user);
+    const landing = defaultLandingPage(user.role, taskPermissions, user, latestRoles);
+    const roleDisplayName = getRoleDisplayName(user, latestRoles, language);
     resetExitAttempt();
     allowExitRef.current = false;
     setCurrentUserId(user.id);
@@ -521,7 +577,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     setState((prev) => ({
       ...prev,
-      users: prev.users.map((u) => (u.id === user.id ? { ...u, lastLogin: ts } : u)),
+      users: prev.users.map((u) =>
+        u.id === user!.id ? { ...u, lastLogin: ts, roleLabel: roleDisplayName } : u
+      ),
       securityLogs: [
         {
           id: `sl-${Date.now()}`,
@@ -529,18 +587,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           user: user.name,
           role: user.role,
           action: `Connexion ${method}`,
-          details: `Accès ${user.roleLabel}`,
+          details: `Accès ${roleDisplayName}`,
         },
         ...prev.securityLogs.slice(0, 99),
       ],
     }));
-    const roleTranslated = getRoleLabel(user.role, user.roleLabel, language);
     showToast(
       tr(
         language,
-        `Bienvenue ${user.name} (${roleTranslated})`,
-        `مرحبًا ${user.name} (${roleTranslated})`,
-        `Welcome ${user.name} (${roleTranslated})`
+        `Bienvenue ${user.name} (${roleDisplayName})`,
+        `مرحبًا ${user.name} (${roleDisplayName})`,
+        `Welcome ${user.name} (${roleDisplayName})`
       ),
       'success'
     );
@@ -874,7 +931,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
   };
 
-  const isOwner = currentUser?.role === 'owner';
+  const isOwner = Boolean(activeRoleDef?.isOwner || currentUser?.role === 'owner');
   const requireOwner = () => {
     if (isOwner) return true;
     showToast(
@@ -884,9 +941,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return false;
   };
   const canDo = (task: TaskPermissionKey, u: UserAccount | null = currentUser) =>
-    hasTaskPermission(u, taskPermissions, task);
-  const canSeeFinance = Boolean(isOwner || currentUser?.permissions.money);
-  const canSeeSalaries = hasTaskPermission(currentUser, taskPermissions, 'salary');
+    canRoleDoTask(u, task, rolesStore);
+  const canSeeFinance = Boolean(
+    isOwner || canRoleDoAction(currentUser, 'accounting', 'view', rolesStore)
+  );
+  const canSeeSalaries = Boolean(
+    isOwner || canRoleDoAction(currentUser, 'workers', 'view', rolesStore)
+  );
 
   return (
     <AppContext.Provider
@@ -901,7 +962,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         clearFocusTarget,
         loginWithPin,
         logout,
-        canAccessPage: (page, u = currentUser) => canUserAccessPage(u, page, taskPermissions),
+        canAccessPage: (page, u = currentUser) =>
+          canUserAccessPage(u, page, taskPermissions, rolesStore),
         canDo,
         taskPermissions,
         toggleTaskPermission,
@@ -929,6 +991,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         t,
         getStockLevel,
         resetDemoData,
+        rolesStore,
+        activeRoleName,
       }}
     >
       {children}

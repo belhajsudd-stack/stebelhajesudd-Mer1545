@@ -11,12 +11,13 @@ import {
   Wrench,
 } from 'lucide-react';
 import { useApp } from '../store';
-import { getRoleShortLabel, isRtlLanguage } from '../i18n';
+import { isRtlLanguage } from '../i18n';
+import { findPrimaryUserForRole } from '../utils/rolesStore';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import { MotorxiaLogo } from './Brand';
 
 export const LoginScreen: React.FC = () => {
-  const { loginWithPin, state, language, t } = useApp();
+  const { loginWithPin, state, rolesStore, language, t } = useApp();
   const [pin, setPin] = useState<string>('');
   const [showPin, setShowPin] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
@@ -63,12 +64,16 @@ export const LoginScreen: React.FC = () => {
     }
   };
 
+  const ownerRole = rolesStore.roles.find((r) => r.isOwner || r.id === 'owner');
+  const ownerPin = ownerRole?.pin || '1111';
+
   const handleFingerprint = () => {
     setScanning(true);
     setError('');
     window.setTimeout(() => {
       setScanning(false);
-      attemptLogin('1111', 'Empreinte');
+      // Fingerprint strictly logs in as Propriétaire only
+      attemptLogin(ownerPin, 'Empreinte');
     }, 550);
   };
 
@@ -281,7 +286,9 @@ export const LoginScreen: React.FC = () => {
                     'اتصل بالمدير لإعادة تعيين رمز PIN. الرموز التجريبية: ',
                     'Contact the manager to reset your PIN. Demo codes: '
                   )}
-                  <strong className="text-[#FF7A00] tabular-nums">1111 · 2222 · 3333 · 4444 · 5555 · 6666</strong>
+                  <strong className="text-[#FF7A00] tabular-nums">
+                    {rolesStore.roles.map((r) => r.pin).join(' · ')}
+                  </strong>
                 </div>
               )}
 
@@ -312,30 +319,47 @@ export const LoginScreen: React.FC = () => {
                   {t('Utiliser l’empreinte', 'استخدام البصمة', 'Use fingerprint')}
                 </div>
                 <div className="text-xs text-[#64748B]">
-                  {t('Touchez le capteur pour entrer', 'المس المستشعر للدخول', 'Touch the sensor to sign in')}
+                  {t('Réservé au Propriétaire uniquement', 'خاص بالمالك فقط', 'Owner only')}
                 </div>
               </div>
             </form>
           )}
 
-          {/* Quick Demo Role Switcher — 2 rows, 3 per row */}
+          {/* Quick Demo Role Switcher — Single unified list synced with Paramètres > Rôles & Permissions */}
           <div className="mt-8 pt-6 border-t border-[#E2EAF4]">
             <div className="text-xs font-semibold text-[#64748B] text-center mb-3">
-              {t('Accès rapide démo (6 rôles)', 'دخول سريع تجريبي (6 أدوار)', 'Quick demo access (6 roles)')}
+              {t(
+                `Accès rapide (${rolesStore.roles.length} rôles)`,
+                `دخول سريع (${rolesStore.roles.length} أدوار)`,
+                `Quick access (${rolesStore.roles.length} roles)`
+              )}
             </div>
-            <div className="grid grid-cols-3 gap-2.5">
-              {state.users.map((u) => {
-                const isActive = pin === u.pin && !u.blocked;
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+              {rolesStore.roles.map((role) => {
+                const matchedUser = findPrimaryUserForRole(role, state.users, rolesStore);
+                const isBlocked = Boolean(matchedUser?.blocked);
+                const isActive = pin === role.pin && !isBlocked;
+                const label = isArabic && role.arName ? role.arName : role.name;
                 return (
                   <button
-                    key={u.id}
+                    key={role.id}
                     type="button"
-                    onClick={() => attemptLogin(u.pin, 'PIN')}
-                    className={`group px-3 py-2.5 rounded-xl border text-xs font-semibold flex flex-col sm:flex-row items-center justify-between gap-1 transition-all cursor-pointer ${ isActive ? 'bg-[#FF7A00] border-[#FF7A00] text-white' : u.blocked ? 'bg-[#F2F6FC] border-[#E2EAF4] text-[#94A3B8]' : 'bg-[#F2F6FC] border-[#D6E2F0] text-[#1A3A7A] hover:bg-[#1A3A7A] hover:border-[#1A3A7A] hover:text-white' }`}
+                    onClick={() => attemptLogin(role.pin, 'PIN')}
+                    className={`group px-3 py-2.5 rounded-xl border text-xs font-semibold flex flex-col sm:flex-row items-center justify-between gap-1 transition-all cursor-pointer ${
+                      isActive
+                        ? 'bg-[#FF7A00] border-[#FF7A00] text-white'
+                        : isBlocked
+                        ? 'bg-[#F2F6FC] border-[#E2EAF4] text-[#94A3B8]'
+                        : 'bg-[#F2F6FC] border-[#D6E2F0] text-[#1A3A7A] hover:bg-[#1A3A7A] hover:border-[#1A3A7A] hover:text-white'
+                    }`}
                   >
-                    <span className="truncate">{getRoleShortLabel(u.role, u.roleLabel, language)}</span>
-                    <span className={`tabular-nums font-bold shrink-0 ${isActive ? 'text-white' : 'text-[#FF7A00] group-hover:text-white'}`}>
-                      {u.blocked ? t('BLQ', 'محظور', 'BLK') : u.pin}
+                    <span className="truncate max-w-full">{label}</span>
+                    <span
+                      className={`tabular-nums font-bold shrink-0 ${
+                        isActive ? 'text-white' : 'text-[#FF7A00] group-hover:text-white'
+                      }`}
+                    >
+                      {isBlocked ? t('BLQ', 'محظور', 'BLK') : role.pin}
                     </span>
                   </button>
                 );
