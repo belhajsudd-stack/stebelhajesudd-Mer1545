@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart,
   Bar,
@@ -63,6 +63,7 @@ import { buildStockTotalsBreakdown, normSize } from '../utils/variantStock';
 import { MISSING_PRICE_MESSAGE, parseNumericValue } from '../utils/documentTotals';
 import { getCompanyInfo } from '../utils/companyInfo';
 import { OfferFlyerSheet } from '../components/OfferFlyerSheet';
+import { PrintLayout } from '../components/PrintLayout';
 import {
   formatOfferAmount,
   getCatalogPromoForProduct,
@@ -1986,6 +1987,77 @@ export const SalesPage: React.FC = () => {
   const [editSalePayRefError, setEditSalePayRefError] = useState<string | null>(null);
   const [confirmDeleteSale, setConfirmDeleteSale] = useState<Sale | null>(null);
   const [confirmEditSale, setConfirmEditSale] = useState<Sale | null>(null);
+  const [salesPrintOpen, setSalesPrintOpen] = useState(false);
+  const salesPrintAreaRef = useRef<HTMLDivElement | null>(null);
+
+  const companyInfo = useMemo(() => getCompanyInfo(state.settings), [state.settings]);
+
+  const salesPrintPages = useMemo(() => {
+    const ROWS_PER_PAGE = 18;
+    const LAST_PAGE_MAX_WITH_TOTALS = 14;
+    const allSales = state.sales;
+    if (allSales.length === 0) return [[]] as Sale[][];
+    if (allSales.length <= LAST_PAGE_MAX_WITH_TOTALS) return [allSales];
+
+    const pages: Sale[][] = [];
+    for (let i = 0; i < allSales.length; i += ROWS_PER_PAGE) {
+      pages.push(allSales.slice(i, i + ROWS_PER_PAGE));
+    }
+    const lastPage = pages[pages.length - 1];
+    if (lastPage.length > LAST_PAGE_MAX_WITH_TOTALS) {
+      pages.push([]);
+    }
+    return pages;
+  }, [state.sales]);
+
+  const salesPrintTotals = useMemo(() => {
+    const totalAmount = state.sales.reduce((sum, s) => sum + (Number(s.total) || 0), 0);
+    const totalProfit = state.sales.reduce((sum, s) => sum + (Number(s.profit) || 0), 0);
+    return { count: state.sales.length, totalAmount, totalProfit };
+  }, [state.sales]);
+
+  useEffect(() => {
+    if (!salesPrintOpen) return;
+    document.body.classList.add('mx-printing-modal', 'format-a4', 'orient-portrait');
+    document.body.classList.remove('format-ticket', 'orient-landscape');
+
+    const handleAfterPrint = () => {
+      document.body.classList.remove('mx-printing-modal');
+    };
+    window.addEventListener('afterprint', handleAfterPrint);
+    return () => {
+      window.removeEventListener('afterprint', handleAfterPrint);
+      document.body.classList.remove('mx-printing-modal', 'format-a4', 'orient-portrait');
+    };
+  }, [salesPrintOpen]);
+
+  const triggerSalesListPrint = () => {
+    const container = salesPrintAreaRef.current;
+    if (!container) return;
+    const rect = container.getBoundingClientRect();
+    if (rect.height <= 0 || !container.innerText.trim()) return;
+
+    document.body.classList.add('mx-printing-modal', 'format-a4', 'orient-portrait');
+    document.body.classList.remove('format-ticket', 'orient-landscape');
+
+    const imgs = Array.from(container.querySelectorAll('img'));
+    const waitForImages = imgs.map((img) =>
+      img.complete
+        ? Promise.resolve()
+        : new Promise<void>((resolve) => {
+            img.onload = () => resolve();
+            img.onerror = () => resolve();
+          })
+    );
+
+    Promise.all(waitForImages).then(() => {
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          window.print();
+        });
+      });
+    });
+  };
 
   const suggestedNextInvoice = useMemo(
     () => peekNextDocNumber('Facture', state.documents, state.sales, currentSaleYear),
@@ -2795,7 +2867,17 @@ export const SalesPage: React.FC = () => {
 
       {/* Recent Sales — Cards on mobile, Table on desktop */}
       <div className="mx-card p-4 sm:p-5 min-w-0">
-        <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start mb-3">{t('Dernières ventes', 'آخر المبيعات', 'Recent Sales')}</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <h2 className="text-[18px] font-semibold text-[#0F2A4A] dark:text-white leading-[1.5] text-start">{t('Dernières ventes', 'آخر المبيعات', 'Recent Sales')}</h2>
+          <button
+            type="button"
+            onClick={() => setSalesPrintOpen(true)}
+            disabled={state.sales.length === 0}
+            className="mx-btn-outline px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            <Printer className="w-3.5 h-3.5" /> {t('Imprimer liste', 'طباعة القائمة', 'Print List')}
+          </button>
+        </div>
         {/* Mobile Cards */}
         <div className="md:hidden space-y-3">
           {state.sales.map((s) => (
@@ -2988,6 +3070,238 @@ export const SalesPage: React.FC = () => {
           </table>
         </div>
       </div>
+
+      {/* Sales List Global A4 Print Modal */}
+      {salesPrintOpen && (
+        <ModalPortal
+          onClose={() => setSalesPrintOpen(false)}
+          ariaLabel="Impression Liste des Ventes"
+          zIndexClass="z-[140]"
+          overlayClassName="mx-print-portal bg-[#0F2A4A]/70 backdrop-blur-xs flex flex-col overflow-hidden"
+        >
+          <div
+            className="no-print shrink-0 flex flex-wrap items-center justify-between gap-2 px-4 py-3 bg-white border-b border-[#D6E2F0]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <Printer className="w-4 h-4 text-[#FF7A00] shrink-0" />
+              <span className="font-bold text-sm text-[#0F2A4A] truncate">
+                Liste des Ventes ({salesPrintTotals.count}) — {salesPrintPages.length} page{salesPrintPages.length > 1 ? 's' : ''} A4
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={triggerSalesListPrint}
+                className="mx-btn-primary px-4 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" /> Imprimer / PDF
+              </button>
+              <ModalCloseButton onClick={() => setSalesPrintOpen(false)} label="Fermer l'aperçu d'impression" />
+            </div>
+          </div>
+
+          <div
+            className="flex-1 overflow-y-auto p-3 sm:p-6 bg-[#E2EAF4]/70"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div ref={salesPrintAreaRef} className="print-area space-y-6">
+              {salesPrintPages.map((pageRows, pageIdx) => {
+                const pageNumber = pageIdx + 1;
+                const totalPages = salesPrintPages.length;
+                const isLastPage = pageNumber === totalPages;
+                const rowOffset = pageIdx * 18;
+                const formattedToday = (() => {
+                  const raw = getTodayIso();
+                  const parts = raw.split('-');
+                  return parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : todayDate();
+                })();
+
+                return (
+                  <PrintLayout
+                    key={`sales-print-page-${pageNumber}`}
+                    company={companyInfo}
+                    headerLeft={`LISTE DES VENTES (${salesPrintTotals.count})`}
+                    headerCenter={`Agadir, Le : ${formattedToday}`}
+                    pageNumber={pageNumber}
+                    totalPages={totalPages}
+                    continuationText="Suite page suivante..."
+                  >
+                    <div className="flex flex-col flex-1 min-h-0" style={{ color: '#000000' }}>
+                      {/* Compact title on Page 1 only */}
+                      {pageNumber === 1 && (
+                        <div className="mb-2 border-b border-[#0B3D91] pb-1.5 shrink-0">
+                          <h1
+                            className="text-center font-bold tracking-wide"
+                            style={{ color: '#000000', fontSize: '16px', lineHeight: 1.25 }}
+                          >
+                            Historique des Ventes — سجل المبيعات
+                          </h1>
+                          <p className="text-center text-[10.5px]" style={{ color: '#000000' }}>
+                            {companyInfo.name} · {salesPrintTotals.count} vente{salesPrintTotals.count > 1 ? 's' : ''} enregistrée{salesPrintTotals.count > 1 ? 's' : ''}
+                          </p>
+                        </div>
+                      )}
+
+                      {pageRows.length > 0 ? (
+                        <table
+                          className="print-table text-[10px]"
+                          style={{ color: '#000000', borderCollapse: 'collapse' }}
+                        >
+                          <thead>
+                            <tr style={{ backgroundColor: '#F1F5F9', color: '#000000' }}>
+                              <th
+                                className="border border-[#334155] px-1.5 py-1 text-center font-bold"
+                                style={{ width: '5%', color: '#000000', fontSize: '9.5px' }}
+                              >
+                                N°
+                              </th>
+                              <th
+                                className="border border-[#334155] px-1.5 py-1 text-left font-bold"
+                                style={{ width: '17%', color: '#000000', fontSize: '9.5px' }}
+                              >
+                                N° Facture
+                              </th>
+                              <th
+                                className="border border-[#334155] px-1.5 py-1 text-center font-bold"
+                                style={{ width: '12%', color: '#000000', fontSize: '9.5px' }}
+                              >
+                                Date
+                              </th>
+                              <th
+                                className="border border-[#334155] px-1.5 py-1 text-left font-bold"
+                                style={{ width: '24%', color: '#000000', fontSize: '9.5px' }}
+                              >
+                                Client
+                              </th>
+                              <th
+                                className="border border-[#334155] px-1.5 py-1 text-left font-bold"
+                                style={{ width: '16%', color: '#000000', fontSize: '9.5px' }}
+                              >
+                                Employé
+                              </th>
+                              <th
+                                className="border border-[#334155] px-1.5 py-1 text-center font-bold"
+                                style={{ width: '12%', color: '#000000', fontSize: '9.5px' }}
+                              >
+                                Paiement
+                              </th>
+                              <th
+                                className="border border-[#334155] px-1.5 py-1 text-right font-bold"
+                                style={{ width: '14%', color: '#000000', fontSize: '9.5px' }}
+                              >
+                                Total DH
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {pageRows.map((s, idx) => (
+                              <tr key={s.id} style={{ color: '#000000' }}>
+                                <td
+                                  className="border border-[#94A3B8] px-1.5 py-1 text-center tabular-nums"
+                                  style={{ color: '#000000', fontSize: '9.5px' }}
+                                >
+                                  {rowOffset + idx + 1}
+                                </td>
+                                <td
+                                  className="border border-[#94A3B8] px-1.5 py-1 font-semibold tabular-nums whitespace-nowrap"
+                                  style={{ color: '#000000', fontSize: '9.5px' }}
+                                >
+                                  {formatDocNumberDisplay('Facture', s.invoiceNumber, s.date)}
+                                </td>
+                                <td
+                                  className="border border-[#94A3B8] px-1.5 py-1 text-center tabular-nums whitespace-nowrap"
+                                  style={{ color: '#000000', fontSize: '9.5px' }}
+                                >
+                                  {s.date}
+                                </td>
+                                <td
+                                  className="border border-[#94A3B8] px-1.5 py-1"
+                                  style={{ color: '#000000', fontSize: '9.5px' }}
+                                >
+                                  {s.clientName}
+                                </td>
+                                <td
+                                  className="border border-[#94A3B8] px-1.5 py-1"
+                                  style={{ color: '#000000', fontSize: '9.5px' }}
+                                >
+                                  {s.commercialName || '—'}
+                                </td>
+                                <td
+                                  className="border border-[#94A3B8] px-1.5 py-1 text-center"
+                                  style={{ color: '#000000', fontSize: '9.5px' }}
+                                >
+                                  {normalizePaymentDisplay(s.payment)}
+                                </td>
+                                <td
+                                  className="border border-[#94A3B8] px-1.5 py-1 text-right font-bold tabular-nums whitespace-nowrap"
+                                  style={{ color: '#000000', fontSize: '9.5px' }}
+                                >
+                                  {formatMAD(s.total)}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      ) : (
+                        <div className="py-2 text-[10.5px] font-semibold" style={{ color: '#000000' }}>
+                          {state.sales.length === 0 ? 'Aucune vente enregistrée.' : 'Récapitulatif général & signatures (suite)'}
+                        </div>
+                      )}
+
+                      {/* Totals & Signatures — ONLY on last page */}
+                      {isLastPage && (
+                        <div className="mt-auto pt-3 shrink-0" style={{ color: '#000000' }}>
+                          <div className="grid grid-cols-12 gap-3 items-stretch mb-3">
+                            <div
+                              className="col-span-7 border border-[#0B3D91] rounded-sm px-3 py-2 flex flex-col justify-center"
+                              style={{ backgroundColor: '#F8FAFC', color: '#000000' }}
+                            >
+                              <div className="text-[10px] font-bold uppercase mb-0.5" style={{ color: '#000000' }}>
+                                Résumé Général des Ventes
+                              </div>
+                              <div className="text-[11px]" style={{ color: '#000000' }}>
+                                Nombre total de ventes : <strong>{salesPrintTotals.count}</strong>
+                              </div>
+                              {canSeeFinance && (
+                                <div className="text-[11px]" style={{ color: '#000000' }}>
+                                  Marge / Profit total : <strong className="tabular-nums">{formatMAD(salesPrintTotals.totalProfit)}</strong>
+                                </div>
+                              )}
+                            </div>
+                            <div
+                              className="col-span-5 border-2 border-[#0B3D91] rounded-sm px-3 py-2 flex flex-col justify-center items-end"
+                              style={{ backgroundColor: '#FFFFFF', color: '#000000' }}
+                            >
+                              <div className="text-[10px] font-bold uppercase" style={{ color: '#000000' }}>
+                                Total Général T.T.C
+                              </div>
+                              <div className="text-[16px] font-extrabold tabular-nums" style={{ color: '#000000' }}>
+                                {formatMAD(salesPrintTotals.totalAmount)}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-8 pt-2 text-center text-[10.5px]" style={{ color: '#000000' }}>
+                            <div>
+                              <div className="font-bold mb-6" style={{ color: '#000000' }}>Responsable Commercial</div>
+                              <div className="border-t border-[#334155] pt-1 mx-6" style={{ color: '#000000' }}>Signature &amp; Date</div>
+                            </div>
+                            <div>
+                              <div className="font-bold mb-6" style={{ color: '#000000' }}>Direction {companyInfo.name}</div>
+                              <div className="border-t border-[#334155] pt-1 mx-6" style={{ color: '#000000' }}>Cachet &amp; Signature</div>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </PrintLayout>
+                );
+              })}
+            </div>
+          </div>
+        </ModalPortal>
+      )}
 
       {/* Sale Detail Modal */}
       {detailSale && (() => {

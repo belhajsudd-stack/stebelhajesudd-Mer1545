@@ -57,7 +57,7 @@ function applyPrintPageStyle(format: 'a4' | 'ticket', orientation: 'portrait' | 
   if (format === 'ticket') {
     styleEl.textContent = '@page { size: 80mm auto; margin: 0; }';
   } else {
-    styleEl.textContent = `@page { size: A4 ${orientation}; margin: 10mm; }`;
+    styleEl.textContent = `@page { size: A4 ${orientation}; margin: 0; }`;
   }
 }
 
@@ -92,18 +92,18 @@ function writeFullInvoiceToPrintWindow(
   });
 
   const isLandscape = orientation === 'landscape';
-  const a4W = isLandscape ? '277mm' : '190mm';
-  const a4H = isLandscape ? '190mm' : '277mm';
+  const a4W = isLandscape ? '297mm' : '210mm';
+  const a4H = isLandscape ? '210mm' : '297mm';
 
   const pageCss =
     format === 'ticket'
       ? '@page { size: 80mm auto; margin: 0; }'
-      : `@page { size: A4${isLandscape ? ' landscape' : ''}; margin: 10mm; }`;
+      : `@page { size: A4${isLandscape ? ' landscape' : ''}; margin: 0; }`;
 
   const bodySizeCss =
     format === 'ticket'
       ? `body { width: 80mm; margin: 0 auto; padding: 0; background: #FFFFFF; zoom: 1 !important; }`
-      : `body { width: ${a4W}; margin: 0 auto; padding: 0; background: #FFFFFF; zoom: 1 !important; }`;
+      : `body { width: ${a4W}; margin: 0 auto; padding: 0; background: #FFFFFF; zoom: 1 !important; color: #000000; }`;
 
   const safeOrigin = escapeHtmlText(window.location.origin);
   const safeTitle = escapeHtmlText(title);
@@ -119,9 +119,11 @@ function writeFullInvoiceToPrintWindow(
     ${pageCss}
     * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; box-sizing: border-box; }
     html, ${bodySizeCss}
-    .print-only-sheet {
+    .print-page, .print-only-sheet {
       display: flex !important;
       flex-direction: column !important;
+      position: relative !important;
+      overflow: hidden !important;
       margin: 0 auto !important;
       padding: 0 !important;
       border: none !important;
@@ -129,14 +131,31 @@ function writeFullInvoiceToPrintWindow(
       box-shadow: none !important;
       transform: none !important;
       zoom: 1 !important;
-      page-break-after: always;
+      background: #FFFFFF !important;
+      color: #000000 !important;
+      page-break-after: always !important;
+      break-after: page !important;
     }
-    .print-only-a4 {
+    .print-page, .print-only-a4 {
       width: ${a4W} !important;
       height: ${a4H} !important;
       max-width: ${a4W} !important;
+      max-height: ${a4H} !important;
       padding: 0 !important;
     }
+    .print-page:last-child, .print-only-sheet:last-child {
+      page-break-after: avoid !important;
+      break-after: auto !important;
+    }
+    .print-safe-zone {
+      top: 45mm !important;
+      bottom: 52mm !important;
+      left: 9mm !important;
+      right: 9mm !important;
+    }
+    .print-table { width: 100%; border-collapse: collapse; }
+    .print-table thead { display: table-header-group; }
+    .print-table tr { page-break-inside: avoid; break-inside: avoid; }
     .official-print-footer {
       position: absolute !important;
       bottom: 0 !important;
@@ -150,9 +169,9 @@ function writeFullInvoiceToPrintWindow(
       box-sizing: border-box !important;
       width: ${a4W} !important;
       max-width: ${a4W} !important;
-      height: auto !important;
+      height: 24mm !important;
       min-height: 22mm !important;
-      padding: 2mm 3mm !important;
+      padding: 2mm 4mm !important;
       font-family: Arial, Helvetica, sans-serif !important;
       font-size: 11px !important;
       font-weight: 400 !important;

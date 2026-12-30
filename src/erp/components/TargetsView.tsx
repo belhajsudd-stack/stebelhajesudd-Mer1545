@@ -674,6 +674,12 @@ export const TargetsView: React.FC = () => {
 
     const triggerPrint = () => {
       if (cancelled || printed) return;
+      const el = printAreaRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0 || el.innerText.trim().length === 0) {
+        return;
+      }
       printed = true;
       try {
         window.print();
@@ -929,8 +935,11 @@ export const TargetsView: React.FC = () => {
     };
   };
 
-  const handlePrintSingle = (tg: TargetRecord) => {
-    setPrintingItems([buildPrintableItem(tg)]);
+  const handlePrintSingle = (tg: TargetRecord | null | undefined) => {
+    if (!tg) return;
+    const item = buildPrintableItem(tg);
+    if (!item || !item.title) return;
+    setPrintingItems([item]);
   };
 
   const handlePrintAll = () => {
@@ -938,7 +947,9 @@ export const TargetsView: React.FC = () => {
       showToast('لا توجد أهداف للطباعة حالياً', 'error');
       return;
     }
-    setPrintingItems(roleTargets.map(buildPrintableItem));
+    const items = roleTargets.map(buildPrintableItem).filter((x) => Boolean(x && x.title));
+    if (items.length === 0) return;
+    setPrintingItems(items);
   };
 
   const handlePeriodChange = (period: PeriodChoice) => {
@@ -2101,7 +2112,13 @@ export const TargetsView: React.FC = () => {
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => window.print()}
+                onClick={() => {
+                  const el = printAreaRef.current;
+                  if (!el || el.getBoundingClientRect().height === 0 || !el.innerText.trim()) {
+                    return;
+                  }
+                  window.print();
+                }}
                 className="px-3.5 py-1.5 rounded-lg bg-[#FF7A00] hover:brightness-95 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Printer className="w-3.5 h-3.5" />
