@@ -35,6 +35,8 @@ import {
   MessageSquare,
   CalendarCheck2,
   Lock,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { AppProvider, useApp } from './erp/store';
 import { PageId } from './erp/types';
@@ -47,6 +49,8 @@ import { PrintModal } from './erp/components/PrintModal';
 import { StandalonePrintView } from './erp/components/StandalonePrintView';
 import { ProfileModal } from './erp/components/ProfileModal';
 import { GlobalQuickAddButton } from './erp/components/GlobalQuickAddButton';
+import { HideNumbersMask } from './erp/components/HideNumbersMask';
+import { GlobalAiAssistant } from './erp/components/GlobalAiAssistant';
 import { DashboardPage, ProductsPage, StockPage, SalesPage } from './erp/pages/DashboardAndOps';
 import { OrdersPage, ClientsPage, WorkersPage, SuppliersPage, DistributorsPage } from './erp/pages/OrdersClientsPeople';
 import { AttendancePage } from './erp/pages/AttendancePage';
@@ -159,6 +163,8 @@ const ErpShell: React.FC = () => {
     printDoc,
     setPrintDoc,
     registerBackInterceptor,
+    hideNumbers,
+    toggleHideNumbers,
     t,
   } = useApp();
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -495,6 +501,26 @@ const ErpShell: React.FC = () => {
               </span>
             )}
           </button>
+
+          {/* Hide/Show numbers eye icon button — right next to Notifications */}
+          <button
+            type="button"
+            onClick={toggleHideNumbers}
+            aria-pressed={hideNumbers}
+            aria-label={hideNumbers ? 'إظهار الأرقام' : 'إخفاء الأرقام'}
+            title={hideNumbers ? 'إظهار الأرقام' : 'إخفاء الأرقام'}
+            className={`order-2 lg:order-5 w-8 h-8 sm:w-10 sm:h-10 rounded-[10px] border flex items-center justify-center transition-colors shrink-0 cursor-pointer shadow-[0_1px_4px_rgba(15,42,74,0.06)] ${
+              hideNumbers
+                ? 'border-[#FF7A00] bg-[#FFF4E8] text-[#FF7A00]'
+                : 'border-[#E2E8F0] bg-[#FFFFFF] hover:bg-[#F8FAFC] hover:border-[#0F2A4A]/25 text-[#0F2A4A]'
+            }`}
+          >
+            {hideNumbers ? (
+              <EyeOff className="w-[15px] h-[15px] sm:w-[18px] sm:h-[18px]" />
+            ) : (
+              <Eye className="w-[15px] h-[15px] sm:w-[18px] sm:h-[18px]" />
+            )}
+          </button>
         </div>
 
         {/* Center on desktop / Left on mobile: Official transparent logo + STE BELHAJ SUD */}
@@ -612,6 +638,8 @@ const ErpShell: React.FC = () => {
         })}
       </nav>
 
+      <HideNumbersMask />
+      <GlobalAiAssistant />
       <GlobalQuickAddButton />
       <PrintModal />
       <ProfileModal

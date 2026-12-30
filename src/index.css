@@ -299,14 +299,28 @@
   html,
   body {
     width: 190mm;
+    height: auto !important;
+    overflow: visible !important;
     zoom: 1 !important;
     margin: 0 !important;
     padding: 0 !important;
     background: #FFFFFF !important;
     color: #111 !important;
   }
+  .sidebar,
+  .header,
   .no-print {
     display: none !important;
+  }
+  .print-area {
+    display: block !important;
+    visibility: visible !important;
+    position: static !important;
+    width: 100% !important;
+    overflow: visible !important;
+    background: #FFFFFF !important;
+    padding: 0 !important;
+    margin: 0 !important;
   }
   body.mx-printing-modal > *:not(.mx-print-portal) {
     display: none !important;
@@ -315,7 +329,8 @@
     position: static !important;
     inset: auto !important;
     display: block !important;
-    width: auto !important;
+    visibility: visible !important;
+    width: 100% !important;
     height: auto !important;
     overflow: visible !important;
     background: #FFFFFF !important;

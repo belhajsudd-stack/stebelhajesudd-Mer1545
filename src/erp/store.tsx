@@ -88,6 +88,8 @@ interface AppContextValue {
   setLanguage: (lang: Language) => void;
   toggleLanguage: () => void;
   toggleDarkMode: () => void;
+  hideNumbers: boolean;
+  toggleHideNumbers: () => void;
   t: (fr: string, ar: string, en?: string) => string;
   getStockLevel: (p: Product) => { label: string; color: 'green' | 'yellow' | 'red' | 'blue'; total: number };
   resetDemoData: () => void;
@@ -236,6 +238,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [focusTarget, setFocusTargetRaw] = useState<FocusTarget | null>(null);
   const [toast, setToast] = useState<{ message: string; type: 'info' | 'success' | 'error' } | null>(null);
   const [printDoc, setPrintDoc] = useState<BusinessDocument | null>(null);
+  const [hideNumbers, setHideNumbers] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('hideNumbers') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const toggleHideNumbers = useCallback(() => {
+    setHideNumbers((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('hideNumbers', String(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
 
   const setFocusTarget = useCallback((target: { page: PageId; id?: string; query?: string } | null) => {
     setFocusTargetRaw(target ? { ...target, nonce: Date.now() } : null);
@@ -898,6 +919,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setLanguage,
         toggleLanguage,
         toggleDarkMode,
+        hideNumbers,
+        toggleHideNumbers,
         t,
         getStockLevel,
         resetDemoData,

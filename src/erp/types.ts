@@ -498,6 +498,7 @@ export interface Supplier {
   deliveryDelayDays?: number;
   supplierDiscountPct?: number;
   deliveryFee?: number;
+  creditLimit?: number;
   dueDate?: string;
   reliabilityPct?: number;
   documents?: PartnerDocument[];
@@ -552,7 +553,7 @@ export type DocType =
   | 'Bon Retour'
   | 'Avoir';
 
-export type DeliveryStatus = 'Sorti' | 'En Route' | 'Arrivé' | 'Livré';
+export type DeliveryStatus = 'Sorti' | 'En Route' | 'Arrivé' | 'Livré' | 'En attente' | 'Annulé';
 
 export interface BusinessDocument {
   id: string;
@@ -599,22 +600,58 @@ export interface CaisseCloseRecord {
   status: 'Exact' | 'Manquant' | 'Surplus';
   closedBy: string;
   note: string;
+  openingBalance?: number;
+  chequesIn?: number;
+  debtsCollected?: number;
+  returnsOut?: number;
+  isDraft?: boolean;
+  locked?: boolean;
+  closedAt?: string;
+}
+
+export type ReturnItemCondition = 'Bon état' | 'Défectueux' | 'Ouvert' | 'Cassé';
+
+export type ReturnDecision =
+  | 'Remboursement'
+  | 'Échange'
+  | 'Avoir'
+  | 'Retour au stock'
+  | 'Retour au fournisseur';
+
+export interface ReturnItemLine {
+  productId: string;
+  productName: string;
+  variantSize?: string;
+  unit?: string;
+  qty: number;
+  unitPrice: number;
+  lineTotal: number;
+  condition: ReturnItemCondition;
 }
 
 export interface ReturnRecord {
   id: string;
   number: string;
   date: string;
+  returnType?: 'Client' | 'Fournisseur';
   clientId?: string;
   clientName: string;
+  partyIce?: string;
+  partyPhone?: string;
+  partyAddress?: string;
+  partyCity?: string;
+  sourceDocNumber?: string;
   productId: string;
   productName: string;
   qty: number;
   unitPrice: number;
   totalAmount: number;
-  condition: 'Bon état' | 'Endommagé';
+  condition: 'Bon état' | 'Endommagé' | 'Défectueux' | 'Ouvert' | 'Cassé';
   reason: string;
   refundMethod: 'Cash' | 'Déduit dette' | 'Échange';
+  decision?: ReturnDecision;
+  notes?: string;
+  items?: ReturnItemLine[];
   processedBy: string;
 }
 
@@ -625,16 +662,29 @@ export type ExpenseCategory =
   | 'Publicité'
   | 'Carburant'
   | 'Vidange'
-  | 'Réparation';
+  | 'Réparation'
+  | 'Salaires'
+  | 'Eau & Électricité'
+  | 'Téléphone'
+  | 'Autre';
+
+export type ExpensePaymentMethod = 'Cash' | 'Virement' | 'Chèque' | 'Caisse';
 
 export interface Expense {
   id: string;
+  number?: string;
   date: string;
   category: ExpenseCategory;
   description: string;
   amount: number;
-  payment: 'Cash' | 'Virement';
+  payment: ExpensePaymentMethod;
   by: string;
+  beneficiary?: string;
+  receiptNumber?: string;
+  receiptImage?: string;
+  receiptImageName?: string;
+  isRecurring?: boolean;
+  recurringFrequency?: 'daily' | 'weekly' | 'monthly';
 }
 
 export interface DeliveryZone {
@@ -647,32 +697,81 @@ export interface DeliveryZone {
 
 export interface DeliveryTask {
   id: string;
+  deliveryNumber?: string;
   bonNumber: string;
+  linkedDocId?: string;
+  linkedDocNumber?: string;
   clientName: string;
   phone: string;
   city: string;
   address: string;
   itemsSummary: string;
+  items?: Array<{ name: string; qty: number; unitPrice: number }>;
   scheduledTime: string;
   date: 'today' | 'tomorrow';
+  deliveryDate?: string; // YYYY-MM-DD
   driverId: string;
   driverName: string;
+  method?: 'سيارة الشركة' | 'طاكسي' | 'أمانة' | 'CTM' | 'Retrait magasin';
+  costBearer?: 'الزبون' | 'الشركة' | 'مجاني';
+  note?: string;
   status: DeliveryStatus;
   signatureDataUrl?: string;
   priceTotal: number; // Hidden from driver!
 }
 
+export type ContractKind =
+  | 'Distribution'
+  | 'Approvisionnement'
+  | 'Location'
+  | 'Travail'
+  | 'Partenariat'
+  | 'Maintenance';
+
+export type ContractPaymentCycle = 'Mensuel' | 'Trimestriel' | 'Annuel' | 'Unique';
+
+export interface ContractAttachment {
+  id: string;
+  name: string;
+  dataUrl: string;
+  type?: string;
+}
+
 export interface ContractRecord {
   id: string;
+  number?: string;
   title: string;
+  contractType?: ContractKind;
+  contractDate?: string;
   partyName: string;
-  partyType: 'Distributeur' | 'Grand Client';
+  partyType: 'Distributeur' | 'Grand Client' | 'Fournisseur' | 'Employé' | 'Partenaire';
+  representative?: string;
+  partyIce?: string;
+  partyAddress?: string;
+  partyPhone?: string;
   specialPriceNote: string;
   startDate: string;
   endDate: string;
   monthlyCommitment: number;
-  status: 'Actif' | 'Bientôt expiré' | 'Expiré';
+  contractAmount?: number;
+  paymentCycle?: ContractPaymentCycle;
+  commitmentText?: string;
+  clauses?: string;
+  notes?: string;
+  attachments?: ContractAttachment[];
+  status: 'Actif' | 'Bientôt expiré' | 'Expiré' | 'Brouillon' | 'Annulé';
 }
+
+export type OfferPlacement =
+  | 'home_banner'
+  | 'product_card'
+  | 'category_page'
+  | 'popup'
+  | 'top_bar'
+  | 'offers_page'
+  | 'internal_only';
+
+export type OfferSectionPosition = 'first' | 'middle' | 'last';
 
 export interface OfferRecord {
   id: string;
@@ -685,7 +784,33 @@ export interface OfferRecord {
   endsAt: string;
   activeOnSite1: boolean;
   autoRemove: boolean;
+  applyToAllProducts?: boolean;
+  discountType?: 'percent' | 'amount';
+  discountValue?: number;
+  targetType?: 'all' | 'client';
+  targetClientId?: string;
+  targetClientName?: string;
+  description?: string;
+  showInCatalog?: boolean;
+  applyAutoInDocs?: boolean;
+  siteId?: string;
+  siteName?: string;
+  siteUrl?: string;
+  placements?: OfferPlacement[];
+  displaySection?: string;
+  sectionPosition?: OfferSectionPosition;
+  priority?: number;
 }
+
+export type TargetGoalType =
+  | 'sales'
+  | 'debt_collection'
+  | 'new_clients'
+  | 'units_sold'
+  | 'expense_savings';
+
+export type TargetPriority = 'high' | 'medium' | 'low';
+export type TargetStatus = 'active' | 'paused' | 'completed' | 'draft';
 
 export interface TargetRecord {
   id: string;
@@ -696,6 +821,15 @@ export interface TargetRecord {
   goal: number;
   achieved: number;
   daysLeft: number;
+  title?: string;
+  type?: TargetGoalType;
+  startDate?: string; // ISO YYYY-MM-DD
+  endDate?: string; // ISO YYYY-MM-DD
+  reward?: string;
+  priority?: TargetPriority;
+  description?: string;
+  status?: TargetStatus;
+  manualOverride?: boolean;
 }
 
 export interface PriceChangeEntry {

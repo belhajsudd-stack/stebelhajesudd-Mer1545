@@ -31,12 +31,16 @@ import {
   Download,
   Globe,
   Lock,
+  Flame,
+  Gift,
+  Tag,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useApp } from '../store';
 import { getProductDescription, translateTerm } from '../i18n';
 import {
   BusinessDocument,
+  OfferRecord,
   PaymentMethod,
   Product,
   ProductSize,
@@ -57,6 +61,14 @@ import { StockDetailModal } from '../components/StockDetailModal';
 import { BreakdownRow, FinanceBreakdownModal } from '../components/FinanceBreakdownModal';
 import { buildStockTotalsBreakdown, normSize } from '../utils/variantStock';
 import { MISSING_PRICE_MESSAGE, parseNumericValue } from '../utils/documentTotals';
+import { getCompanyInfo } from '../utils/companyInfo';
+import { OfferFlyerSheet } from '../components/OfferFlyerSheet';
+import {
+  formatOfferAmount,
+  getCatalogPromoForProduct,
+  getTodayIso,
+  isOfferAllProducts,
+} from '../utils/promoPricing';
 import {
   formatDocNumberDisplay,
   getDocYearFromDate,
@@ -515,6 +527,10 @@ export const ProductsPage: React.FC = () => {
   const [activeCardSize, setActiveCardSize] = useState<Record<string, string>>({});
   const [detailSize, setDetailSize] = useState<string | null>(null);
   const [confirmDeleteProd, setConfirmDeleteProd] = useState<Product | null>(null);
+  const [promoFilter, setPromoFilter] = useState<'ALL' | 'PROMO'>('ALL');
+  const [viewingOffer, setViewingOffer] = useState<{ offer: OfferRecord; productImage?: string } | null>(null);
+  const company = useMemo(() => getCompanyInfo(state.settings), [state.settings]);
+  const todayPromoDate = getTodayIso();
 
   // Open product detail or create modal when navigated from Stock Total detail modal, notification, or global + button
   useEffect(() => {
@@ -616,6 +632,56 @@ export const ProductsPage: React.FC = () => {
     return out;
   };
 
+  const getBestCatalogPromo = (p: Product, overridePrice?: number) => {
+    const base =
+      typeof overridePrice === 'number' && overridePrice > 0
+        ? overridePrice
+        : Math.max(0, Number(p.salePrice) || 0);
+    return getCatalogPromoForProduct(state.offers, p.id, base, todayPromoDate);
+  };
+
+  const activeCatalogPromoItems = useMemo(() => {
+    const out: {
+      offer: OfferRecord;
+      product?: Product;
+      title: string;
+      subtitle: string;
+      image?: string;
+      originalPrice: number;
+      promoPrice: number;
+      badgeShort: string;
+      endsAtFormatted: string;
+      isAll: boolean;
+    }[] = [];
+
+    for (const p of state.products) {
+      const promo = getCatalogPromoForProduct(
+        state.offers,
+        p.id,
+        Math.max(0, Number(p.salePrice) || 0),
+        todayPromoDate
+      );
+      if (!promo) continue;
+      const img =
+        p.images?.find((i) => i.isPrimary)?.url || p.images?.[0]?.url || p.image || undefined;
+      out.push({
+        offer: promo.offer,
+        product: p,
+        title: p.name,
+        subtitle: promo.offer.title,
+        image: img,
+        originalPrice: promo.originalPrice,
+        promoPrice: promo.promoPrice,
+        badgeShort: promo.badgeShort,
+        endsAtFormatted: promo.endsAtFormatted,
+        isAll: isOfferAllProducts(promo.offer),
+      });
+    }
+    return out;
+  }, [state.products, state.offers, todayPromoDate]);
+
+  const promoProductCount = activeCatalogPromoItems.length;
+
   const filtered = state.products
     .filter((p) => {
       const q = search.trim().toLowerCase();
@@ -636,7 +702,17 @@ export const ProductsPage: React.FC = () => {
         sizeFilter === 'ALL' ||
         productSizes.some((sz) => normSize(sz) === normSize(sizeFilter));
       const matchStatus = statusFilter === 'ALL' || p.status === statusFilter;
-      return matchQ && matchSize && matchStatus;
+      const matchPromo =
+        promoFilter === 'ALL' ||
+        Boolean(
+          getCatalogPromoForProduct(
+            state.offers,
+            p.id,
+            Math.max(0, Number(p.salePrice) || 0),
+            todayPromoDate
+          )
+        );
+      return matchQ && matchSize && matchStatus && matchPromo;
     })
     .sort((a, b) => Number(Boolean(b.featured)) - Number(Boolean(a.featured)));
 
@@ -779,16 +855,135 @@ export const ProductsPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Current Offers Banner Section */}
+      {activeCatalogPromoItems.length > 0 && (
+        <section className="rounded-[20px] border border-[#FF7A00]/35 bg-gradient-to-r from-[#FFF7EE] via-white to-[#FFF4E8] dark:from-[#FF7A00]/15 dark:via-[#163063] dark:to-[#FF7A00]/10 p-4 sm:p-5 space-y-3 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="w-8 h-8 rounded-xl bg-[#FF7A00] text-white flex items-center justify-center shrink-0">
+                <Flame className="w-4 h-4" />
+              </span>
+              <div>
+                <h2 className="text-base sm:text-lg font-extrabold text-[#0F2A4A] dark:text-white leading-tight">
+                  🔥 العروض الحالية
+                </h2>
+                <p className="text-[11px] font-medium text-[#64748B] dark:text-slate-300">
+                  {activeCatalogPromoItems.length} {activeCatalogPromoItems.length > 1 ? 'produits en promotion active' : 'produit en promotion active'}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setPromoFilter((prev) => (prev === 'PROMO' ? 'ALL' : 'PROMO'))}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-colors cursor-pointer ${
+                promoFilter === 'PROMO'
+                  ? 'bg-[#0F2A4A] text-white'
+                  : 'bg-[#FF7A00] hover:bg-[#EA6B00] text-white'
+              }`}
+            >
+              {promoFilter === 'PROMO' ? 'عرض الكل' : 'العروض فقط 🔥'}
+            </button>
+          </div>
+
+          <div className="flex gap-3 overflow-x-auto pb-1">
+            {activeCatalogPromoItems.slice(0, 8).map((item, idx) => (
+              <div
+                key={`${item.offer.id}-${item.product?.id || idx}`}
+                className="min-w-[260px] max-w-[300px] shrink-0 rounded-2xl bg-white dark:bg-[#0F2A4A]/60 border border-[#FF7A00]/25 p-3 flex items-center gap-3 shadow-xs"
+              >
+                <div className="w-16 h-16 rounded-xl bg-[#F8FAFC] border border-[#E8ECF1] flex items-center justify-center shrink-0 overflow-hidden relative">
+                  {item.image ? (
+                    <ProductImage src={item.image} alt={item.title} className="w-full h-full object-contain p-1" />
+                  ) : (
+                    <Gift className="w-7 h-7 text-[#FF7A00]" />
+                  )}
+                </div>
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className="px-1.5 py-0.5 rounded-md bg-[#FF7A00] text-white text-[10px] font-black leading-none shrink-0" dir="ltr">
+                      {item.badgeShort}
+                    </span>
+                    <span className="text-[11px] font-bold text-[#0F2A4A] dark:text-white truncate">
+                      {item.title}
+                    </span>
+                  </div>
+                  <div className="flex items-baseline gap-1.5 tabular-nums text-xs">
+                    <span className="text-[#94A3B8] line-through font-medium">
+                      {formatOfferAmount(item.originalPrice)} DH
+                    </span>
+                    <span className="text-emerald-600 font-black">
+                      {formatOfferAmount(item.promoPrice)} DH
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] text-[#64748B] truncate">
+                      Jusqu&apos;au {item.endsAtFormatted}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setViewingOffer({ offer: item.offer, productImage: item.image })}
+                      className="text-[11px] font-extrabold text-[#FF7A00] hover:underline shrink-0 cursor-pointer"
+                    >
+                      Voir l&apos;offre
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* Filters */}
-      <div className="mx-card p-4 flex flex-col sm:flex-row gap-3">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-[#64748B] absolute start-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={t('Chercher nom, SKU ou code-barres...', 'ابحث بالاسم أو SKU أو الباركود...', 'Search name, SKU or barcode...')}
-            className="mx-input w-full ps-10 pe-3 py-2 text-sm"
-          />
+      <div className="mx-card p-4 flex flex-col gap-3">
+        <div className="flex flex-col sm:flex-row gap-3">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-[#64748B] absolute start-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={t('Chercher nom, SKU ou code-barres...', 'ابحث بالاسم أو SKU أو الباركود...', 'Search name, SKU or barcode...')}
+              className="mx-input w-full ps-10 pe-3 py-2 text-sm"
+            />
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setPromoFilter('ALL')}
+              className={`px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                promoFilter === 'ALL'
+                  ? 'bg-[#0F2A4A] text-white'
+                  : 'bg-[#F2F6FC] text-[#0F2A4A] hover:bg-[#E2EAF4]'
+              }`}
+            >
+              الكل ({state.products.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setPromoFilter('PROMO')}
+              className={`px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                promoFilter === 'PROMO'
+                  ? 'bg-[#FF7A00] text-white shadow-xs'
+                  : 'bg-[#FFF4E8] text-[#C25A00] border border-[#FF7A00]/30 hover:bg-[#FFE6CC]'
+              }`}
+            >
+              <span>العروض فقط 🔥</span>
+              <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-black tabular-nums ${promoFilter === 'PROMO' ? 'bg-white/25 text-white' : 'bg-[#FF7A00]/15 text-[#C25A00]'}`}>
+                {promoProductCount}
+              </span>
+            </button>
+          </div>
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as 'ALL' | ProductStatus)}
+            className="mx-input px-3 py-2 text-xs font-medium"
+          >
+            <option value="ALL">{t('Tous statuts', 'جميع الحالات', 'All statuses')}</option>
+            <option value="Affiché">{t('Affiché (Site 1)', 'معروض (الموقع 1)', 'Published (Website)')}</option>
+            <option value="Caché">{t('Caché', 'مخفي', 'Hidden')}</option>
+            <option value="Brouillon">{t('Brouillon', 'مسودة', 'Draft')}</option>
+            <option value="Programmé">{t('Programmé', 'مجدول', 'Scheduled')}</option>
+          </select>
         </div>
         <div className="flex items-center gap-1.5 flex-wrap">
           {(['ALL', '1L', '1.8L', '4L', '5L', '20L', '200L', '500GM', '1KGS', '5KGS', '15KGS', '180KGS'] as const).map((sz) => (
@@ -804,17 +999,6 @@ export const ProductsPage: React.FC = () => {
             </button>
           ))}
         </div>
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value as 'ALL' | ProductStatus)}
-          className="mx-input px-3 py-2 text-xs font-medium"
-        >
-          <option value="ALL">{t('Tous statuts', 'جميع الحالات', 'All statuses')}</option>
-          <option value="Affiché">{t('Affiché (Site 1)', 'معروض (الموقع 1)', 'Published (Website)')}</option>
-          <option value="Caché">{t('Caché', 'مخفي', 'Hidden')}</option>
-          <option value="Brouillon">{t('Brouillon', 'مسودة', 'Draft')}</option>
-          <option value="Programmé">{t('Programmé', 'مجدول', 'Scheduled')}</option>
-        </select>
       </div>
 
       {/* Cards Grid */}
@@ -879,10 +1063,14 @@ export const ProductsPage: React.FC = () => {
                 ? `${variantRows.map((v) => v.size).join(' / ')} • ${p.gradeType || p.category}`
                 : buildInfoLine(p, effectiveSize);
 
+            const cardPromo = getBestCatalogPromo(p, activeVariant?.price || p.salePrice);
+
             return (
               <div
                 key={p.id}
-                className="group min-w-0 bg-white rounded-[18px] border border-[#E8ECF1] overflow-hidden flex flex-col shadow-[0_4px_20px_-8px_rgba(15,42,74,0.08),0_1px_4px_rgba(15,42,74,0.04)] hover:-translate-y-1 hover:shadow-[0_14px_30px_-10px_rgba(15,42,74,0.16),0_4px_10px_rgba(15,42,74,0.06)] transition-all duration-200 ease-out"
+                className={`group min-w-0 bg-white rounded-[18px] overflow-hidden flex flex-col shadow-[0_4px_20px_-8px_rgba(15,42,74,0.08),0_1px_4px_rgba(15,42,74,0.04)] hover:-translate-y-1 hover:shadow-[0_14px_30px_-10px_rgba(15,42,74,0.16),0_4px_10px_rgba(15,42,74,0.06)] transition-all duration-200 ease-out border ${
+                  cardPromo ? 'border-[#FF7A00]/60' : 'border-[#E8ECF1]'
+                }`}
               >
                 {/* Top image area */}
                 <div className="relative h-[165px] w-full bg-[#F7F8FA] p-4 flex items-center justify-center">
@@ -896,10 +1084,26 @@ export const ProductsPage: React.FC = () => {
                   >
                     <ProductImage src={displayImage} alt={p.name} className="w-auto h-auto max-h-full max-w-full object-contain" />
                   </button>
-                  <span className="absolute top-3 start-3 px-2.5 py-1 rounded-full bg-[#0F2A4A]/[0.08] text-[#0F2A4A] text-[11px] font-bold uppercase max-w-[55%] truncate pointer-events-none">
-                    {p.category}
-                  </span>
-                  <span className={`absolute top-3 end-3 px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap pointer-events-none ${stockBadge.cls}`}>
+                  {cardPromo ? (
+                    <>
+                      <span
+                        title={cardPromo.offer.title}
+                        className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-[#FF7A00] text-white text-[11px] font-black shadow-xs inline-flex items-center gap-1 pointer-events-none"
+                        dir="ltr"
+                      >
+                        <Tag className="w-3 h-3 shrink-0" />
+                        <span>{cardPromo.badgeShort} PROMO</span>
+                      </span>
+                      <span className="absolute bottom-2 end-3 px-2 py-0.5 rounded-full bg-[#0F2A4A]/[0.08] text-[#0F2A4A] text-[10px] font-bold uppercase max-w-[55%] truncate pointer-events-none">
+                        {p.category}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="absolute top-3 start-3 px-2.5 py-1 rounded-full bg-[#0F2A4A]/[0.08] text-[#0F2A4A] text-[11px] font-bold uppercase max-w-[55%] truncate pointer-events-none">
+                      {p.category}
+                    </span>
+                  )}
+                  <span className={`absolute top-3 right-3 px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap pointer-events-none ${stockBadge.cls}`}>
                     {stockBadge.label}
                   </span>
                   {variantRows.length > 1 && (
@@ -930,6 +1134,21 @@ export const ProductsPage: React.FC = () => {
                     </div>
                   </button>
 
+                  {cardPromo && (
+                    <div className="mt-2 flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-[#FFF4E8] border border-[#FF7A00]/30 text-[11px]">
+                      <span className="font-bold text-[#C25A00] truncate">
+                        🎁 {cardPromo.offer.title} · Jusqu&apos;au {cardPromo.endsAtFormatted}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setViewingOffer({ offer: cardPromo.offer, productImage: displayImage })}
+                        className="font-extrabold text-[#FF7A00] hover:underline shrink-0 cursor-pointer"
+                      >
+                        Voir
+                      </button>
+                    </div>
+                  )}
+
                   <div className="border-t border-[#E8ECF1] my-3" />
 
                   {/* ALL Variants list (visible simultaneously on card) */}
@@ -940,6 +1159,7 @@ export const ProductsPage: React.FC = () => {
                       const isSelected = normSize(effectiveSize) === normSize(v.size);
                       const vStock = Math.max(0, Number(v.stock) || 0);
                       const vPrice = Math.max(0, Number(v.price) || 0);
+                      const vPromo = vPrice > 0 ? getBestCatalogPromo(p, vPrice) : null;
                       const vStockCls =
                         vStock === 0
                           ? 'text-red-600 bg-red-50 border-red-200'
@@ -968,9 +1188,25 @@ export const ProductsPage: React.FC = () => {
                             >
                               {v.size}
                             </span>
-                            <span className="text-[13px] font-bold text-[#FF7A00] tabular-nums truncate">
-                              {vPrice > 0 ? formatMAD(vPrice) : '—'}
-                            </span>
+                            {vPromo ? (
+                              <div className="flex flex-col min-w-0 leading-tight tabular-nums">
+                                <div className="flex items-baseline gap-1.5 flex-wrap">
+                                  <span className="text-[11px] text-[#94A3B8] line-through font-medium">
+                                    {formatMAD(vPromo.originalPrice)}
+                                  </span>
+                                  <span className="text-[13px] font-black text-emerald-600">
+                                    {formatMAD(vPromo.promoPrice)}
+                                  </span>
+                                </div>
+                                <span className="text-[10px] text-[#64748B] font-medium">
+                                  Jusqu&apos;au {vPromo.endsAtFormatted}
+                                </span>
+                              </div>
+                            ) : (
+                              <span className="text-[13px] font-bold text-[#FF7A00] tabular-nums truncate">
+                                {vPrice > 0 ? formatMAD(vPrice) : '—'}
+                              </span>
+                            )}
                           </div>
                           <span
                             className={`px-2 py-0.5 rounded-lg border text-[11px] font-bold tabular-nums shrink-0 ${vStockCls}`}
@@ -1098,9 +1334,30 @@ export const ProductsPage: React.FC = () => {
                 (sum, v) => sum + Math.max(0, Number(v.stock) || 0),
                 0
               );
+              const dPromo = getBestCatalogPromo(detailProduct, dVariant?.price || detailProduct.salePrice);
 
               return (
                 <>
+                  {dPromo && (
+                    <div className="rounded-xl bg-gradient-to-r from-[#FF7A00] to-[#F59E0B] text-white px-4 py-3 flex flex-wrap items-center justify-between gap-2 shadow-sm">
+                      <div className="text-xs sm:text-[13px] font-extrabold leading-snug">
+                        🎁 Offre active : {dPromo.badgeShort} jusqu&apos;au {dPromo.endsAtFormatted} — {dPromo.offer.title}
+                        {dPromo.isClientTargeted && dPromo.offer.targetClientName && (
+                          <span className="ms-1.5 px-2 py-0.5 rounded-full bg-white/20 text-[10px] font-bold">
+                            Client : {dPromo.offer.targetClientName}
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setViewingOffer({ offer: dPromo.offer, productImage: dSrc })}
+                        className="px-3 py-1.5 rounded-lg bg-white text-[#C25A00] text-[11px] font-black hover:bg-orange-50 shrink-0 cursor-pointer"
+                      >
+                        Voir l&apos;offre
+                      </button>
+                    </div>
+                  )}
+
                   <div className="space-y-2">
                     <div className="h-[180px] rounded-2xl bg-[#F7F8FA] p-4 flex items-center justify-center relative">
                       <ProductImage src={dSrc} alt={detailProduct.name} className="w-auto h-auto max-h-full max-w-full object-contain" />
@@ -1179,8 +1436,27 @@ export const ProductsPage: React.FC = () => {
                                 <td className="px-3 py-2.5 text-[#475569] tabular-nums">
                                   {v.barcode || detailProduct.barcode || toComplete}
                                 </td>
-                                <td className="px-3 py-2.5 text-end font-bold text-[#FF7A00] tabular-nums">
-                                  {v.price > 0 ? formatMAD(v.price) : '—'}
+                                <td className="px-3 py-2.5 text-end font-bold tabular-nums">
+                                  {(() => {
+                                    const vp = v.price > 0 ? getBestCatalogPromo(detailProduct, v.price) : null;
+                                    if (vp) {
+                                      return (
+                                        <div className="flex flex-col items-end leading-tight">
+                                          <span className="text-[10px] text-[#94A3B8] line-through font-medium">
+                                            {formatMAD(vp.originalPrice)}
+                                          </span>
+                                          <span className="text-emerald-600 font-black">
+                                            {formatMAD(vp.promoPrice)}
+                                          </span>
+                                        </div>
+                                      );
+                                    }
+                                    return (
+                                      <span className="text-[#FF7A00]">
+                                        {v.price > 0 ? formatMAD(v.price) : '—'}
+                                      </span>
+                                    );
+                                  })()}
                                 </td>
                                 <td className="px-3 py-2.5 text-end tabular-nums">
                                   <span
@@ -1221,9 +1497,26 @@ export const ProductsPage: React.FC = () => {
                                 <span className="px-2 py-0.5 rounded-md bg-[#0F2A4A] text-white font-bold">
                                   {v.size}
                                 </span>
-                                <span className="font-bold text-[#FF7A00] tabular-nums">
-                                  {v.price > 0 ? formatMAD(v.price) : '—'}
-                                </span>
+                                {(() => {
+                                  const vp = v.price > 0 ? getBestCatalogPromo(detailProduct, v.price) : null;
+                                  if (vp) {
+                                    return (
+                                      <span className="inline-flex items-baseline gap-1.5 tabular-nums">
+                                        <span className="text-[10px] text-[#94A3B8] line-through font-medium">
+                                          {formatMAD(vp.originalPrice)}
+                                        </span>
+                                        <span className="font-black text-emerald-600">
+                                          {formatMAD(vp.promoPrice)}
+                                        </span>
+                                      </span>
+                                    );
+                                  }
+                                  return (
+                                    <span className="font-bold text-[#FF7A00] tabular-nums">
+                                      {v.price > 0 ? formatMAD(v.price) : '—'}
+                                    </span>
+                                  );
+                                })()}
                               </div>
                               <span
                                 className={`px-2 py-0.5 rounded-md font-bold tabular-nums ${
@@ -1422,6 +1715,49 @@ export const ProductsPage: React.FC = () => {
           setConfirmDeleteProd(null);
         }}
       />
+
+      {/* A4 Promo Flyer Viewer from Products / Catalogue */}
+      {viewingOffer && (
+        <ModalPortal
+          onClose={() => setViewingOffer(null)}
+          zIndexClass="z-[140]"
+          ariaLabel={`Offre ${viewingOffer.offer.title}`}
+          overlayClassName="mx-print-portal bg-slate-100 flex flex-col items-center overflow-y-auto print:static print:inset-auto print:bg-white print:p-0 print:block"
+        >
+          <div className="no-print sticky top-0 z-20 w-full bg-[#0F2A4A] text-white px-4 py-2.5 flex items-center justify-between shadow">
+            <span className="text-xs sm:text-sm font-bold">
+              🎁 {viewingOffer.offer.title}
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="px-3.5 py-1.5 rounded-lg bg-[#FF7A00] hover:brightness-95 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" /> طباعة / PDF
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewingOffer(null)}
+                className="px-3.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-bold cursor-pointer"
+              >
+                إغلاق
+              </button>
+            </div>
+          </div>
+
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full py-6 px-2 flex flex-col items-center print:p-0"
+          >
+            <OfferFlyerSheet
+              offer={viewingOffer.offer}
+              company={company}
+              productImage={viewingOffer.productImage}
+            />
+          </div>
+        </ModalPortal>
+      )}
 
       {/* Full Professional Add/Edit Modal */}
       {editing && (

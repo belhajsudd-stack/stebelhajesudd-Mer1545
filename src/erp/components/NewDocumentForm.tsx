@@ -15,10 +15,11 @@ import {
   ChevronDown,
   AlertTriangle,
 } from 'lucide-react';
-import { BusinessDocument, Client, DocType, PaymentMethod, Product } from '../types';
+import { BusinessDocument, Client, DocType, OfferRecord, PaymentMethod, Product } from '../types';
 import { formatMAD, todayDate } from './Brand';
 import { MISSING_PRICE_MESSAGE, parseNumericValue } from '../utils/documentTotals';
 import { normSize } from '../utils/variantStock';
+import { getActivePromoForProduct } from '../utils/promoPricing';
 import {
   extractDocYear,
   getDocYearFromDate,
@@ -104,6 +105,7 @@ interface NewDocumentFormProps {
   sales: { id: string; invoiceNumber: string; date?: string }[];
   clients: Client[];
   products: Product[];
+  offers?: OfferRecord[];
   defaultTvaRate?: number;
   createdByName: string;
   onCancel: () => void;
@@ -119,6 +121,7 @@ export const NewDocumentForm: React.FC<NewDocumentFormProps> = ({
   sales,
   clients,
   products,
+  offers = [],
   defaultTvaRate = 20,
   createdByName,
   onCancel,
@@ -146,13 +149,33 @@ export const NewDocumentForm: React.FC<NewDocumentFormProps> = ({
   const [paymentRef, setPaymentRef] = useState<string>('');
   const [paymentRefError, setPaymentRefError] = useState<string | null>(null);
 
+  const resolveLineUnitPrice = (
+    prod: Product | undefined,
+    basePrice: number,
+    dateOverride?: string,
+    clientOverrideId?: string,
+    clientOverrideName?: string
+  ): number => {
+    if (!prod || basePrice <= 0) return basePrice;
+    const promo = getActivePromoForProduct(
+      offers,
+      prod.id,
+      basePrice,
+      dateOverride || docDate,
+      clientOverrideId ?? clientId,
+      clientOverrideName ?? (clients.find((c) => c.id === (clientOverrideId ?? clientId))?.name || '')
+    );
+    return promo ? promo.promoPrice : basePrice;
+  };
+
   const createEmptyLine = (prod?: Product): DraftLine => {
     const chosen = prod;
     const vs = chosen ? getSelectableVariants(chosen) : [];
     const firstVar = vs[0];
-    const price = firstVar
+    const basePrice = firstVar
       ? Math.max(0, parseNumericValue(firstVar.price))
       : Math.max(0, parseNumericValue(chosen?.salePrice));
+    const price = resolveLineUnitPrice(chosen, basePrice);
     return {
       key: `line-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       productId: chosen?.id || '',
@@ -219,11 +242,30 @@ export const NewDocumentForm: React.FC<NewDocumentFormProps> = ({
     return () => document.removeEventListener('mousedown', handleOutside);
   }, []);
 
+  const syncUneditedLinesWithPromos = (nextDate: string, nextClientId: string, nextClientName: string) => {
+    setLines((prev) =>
+      prev.map((l) => {
+        if (l.priceEdited || !l.productId) return l;
+        const prod = products.find((p) => p.id === l.productId);
+        if (!prod) return l;
+        const vs = getSelectableVariants(prod);
+        const chosen = vs.find((v) => v.id === l.variantId) || vs[0];
+        const basePrice = chosen
+          ? Math.max(0, parseNumericValue(chosen.price))
+          : Math.max(0, parseNumericValue(prod.salePrice));
+        const nextPrice = resolveLineUnitPrice(prod, basePrice, nextDate, nextClientId, nextClientName);
+        if (nextPrice === l.unitPrice) return l;
+        return { ...l, unitPrice: nextPrice };
+      })
+    );
+  };
+
   const handleSelectClient = (client: Client) => {
     setClientId(client.id);
     setClientSearch(client.name);
     setClientIce(client.ice || '');
     setClientDropdownOpen(false);
+    syncUneditedLinesWithPromos(docDate, client.id, client.name);
   };
 
   const handleTypeChange = (nextType: DocType) => {
@@ -242,6 +284,7 @@ export const NewDocumentForm: React.FC<NewDocumentFormProps> = ({
     if (nextYear !== prevYear) {
       setDocNumber(peekNextDocNumber(docType, documents, sales, nextYear));
     }
+    syncUneditedLinesWithPromos(nextDate, clientId, selectedClient?.name || '');
   };
 
   const updateLine = (key: string, patch: Partial<DraftLine>) => {
@@ -251,9 +294,10 @@ export const NewDocumentForm: React.FC<NewDocumentFormProps> = ({
   const handleSelectProduct = (lineKey: string, prod: Product) => {
     const vs = getSelectableVariants(prod);
     const firstVar = vs[0];
-    const autoPrice = firstVar
+    const basePrice = firstVar
       ? Math.max(0, parseNumericValue(firstVar.price))
       : Math.max(0, parseNumericValue(prod.salePrice));
+    const autoPrice = resolveLineUnitPrice(prod, basePrice);
     updateLine(lineKey, {
       productId: prod.id,
       productSearch: prod.name,
@@ -271,9 +315,10 @@ export const NewDocumentForm: React.FC<NewDocumentFormProps> = ({
     }
     const vs = getSelectableVariants(prod);
     const chosen = vs.find((v) => v.id === variantId);
-    const autoPrice = chosen
+    const basePrice = chosen
       ? Math.max(0, parseNumericValue(chosen.price))
       : Math.max(0, parseNumericValue(prod.salePrice));
+    const autoPrice = resolveLineUnitPrice(prod, basePrice);
     updateLine(lineKey, {
       variantId,
       unitPrice: autoPrice,
@@ -286,11 +331,28 @@ export const NewDocumentForm: React.FC<NewDocumentFormProps> = ({
     const variants = prod ? getSelectableVariants(prod) : [];
     const variant =
       variants.find((v) => v.id === line.variantId) || variants[0] || undefined;
+    const basePrice = variant
+      ? Math.max(0, parseNumericValue(variant.price))
+      : Math.max(0, parseNumericValue(prod?.salePrice));
+    const appliedPromo =
+      prod && basePrice > 0
+        ? getActivePromoForProduct(
+            offers,
+            prod.id,
+            basePrice,
+            docDate,
+            clientId,
+            selectedClient?.name || ''
+          )
+        : null;
     const sizeLabel = variant?.size || prod?.size || '';
     const unitLabel = prod ? resolveUnitLabel(prod, sizeLabel) : '—';
     const qtyVal = Math.max(1, parseNumericValue(line.qty) || 1);
     const unitPriceVal = Math.max(0, parseNumericValue(line.unitPrice));
     const lineTotal = Math.round(qtyVal * unitPriceVal * 100) / 100;
+    const promoMatchesPrice = Boolean(
+      appliedPromo && Math.abs(unitPriceVal - appliedPromo.promoPrice) < 0.01
+    );
     return {
       line,
       prod,
@@ -301,6 +363,7 @@ export const NewDocumentForm: React.FC<NewDocumentFormProps> = ({
       qtyVal,
       unitPriceVal,
       lineTotal,
+      appliedPromo: promoMatchesPrice ? appliedPromo : null,
     };
   });
 
@@ -826,8 +889,16 @@ export const NewDocumentForm: React.FC<NewDocumentFormProps> = ({
                               setOpenProdLineKey(row.line.key);
                             }}
                             placeholder="Tapez un produit (ex : Motorxia)..."
-                            className="mx-input w-full h-12 ps-10 pe-3 text-sm font-semibold rounded-xl"
+                            className={`mx-input w-full h-12 ps-10 ${row.appliedPromo ? 'pe-28' : 'pe-3'} text-sm font-semibold rounded-xl`}
                           />
+                          {row.appliedPromo && (
+                            <span
+                              title={`${row.appliedPromo.offer.title} · Jusqu'au ${row.appliedPromo.endsAtFormatted}`}
+                              className="pointer-events-none absolute end-2.5 top-1/2 -translate-y-1/2 px-2 py-0.5 rounded-full bg-[#FF7A00] text-white text-[10px] font-extrabold leading-tight whitespace-nowrap shadow-xs"
+                            >
+                              {row.appliedPromo.badgeLabel}
+                            </span>
+                          )}
                         </div>
                         {openProdLineKey === row.line.key && (
                           <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-40 max-h-64 overflow-y-auto rounded-xl bg-white dark:bg-[#163063] border border-[#D6E2F0] dark:border-white/15 shadow-[0_14px_34px_rgba(15,42,74,0.18)] p-1.5">
@@ -839,6 +910,19 @@ export const NewDocumentForm: React.FC<NewDocumentFormProps> = ({
                               filteredProds.map((p) => {
                                 const vs = getSelectableVariants(p);
                                 const isActive = p.id === row.line.productId;
+                                const firstBase = vs[0]
+                                  ? Math.max(0, parseNumericValue(vs[0].price))
+                                  : Math.max(0, parseNumericValue(p.salePrice));
+                                const optPromo = firstBase > 0
+                                  ? getActivePromoForProduct(
+                                      offers,
+                                      p.id,
+                                      firstBase,
+                                      docDate,
+                                      clientId,
+                                      selectedClient?.name || ''
+                                    )
+                                  : null;
                                 return (
                                   <button
                                     key={p.id}
@@ -851,10 +935,26 @@ export const NewDocumentForm: React.FC<NewDocumentFormProps> = ({
                                     }`}
                                   >
                                     <span className="min-w-0">
-                                      <span className="block truncate font-semibold">{p.name}</span>
+                                      <span className="flex items-center gap-1.5 flex-wrap">
+                                        <span className="truncate font-semibold">{p.name}</span>
+                                        {optPromo && (
+                                          <span className="px-1.5 py-0.5 rounded-full bg-[#FF7A00] text-white text-[10px] font-bold leading-none shrink-0">
+                                            {optPromo.badgeLabel}
+                                          </span>
+                                        )}
+                                      </span>
                                       <span className="block text-xs text-[#64748B] dark:text-slate-300 truncate">
                                         {vs.map((v) => v.size).filter(Boolean).join(', ') || p.size}
-                                        {p.salePrice > 0 ? ` · ${formatMAD(p.salePrice)}` : ''}
+                                        {optPromo ? (
+                                          <>
+                                            {' · '}
+                                            <span className="line-through">{formatMAD(optPromo.originalPrice)}</span>
+                                            {' '}
+                                            <span className="font-bold text-emerald-600">{formatMAD(optPromo.promoPrice)}</span>
+                                          </>
+                                        ) : (
+                                          p.salePrice > 0 ? ` · ${formatMAD(p.salePrice)}` : ''
+                                        )}
                                       </span>
                                     </span>
                                     {isActive && <Check className="w-4 h-4 text-[#F97316] shrink-0" />}
@@ -966,9 +1066,21 @@ export const NewDocumentForm: React.FC<NewDocumentFormProps> = ({
                           className={`mx-input w-full h-12 px-3 text-end text-sm font-bold tabular-nums rounded-xl ${
                             row.prod && row.unitPriceVal <= 0
                               ? 'border-red-400 text-red-600'
-                              : ''
+                              : row.appliedPromo
+                                ? 'border-emerald-400 text-emerald-700 bg-emerald-50/40'
+                                : ''
                           }`}
                         />
+                        {row.appliedPromo && (
+                          <div className="mt-1 flex items-center justify-end gap-1.5 flex-wrap">
+                            <span className="text-[10px] text-[#94A3B8] line-through tabular-nums">
+                              {formatMAD(row.appliedPromo.originalPrice)}
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded-md bg-[#FF7A00] text-white text-[10px] font-bold leading-none whitespace-nowrap">
+                              {row.appliedPromo.badgeLabel}
+                            </span>
+                          </div>
+                        )}
                       </div>
 
                       {/* Total */}

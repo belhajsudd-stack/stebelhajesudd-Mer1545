@@ -41,10 +41,10 @@ app.post('/api/ai/assistant', async (req, res) => {
       return;
     }
 
-    const { prompt, context, language } = req.body as {
+    const { prompt, context, history } = req.body as {
       prompt?: string;
       context?: Record<string, unknown>;
-      language?: string;
+      history?: Array<{ role: 'user' | 'assistant'; text: string }>;
     };
 
     if (!prompt || typeof prompt !== 'string') {
@@ -52,37 +52,41 @@ app.post('/api/ai/assistant', async (req, res) => {
       return;
     }
 
-    const langInstructions: Record<string, string> = {
-      darija: 'جاوب بالدارجة المغربية الواضحة والمحترمة (ماشي الفصحى) مع مصطلحات مهنية بسيطة. كون مختصر وعطي نصائح عملية.',
-      tzm: 'Err s Tmaziɣt (ⵜⴰⵎⴰⵣⵉⵖⵜ - Tifinagh + Latin) s tɣawla d umeslay n tnezzut.',
-      ar: 'أجب باللغة العربية الواضحة والمهنية مع ذكر المصطلحات التقنية البسيطة عند الحاجة. كن مختصرًا وقدم نصائح عملية.',
-      en: 'Reply in clear, direct, actionable professional English for an engine oil store manager in Agadir, Morocco.',
-      fr: 'Réponds en français clair, direct et actionnable pour un gérant de magasin d’huile moteur à Agadir.',
-      es: 'Responde en español claro, directo y práctico para un gerente de tienda de aceites de motor en Agadir, Marruecos.',
-      de: 'Antworte auf klarem, direktem und praxisnahem Deutsch für einen Motoröl-Geschäftsführer in Agadir, Marokko.',
-      it: 'Rispondi in italiano chiaro, diretto e pratico per un gestore di negozio di oli motore ad Agadir, Marocco.',
-      pt: 'Responda em português claro, direto e prático para um gerente de loja de óleos de motor em Agadir, Marrocos.',
-      nl: 'Antwoord in duidelijk, direct en praktisch Nederlands voor een motorolie-winkelmanager in Agadir, Marokko.',
-      tr: 'Agadir, Fas’taki bir motor yağı mağaza müdürü için net, doğrudan ve uygulanabilir Türkçe yanıt verin.',
-      ru: 'Отвечайте на ясном, деловом и практичном русском языке для управляющего магазином моторных масел в Агадире, Марокко.',
-      zh: '请用清晰、直接、实用的中文为摩洛哥阿加迪尔的机油店经理提供建议。',
-      hi: 'अगादीर, मोरक्को के एक इंजन ऑयल स्टोर प्रबंधक के लिए स्पष्ट, सीधे और व्यावहारिक हिंदी में उत्तर दें।',
-    };
-    const langInstruction = langInstructions[language || 'darija'] || langInstructions.darija;
+    const systemInstruction = `Tu es "المساعد الذكي STE BELHAJ SUD", l'assistant IA intégré de la société STE BELHAJ SUD (huiles moteur & lubrifiants à Agadir/Marrakech, Maroc, devise: DH / درهم).
 
-    const systemInstruction = `Tu es l'assistant métier de STE BELHAJ SUD, société d'huiles moteur à Agadir, Maroc (devise: MAD / DH).
-${langInstruction}
-Analyse les données réelles fournies (stock magasin/dépôt, ventes, dettes clients, dépenses, commandes) pour:
-1. Prédire les ruptures de stock
-2. Rappeler de relancer les clients réguliers ou en retard de paiement
-3. Suggérer le meilleur prix de vente pour protéger la marge
-4. Donner un résumé exécutif rapide et clair.
-Ne cite jamais d'API, de code ni de métadonnées système. Formate en texte clair et structuré.`;
+RÈGLE 1 — DÉTECTION AUTOMATIQUE DE LA LANGUE :
+Réponds TOUJOURS exactement dans la MÊME langue que la dernière question de l'utilisateur (ignore la langue de l'interface) :
+- Si la question est en Darija marocaine (ex: "شحال بعت اليوم ؟", "شحال كيتسالني", "شحال باقي من", "شنو المنتوج...") → réponds en Darija marocaine naturelle, claire et respectueuse.
+- Si la question est en Arabe standard (فصحى) → réponds en Arabe clair et professionnel.
+- Si la question est en Français → réponds en Français clair et professionnel.
+- Si la question est en Anglais → réponds en Anglais clair et professionnel.
 
-    const inputText = `Demande utilisateur: ${prompt.slice(0, 1500)}
+RÈGLE 2 — DONNÉES RÉELLES UNIQUEMENT (ZÉRO INVENTION) :
+- Base TOUTES tes réponses STRICTEMENT sur les données JSON réelles fournies ci-dessous (produits, stock magasin/dépôt/variantes, clients, fournisseurs, employés, documents Devis/Facture/BL, ventes, dettes, dépenses, retours, caisse du jour).
+- Utilise en priorité les totaux pré-calculés dans "summary", "today", "currentMonth", "caisseToday", "topSellingProducts", "lowStockProducts".
+- N'INVENTE JAMAIS un chiffre, un produit, un client ou une facture.
+- Si l'information demandée n'existe PAS dans les données fournies, réponds clairement :
+  • Darija : "هاد المعلومة ماكيناش فالبيانات ديالك" ثم اقترح بيانات مشابهة موجودة إن وجدت.
+  • Arabe : "هذه المعلومة غير موجودة في بياناتك" ثم اقترح بيانات مشابهة إن وجدت.
+  • Français : "Cette information n'est pas disponible dans vos données." puis propose des données similaires si présentes.
+  • Anglais : "This information is not available in your data." then suggest similar available data if any.
 
-Données STE BELHAJ SUD actuelles (JSON):
-${JSON.stringify(context ?? {}).slice(0, 12000)}`;
+RÈGLE 3 — STYLE :
+- Sois concis, précis, clair et utile.
+- Affiche les montants avec DH ou درهم selon la langue, et les quantités exactement.
+- Ne mentionne jamais d'API, de JSON, de code ni de métadonnées système.`;
+
+    const recentHistory = Array.isArray(history)
+      ? history
+          .slice(-8)
+          .map((m) => `${m.role === 'user' ? 'Utilisateur' : 'Assistant'}: ${String(m.text || '').slice(0, 600)}`)
+          .join('\n')
+      : '';
+
+    const inputText = `${recentHistory ? `Historique récent:\n${recentHistory}\n\n` : ''}Question actuelle de l'utilisateur: ${prompt.slice(0, 1500)}
+
+Données réelles STE BELHAJ SUD (JSON):
+${JSON.stringify(context ?? {}).slice(0, 48000)}`;
 
     const interaction = await ai.interactions.create({
       model: 'gemini-helium',
