@@ -17,7 +17,7 @@ import { todayDate } from './Brand';
 
 const ERP_STORAGE_KEY = 'motorxia_erp_site2_v2_catalog';
 
-type ReplyLang = 'darija' | 'ar' | 'fr';
+type ReplyLang = 'darija' | 'ar' | 'fr' | 'en';
 
 interface ChatMessage {
   id: string;
@@ -175,28 +175,125 @@ const MSA_MARKERS = [
   'تفاصيل',
 ];
 
+const ENGLISH_MARKERS = [
+  'hello',
+  'hi',
+  'hey',
+  'good morning',
+  'good evening',
+  'thanks',
+  'thank you',
+  'how much',
+  'what is',
+  'show me',
+  'sales',
+  'today',
+  'debt',
+  'debts',
+  'clients',
+  'customers',
+  'stock',
+  'low stock',
+  'cash',
+  'expenses',
+  'profit',
+  'delivery',
+  'deliveries',
+  'orders',
+  'order',
+  'suppliers',
+  'workers',
+  'employees',
+  'help',
+  'price',
+  'payment',
+  'please',
+  'where',
+  'when',
+  'can you',
+];
+
+const FRENCH_MARKERS = [
+  'bonjour',
+  'bonsoir',
+  'salut',
+  'merci',
+  'ventes',
+  'vente',
+  'aujourdhui',
+  'aujourd',
+  'dette',
+  'dettes',
+  'client',
+  'clients',
+  'caisse',
+  'depense',
+  'depenses',
+  'benefice',
+  'livraison',
+  'livraisons',
+  'commande',
+  'commandes',
+  'fournisseur',
+  'fournisseurs',
+  'employe',
+  'employes',
+  'aide',
+  'resume',
+  'combien',
+  'quel',
+  'quelle',
+  'rupture',
+  'faible',
+  'paiement',
+  'prix',
+  'produit',
+  'produits',
+  'est ce que',
+  'svp',
+];
+
 const detectReplyLang = (text: string, fallback: ReplyLang): ReplyLang => {
   const clean = (text || '').trim();
   if (!clean) return fallback;
   const arMatches = (clean.match(/[\u0600-\u06FF]/g) || []).length;
   const latMatches = (clean.match(/[a-zA-ZÀ-ÿ]/g) || []).length;
   const norm = normalizeSearch(clean);
+  const words = norm.split(' ').filter(Boolean);
 
+  // Rule: Dominant language wins when mixed
   if (arMatches > 0 && arMatches >= latMatches) {
-    if (DARIJA_ARABIC_MARKERS.some((w) => norm.includes(normalizeSearch(w)))) {
-      return 'darija';
-    }
-    if (MSA_MARKERS.some((w) => norm.includes(normalizeSearch(w)))) {
-      return 'ar';
-    }
+    const darijaScore = DARIJA_ARABIC_MARKERS.reduce(
+      (sum, w) => sum + (norm.includes(normalizeSearch(w)) ? 1 : 0),
+      0
+    );
+    const msaScore = MSA_MARKERS.reduce(
+      (sum, w) => sum + (norm.includes(normalizeSearch(w)) ? 1 : 0),
+      0
+    );
+    if (msaScore > darijaScore) return 'ar';
     return 'darija';
   }
 
   if (latMatches > 0) {
-    const words = norm.split(' ');
-    if (DARIJA_LATIN_MARKERS.some((m) => words.includes(m) || norm.includes(m))) {
+    const darijaLatScore = DARIJA_LATIN_MARKERS.reduce(
+      (sum, m) => sum + (words.includes(m) || (m.length >= 4 && norm.includes(m)) ? 1 : 0),
+      0
+    );
+    const enScore = ENGLISH_MARKERS.reduce(
+      (sum, m) => sum + (m.includes(' ') ? (norm.includes(m) ? 2 : 0) : words.includes(m) ? 1 : 0),
+      0
+    );
+    const frScore = FRENCH_MARKERS.reduce(
+      (sum, m) => sum + (m.includes(' ') ? (norm.includes(m) ? 2 : 0) : words.includes(m) ? 1 : 0),
+      0
+    );
+    if (darijaLatScore > 0 && darijaLatScore >= enScore && darijaLatScore >= frScore) {
       return 'darija';
     }
+    if (enScore > frScore) return 'en';
+    if (frScore > 0) return 'fr';
+    if (fallback === 'en' || fallback === 'fr') return fallback;
     return 'fr';
   }
 
@@ -244,9 +341,108 @@ function sameMonth(d: string | undefined, monthPrefix: string): boolean {
   return Boolean(d && d.slice(0, 7) === monthPrefix);
 }
 
-function fmtMoney(val: number): string {
+/**
+ * Strict currency rule:
+ * Never output standalone "DH". Use "درهم" (Darija/AR) or "dirhams" (FR/EN).
+ */
+function fmtMoney(val: number, lang: ReplyLang): string {
   const n = Math.round((Number(val) || 0) * 100) / 100;
-  return `${n.toLocaleString('fr-FR')} DH`;
+  const formatted = n.toLocaleString(lang === 'en' ? 'en-US' : 'fr-FR');
+  return lang === 'fr' || lang === 'en' ? `${formatted} dirhams` : `${formatted} درهم`;
+}
+
+/**
+ * Expand abbreviations & terms inside display text according to strict language rules.
+ */
+function normalizeTextByRules(raw: string, lang: ReplyLang): string {
+  let out = raw || '';
+  const unitL =
+    lang === 'darija' ? 'إيترو' : lang === 'ar' ? 'لتر' : lang === 'en' ? 'liters' : 'litres';
+  const unitML =
+    lang === 'darija'
+      ? 'ميلي إيترو'
+      : lang === 'ar'
+        ? 'مليلتر'
+        : lang === 'en'
+          ? 'milliliters'
+          : 'millilitres';
+  const currency = lang === 'fr' || lang === 'en' ? 'dirhams' : 'درهم';
+  const codLabel =
+    lang === 'darija'
+      ? 'الخلاص عند التوصيل'
+      : lang === 'ar'
+        ? 'الدفع عند الاستلام'
+        : lang === 'en'
+          ? 'cash on delivery'
+          : 'paiement à la livraison';
+
+  out = out
+    .replace(/\b(\d+)\s*(?:DH|MAD)\b/gi, `$1 ${currency}`)
+    .replace(/\b(?:DH|MAD)\b/gi, currency)
+    .replace(/\bCOD\b/gi, codLabel)
+    .replace(/(\d+(?:[.,]\d+)?)\s*ML\b/gi, `$1 ${unitML}`)
+    .replace(/(\d+(?:[.,]\d+)?)\s*L\b/gi, `$1 ${unitL}`)
+    .replace(/\bSL\b/g, '')
+    .replace(/\s{2,}/g, ' ');
+
+  if (lang === 'darija' || lang === 'ar') {
+    out = out.replace(/WhatsApp/gi, 'واتساب');
+  }
+  return out.trim();
+}
+
+const AR_NUM_WORD: Record<string, { darija: string; ar: string }> = {
+  '0': { darija: 'صفر', ar: 'صفر' },
+  '5': { darija: 'خمسة', ar: 'خمسة' },
+  '10': { darija: 'عشرة', ar: 'عشرة' },
+  '15': { darija: 'خمستاش', ar: 'خمسة عشر' },
+  '20': { darija: 'عشرين', ar: 'عشرين' },
+  '30': { darija: 'تلاتين', ar: 'ثلاثين' },
+  '40': { darija: 'أربعين', ar: 'أربعين' },
+  '50': { darija: 'خمسين', ar: 'خمسين' },
+  '60': { darija: 'ستين', ar: 'ستين' },
+  '75': { darija: 'خمسة وسبعين', ar: 'خمسة وسبعين' },
+  '80': { darija: 'تمانين', ar: 'ثمانين' },
+  '85': { darija: 'خمسة وتمانين', ar: 'خمسة وثمانين' },
+  '90': { darija: 'تسعين', ar: 'تسعين' },
+  '140': { darija: 'مية وأربعين', ar: 'مئة وأربعين' },
+};
+
+/**
+ * Normalize text specifically for natural TTS voice synthesis:
+ * - Viscosity grades: "5W-30" -> "خمسة دابلو تلاتين"
+ * - Phone numbers: "0661234567" -> "06، 61، 23، 45، 67"
+ * - Removes emojis and stray markdown symbols
+ */
+function formatForSpeech(rawText: string, lang: ReplyLang): string {
+  let out = normalizeTextByRules(cleanPlainText(rawText), lang);
+
+  // Viscosity grades like 5W-30, 10W-40, 15W-40, 20W-50
+  out = out.replace(/(\d{1,2})\s*[Ww]\s*[-–]?\s*(\d{2,3})/g, (_, a: string, b: string) => {
+    if (lang === 'darija' || lang === 'ar') {
+      const first = AR_NUM_WORD[a]?.[lang] || a;
+      const second = AR_NUM_WORD[b]?.[lang] || b;
+      return `${first} دابلو ${second}`;
+    }
+    if (lang === 'en') return `${a} double-you ${b}`;
+    return `${a} W ${b}`;
+  });
+
+  // Moroccan phone numbers (10 digits starting with 05/06/07/08) -> pair groups so TTS speaks clearly
+  out = out.replace(/\b(0[5-8])(\d{2})(\d{2})(\d{2})(\d{2})\b/g, (_, a, b, c, d, e) => {
+    if (lang === 'darija' || lang === 'ar') {
+      return `صفر ${a[1]}، ${b}، ${c}، ${d}، ${e}`;
+    }
+    return `${a} ${b} ${c} ${d} ${e}`;
+  });
+
+  // Strip emojis / pictographs so speech doesn't read emoji names
+  out = out.replace(
+    /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu,
+    ' '
+  );
+
+  return out.replace(/\s+/g, ' ').trim();
 }
 
 /**
@@ -406,30 +602,68 @@ function generateLocalReply(
     .filter((p) => p.total <= lowThreshold)
     .sort((a, b) => a.total - b.total);
 
-  // 1) GREETINGS (exact required response!)
+  const m = (v: number) => fmtMoney(v, lang);
+  const byLang = (t: { darija: string; ar: string; fr: string; en: string }) =>
+    normalizeTextByRules(t[lang], lang);
+
+  // 1) GREETINGS (strictly matching user language!)
   const isGreeting =
-    /^(salam|slm|salam aleykoum|salam alikoum|salem|bonjour|bonsoir|salut|hello|hi|hey|السلام|سلام|السلام عليكم|صباح الخير|مساء الخير|اهلا|مرحبا)/i.test(
+    /^(salam|slm|salam aleykoum|salam alikoum|salem|bonjour|bonsoir|salut|hello|hi|hey|good morning|good evening|السلام|سلام|السلام عليكم|صباح الخير|مساء الخير|اهلا|مرحبا)/i.test(
       norm
     ) && norm.split(' ').length <= 6;
   if (isGreeting) {
     return {
-      text: 'و عليكم السلام، مرحبا بيك فـ STE BELHAJ SUD، شنو بغيتي نعاونك فيه ؟',
-      lang: 'darija',
-    };
-  }
-
-  // 2) THANKS
-  if (/^(merci|شكرا|بارك الله|يعطيك الصحة|choukran|shokran|thanks)/.test(norm)) {
-    return {
-      text:
-        lang === 'fr'
-          ? 'Avec plaisir ! Je suis là si vous avez besoin d’autre chose.'
-          : 'بلا جميل، مرحبا بيك في أي وقت. شنو آخر نعاونك فيه ؟',
+      text: byLang({
+        darija: 'السلام عليكم، مرحبا بيك فـ STE BELHAJ SUD، شنو بغيتي نعاونك فيه؟',
+        ar: 'وعليكم السلام، أهلاً بك في شركة STE BELHAJ SUD. كيف يمكنني مساعدتك؟',
+        fr: 'Bonjour, bienvenue chez STE BELHAJ SUD. Comment puis-je vous aider ?',
+        en: 'Hello, welcome to STE BELHAJ SUD. How can I help you today?',
+      }),
       lang,
     };
   }
 
-  // 3) LOW STOCK / المنتجات الناقصة (clean, 1 product per line, NO **, NO repeated "(المحل:0 / المستودع:0)")
+  // 2) THANKS
+  if (/^(merci|شكرا|بارك الله|يعطيك الصحة|choukran|shokran|thanks|thank you)/.test(norm)) {
+    return {
+      text: byLang({
+        darija: 'بلا جميل، مرحبا بيك فـ أي وقت. واخا، شنو آخر بغيتي؟',
+        ar: 'على الرحب والسعة. هل تحتاج إلى أي مساعدة أخرى؟',
+        fr: "Avec plaisir ! N'hésitez pas si vous avez besoin d'autre chose.",
+        en: "You're welcome! Let me know if you need anything else.",
+      }),
+      lang,
+    };
+  }
+
+  // 2b) COMPANY INFO / DELIVERY / PAYMENT / MOTORXIA
+  if (
+    norm.includes('شكون نتوما') ||
+    norm.includes('معلومات الشركه') ||
+    norm.includes('motorxia') ||
+    norm.includes('التوصيل') ||
+    norm.includes('الخلاص') ||
+    norm.includes('كتوصلو') ||
+    norm.includes('cod') ||
+    norm.includes('whatsapp') ||
+    norm.includes('واتساب') ||
+    norm.includes('mode de paiement') ||
+    norm.includes('livraison partout') ||
+    norm.includes('cash on delivery') ||
+    norm.includes('who are you')
+  ) {
+    return {
+      text: byLang({
+        darija: 'حنا شركة STE BELHAJ SUD، متخصصين فزيوت المحركات MOTORXIA. كنوصلو لجميع المدن، والخلاص عند التوصيل. إلا بغيتي تواصل معانا، صيفط لينا فـ واتساب.',
+        ar: 'نحن شركة STE BELHAJ SUD، متخصصون في زيوت المحركات MOTORXIA. التوصيل متوفر لجميع المدن، والدفع عند الاستلام. يمكنك التواصل معنا عبر واتساب.',
+        fr: "Nous sommes STE BELHAJ SUD, spécialistes des huiles moteur MOTORXIA. Nous livrons dans toutes les villes, avec paiement à la livraison.",
+        en: 'We are STE BELHAJ SUD, specialists in MOTORXIA motor oils. We deliver to all cities, with cash on delivery.',
+      }),
+      lang,
+    };
+  }
+
+  // 3) LOW STOCK / المنتجات الناقصة
   if (
     norm.includes('ناقص') ||
     norm.includes('نقص') ||
@@ -442,25 +676,36 @@ function generateLocalReply(
   ) {
     if (lowStock.length === 0) {
       return {
-        text:
-          lang === 'fr'
-            ? `Tous vos produits ont un stock suffisant (seuil : ${lowThreshold}).`
-            : `الحمد لله، ما كاين حتى منتج ناقص دابا (كلهم فوق ${lowThreshold} وحدة).`,
+        text: byLang({
+          darija: `الحمد لله، راه ما كاين حتى منتوج ناقص دابا، كلهم فوق ${lowThreshold}.`,
+          ar: `لا توجد منتجات ناقصة في المخزون حالياً، جميع الكميات تفوق ${lowThreshold} وحدة.`,
+          fr: `Tous vos produits ont un stock suffisant (seuil : ${lowThreshold}).`,
+          en: `All products have sufficient stock right now (threshold: ${lowThreshold}).`,
+        }),
         lang,
       };
     }
+    const labelRemain =
+      lang === 'darija' ? 'باقي' : lang === 'ar' ? 'المتبقي' : lang === 'en' ? 'Remaining' : 'Reste';
     const lines = lowStock
       .slice(0, 15)
-      .map((p, idx) => `${idx + 1}. ${p.name} - ${lang === 'fr' ? 'Reste' : 'باقي'}: ${p.total}`);
+      .map((p, idx) => `${idx + 1}. ${normalizeTextByRules(p.name, lang)} - ${labelRemain}: ${p.total}`);
     const extra =
       lowStock.length > 15
-        ? `\n${lang === 'fr' ? `Et ${lowStock.length - 15} autres produits.` : `و ${lowStock.length - 15} منتجات أخرى.`}`
+        ? `\n${byLang({
+            darija: `و ${lowStock.length - 15} منتوجات آخرين.`,
+            ar: `و ${lowStock.length - 15} منتجات أخرى.`,
+            fr: `Et ${lowStock.length - 15} autres produits.`,
+            en: `And ${lowStock.length - 15} more products.`,
+          })}`
         : '';
     return {
-      text:
-        lang === 'fr'
-          ? `Produits en stock faible ou rupture (${lowStock.length}) :\n${lines.join('\n')}${extra}`
-          : `المنتجات الناقصة في المخزون (${lowStock.length}) :\n${lines.join('\n')}${extra}`,
+      text: `${byLang({
+        darija: `هادي هي المنتوجات اللي ناقصة دابا (${lowStock.length}) :`,
+        ar: `قائمة المنتجات الناقصة في المخزون (${lowStock.length}) :`,
+        fr: `Produits en stock faible ou rupture (${lowStock.length}) :`,
+        en: `Low stock or out-of-stock products (${lowStock.length}):`,
+      })}\n${lines.join('\n')}${extra}`,
       lang,
     };
   }
@@ -478,27 +723,33 @@ function generateLocalReply(
   ) {
     if (norm.includes('الشهر') || norm.includes('mois') || norm.includes('month')) {
       return {
-        text:
-          lang === 'fr'
-            ? `Ventes de ce mois (${currentMonth}) : ${fmtMoney(monthSalesTotal)} (${monthSalesCount} factures/BL).`
-            : `مبيعات هاد الشهر (${currentMonth}) : ${fmtMoney(monthSalesTotal)} (${monthSalesCount} فاتورة).`,
+        text: byLang({
+          darija: `مبيعات هاد الشهر (${currentMonth}) : ${m(monthSalesTotal)}، يعني ${monthSalesCount} بيعة.`,
+          ar: `مبيعات هذا الشهر (${currentMonth}) : ${m(monthSalesTotal)} (${monthSalesCount} فاتورة).`,
+          fr: `Ventes de ce mois (${currentMonth}) : ${m(monthSalesTotal)} (${monthSalesCount} factures).`,
+          en: `Sales for this month (${currentMonth}): ${m(monthSalesTotal)} (${monthSalesCount} invoices).`,
+        }),
         lang,
       };
     }
     if (todaySalesCount === 0) {
       return {
-        text:
-          lang === 'fr'
-            ? `Aucune vente enregistrée aujourd'hui (${today}). Total de ce mois : ${fmtMoney(monthSalesTotal)} (${monthSalesCount} ventes).`
-            : `ما كاينة حتى مبيعة مسجلة اليوم (${today}). مجموع مبيعات هاد الشهر : ${fmtMoney(monthSalesTotal)} (${monthSalesCount} فاتورة).`,
+        text: byLang({
+          darija: `مازال ما تسجلات حتى بيعة اليوم. مجموع هاد الشهر راه ${m(monthSalesTotal)} (${monthSalesCount} بيعة).`,
+          ar: `لا توجد مبيعات مسجلة اليوم (${today}). إجمالي مبيعات هذا الشهر : ${m(monthSalesTotal)} (${monthSalesCount} فاتورة).`,
+          fr: `Aucune vente enregistrée aujourd'hui (${today}). Total de ce mois : ${m(monthSalesTotal)} (${monthSalesCount} ventes).`,
+          en: `No sales recorded today (${today}). Total for this month: ${m(monthSalesTotal)} (${monthSalesCount} sales).`,
+        }),
         lang,
       };
     }
     return {
-      text:
-        lang === 'fr'
-          ? `Ventes d'aujourd'hui (${today}) : ${fmtMoney(todaySalesTotal)} (${todaySalesCount} factures). En espèces : ${fmtMoney(todayCashIn)}.`
-          : `مبيعات اليوم (${today}) : ${fmtMoney(todaySalesTotal)} (${todaySalesCount} فاتورة). نقدا : ${fmtMoney(todayCashIn)}.`,
+      text: byLang({
+        darija: `اليوم بعنا ${m(todaySalesTotal)} فـ ${todaySalesCount} بيعة. اللي دخل كاش هو ${m(todayCashIn)}.`,
+        ar: `مبيعات اليوم (${today}) : ${m(todaySalesTotal)} (${todaySalesCount} فاتورة). المبلغ المحصل نقداً : ${m(todayCashIn)}.`,
+        fr: `Ventes d'aujourd'hui (${today}) : ${m(todaySalesTotal)} (${todaySalesCount} factures). En espèces : ${m(todayCashIn)}.`,
+        en: `Today's sales (${today}): ${m(todaySalesTotal)} (${todaySalesCount} invoices). Cash received: ${m(todayCashIn)}.`,
+      }),
       lang,
     };
   }
@@ -517,21 +768,25 @@ function generateLocalReply(
   ) {
     if (clientsWithDebt.length === 0) {
       return {
-        text:
-          lang === 'fr'
-            ? 'Aucun client n’a de dette en cours. Total des dettes : 0 DH.'
-            : 'ما كاين حتى كليان عليه دين دابا. مجموع الديون : 0 DH.',
+        text: byLang({
+          darija: 'الحمد لله، ما كاين حتى كليان عليه كريدي دابا. مجموع الكريدي : 0 درهم.',
+          ar: 'لا توجد ديون مستحقة على العملاء حالياً. إجمالي الديون : 0 درهم.',
+          fr: "Aucun client n'a de dette en cours. Total des dettes : 0 dirhams.",
+          en: 'No clients have outstanding debts right now. Total debt: 0 dirhams.',
+        }),
         lang,
       };
     }
     const top = clientsWithDebt
       .slice(0, 10)
-      .map((c, idx) => `${idx + 1}. ${c.name} - ${fmtMoney(Number(c.debt) || 0)}`);
+      .map((c, idx) => `${idx + 1}. ${c.name} - ${m(Number(c.debt) || 0)}`);
     return {
-      text:
-        lang === 'fr'
-          ? `Total des dettes clients : ${fmtMoney(totalDebt)} (${clientsWithDebt.length} clients).\n${top.join('\n')}`
-          : `مجموع ديون العملاء : ${fmtMoney(totalDebt)} (${clientsWithDebt.length} كليان).\n${top.join('\n')}`,
+      text: `${byLang({
+        darija: `مجموع الكريدي عند الكليان هو ${m(totalDebt)} (${clientsWithDebt.length} كليان) :`,
+        ar: `إجمالي ديون العملاء : ${m(totalDebt)} (${clientsWithDebt.length} عميل) :`,
+        fr: `Total des dettes clients : ${m(totalDebt)} (${clientsWithDebt.length} clients) :`,
+        en: `Total client debts: ${m(totalDebt)} (${clientsWithDebt.length} clients):`,
+      })}\n${top.join('\n')}`,
       lang,
     };
   }
@@ -546,21 +801,25 @@ function generateLocalReply(
     norm.includes('espece')
   ) {
     return {
-      text:
-        lang === 'fr'
-          ? `Caisse d'aujourd'hui (${today}) :\nSolde estimé en caisse : ${fmtMoney(expectedCash)}\nOuverture : ${fmtMoney(openingBalance)}\nVentes espèces : ${fmtMoney(todayCashIn)}\nDettes encaissées : ${fmtMoney(todayDebtCollected)}\nDépenses espèces : ${fmtMoney(todayExpensesCash)}`
-          : `صندوق اليوم (${today}) :\nالمبلغ المتوقع في الصندوق : ${fmtMoney(expectedCash)}\nرصيد البداية : ${fmtMoney(openingBalance)}\nمبيعات نقدا : ${fmtMoney(todayCashIn)}\nتحصيل الديون : ${fmtMoney(todayDebtCollected)}\nالمصاريف نقدا : ${fmtMoney(todayExpensesCash)}`,
+      text: byLang({
+        darija: `هادي هي لا كيس ديال اليوم :\nاللي خاص يكون فالصندوق : ${m(expectedCash)}\nاللي بدأنا بيه : ${m(openingBalance)}\nالبيع كاش : ${m(todayCashIn)}\nالفلوس اللي تخلصات من الكريدي : ${m(todayDebtCollected)}\nالمصاريف كاش : ${m(todayExpensesCash)}`,
+        ar: `تقرير الصندوق اليوم (${today}) :\nالرصيد المتوقع في الصندوق : ${m(expectedCash)}\nرصيد الافتتاح : ${m(openingBalance)}\nالمبيعات نقداً : ${m(todayCashIn)}\nتحصيل الديون : ${m(todayDebtCollected)}\nالمصاريف نقداً : ${m(todayExpensesCash)}`,
+        fr: `Caisse d'aujourd'hui (${today}) :\nSolde estimé en caisse : ${m(expectedCash)}\nOuverture : ${m(openingBalance)}\nVentes espèces : ${m(todayCashIn)}\nDettes encaissées : ${m(todayDebtCollected)}\nDépenses espèces : ${m(todayExpensesCash)}`,
+        en: `Today's cash register (${today}):\nEstimated balance: ${m(expectedCash)}\nOpening balance: ${m(openingBalance)}\nCash sales: ${m(todayCashIn)}\nCollected debts: ${m(todayDebtCollected)}\nCash expenses: ${m(todayExpensesCash)}`,
+      }),
       lang,
     };
   }
 
   // 7) EXPENSES / مصاريف
-  if (norm.includes('مصروف') || norm.includes('مصاريف') || norm.includes('depense') || norm.includes('charge')) {
+  if (norm.includes('مصروف') || norm.includes('مصاريف') || norm.includes('depense') || norm.includes('charge') || norm.includes('expense')) {
     return {
-      text:
-        lang === 'fr'
-          ? `Dépenses d'aujourd'hui : ${fmtMoney(todayExpensesTotal)}. Dépenses de ce mois : ${fmtMoney(monthExpensesTotal)}.`
-          : `مصاريف اليوم : ${fmtMoney(todayExpensesTotal)}. مصاريف هاد الشهر : ${fmtMoney(monthExpensesTotal)}.`,
+      text: byLang({
+        darija: `مصاريف اليوم : ${m(todayExpensesTotal)}. مصاريف هاد الشهر : ${m(monthExpensesTotal)}.`,
+        ar: `مصاريف اليوم : ${m(todayExpensesTotal)}. مصاريف هذا الشهر : ${m(monthExpensesTotal)}.`,
+        fr: `Dépenses d'aujourd'hui : ${m(todayExpensesTotal)}. Dépenses de ce mois : ${m(monthExpensesTotal)}.`,
+        en: `Today's expenses: ${m(todayExpensesTotal)}. This month's expenses: ${m(monthExpensesTotal)}.`,
+      }),
       lang,
     };
   }
@@ -568,24 +827,28 @@ function generateLocalReply(
   // 8) PROFIT / ربح
   if (norm.includes('ربح') || norm.includes('فائدة') || norm.includes('مكسب') || norm.includes('profit') || norm.includes('benefice') || norm.includes('marge')) {
     return {
-      text:
-        lang === 'fr'
-          ? `Profit estimé aujourd'hui : ${fmtMoney(todayProfit)}.`
-          : `الربح التقريبي اليوم : ${fmtMoney(todayProfit)}.`,
+      text: byLang({
+        darija: `الربح ديال اليوم راه تقريباً ${m(todayProfit)}.`,
+        ar: `الربح التقديري لليوم : ${m(todayProfit)}.`,
+        fr: `Profit estimé aujourd'hui : ${m(todayProfit)}.`,
+        en: `Estimated profit today: ${m(todayProfit)}.`,
+      }),
       lang,
     };
   }
 
   // 9) DELIVERIES / توصيل
-  if (norm.includes('توصيل') || norm.includes('سائق') || norm.includes('livraison') || norm.includes('tournee') || norm.includes('chauffeur')) {
+  if (norm.includes('توصيل') || norm.includes('سائق') || norm.includes('livraison') || norm.includes('tournee') || norm.includes('chauffeur') || norm.includes('delivery')) {
     const todayDel = deliveries.filter((d) => (d.deliveryDate ? d.deliveryDate === today : d.date === 'today'));
     const delivered = todayDel.filter((d) => d.status === 'Livré').length;
     const inRoute = todayDel.filter((d) => d.status === 'En Route').length;
     return {
-      text:
-        lang === 'fr'
-          ? `Livraisons du jour : ${todayDel.length} (${inRoute} en route, ${delivered} livrées).`
-          : `توصيلات اليوم : ${todayDel.length} (${inRoute} في الطريق، ${delivered} تم تسليمها).`,
+      text: byLang({
+        darija: `التوصيل ديال اليوم : ${todayDel.length}. كاين ${inRoute} فـ الطريق و ${delivered} وصلات.`,
+        ar: `التوصيلات لليوم : ${todayDel.length} (${inRoute} في الطريق، ${delivered} تم تسليمها).`,
+        fr: `Livraisons du jour : ${todayDel.length} (${inRoute} en route, ${delivered} livrées).`,
+        en: `Today's deliveries: ${todayDel.length} (${inRoute} on the way, ${delivered} delivered).`,
+      }),
       lang,
     };
   }
@@ -594,10 +857,12 @@ function generateLocalReply(
   if (norm.includes('طلب') || norm.includes('كوموند') || norm.includes('commande') || norm.includes('order')) {
     const openOrders = orders.filter((o) => o.status !== 'Livré' && o.status !== 'Annulé').length;
     return {
-      text:
-        lang === 'fr'
-          ? `Vous avez ${orders.length} commandes au total, dont ${openOrders} en cours.`
-          : `عندك ${orders.length} طلبات في المجموع، منها ${openOrders} قيد المعالجة.`,
+      text: byLang({
+        darija: `عندك ${orders.length} كوموند، منهم ${openOrders} مازال خدامين عليهم.`,
+        ar: `لديك ${orders.length} طلبات إجمالاً، منها ${openOrders} قيد المعالجة.`,
+        fr: `Vous avez ${orders.length} commandes au total, dont ${openOrders} en cours.`,
+        en: `You have ${orders.length} orders in total, with ${openOrders} currently open.`,
+      }),
       lang,
     };
   }
@@ -606,44 +871,52 @@ function generateLocalReply(
   if (norm.includes('مورد') || norm.includes('فورن') || norm.includes('fournisseur') || norm.includes('supplier')) {
     const totalOwed = suppliers.reduce((s, x) => s + (Number(x.amountWeOwe) || 0), 0);
     return {
-      text:
-        lang === 'fr'
-          ? `Vous avez ${suppliers.length} fournisseurs. Total à payer : ${fmtMoney(totalOwed)}.`
-          : `عندك ${suppliers.length} موردين. المجموع اللي علينا ليهم : ${fmtMoney(totalOwed)}.`,
+      text: byLang({
+        darija: `عندك ${suppliers.length} موردين، والفلوس اللي خاصنا نخلصوهم هي ${m(totalOwed)}.`,
+        ar: `لديك ${suppliers.length} موردين. إجمالي المستحقات لهم : ${m(totalOwed)}.`,
+        fr: `Vous avez ${suppliers.length} fournisseurs. Total à payer : ${m(totalOwed)}.`,
+        en: `You have ${suppliers.length} suppliers. Total owed: ${m(totalOwed)}.`,
+      }),
       lang,
     };
   }
 
   // 12) WORKERS / موظفين
-  if (norm.includes('عامل') || norm.includes('عمال') || norm.includes('موظف') || norm.includes('خدام') || norm.includes('employe') || norm.includes('ouvrier') || norm.includes('salaire')) {
+  if (norm.includes('عامل') || norm.includes('عمال') || norm.includes('موظف') || norm.includes('خدام') || norm.includes('employe') || norm.includes('ouvrier') || norm.includes('salaire') || norm.includes('worker')) {
     const present = workers.filter((w) => w.presentToday).length;
     return {
-      text:
-        lang === 'fr'
-          ? `Équipe : ${workers.length} employés (${present} présents aujourd'hui).`
-          : `الفريق : ${workers.length} موظف (${present} حاضرين اليوم).`,
+      text: byLang({
+        darija: `عندك ${workers.length} خدامة، منهم ${present} حاضرين اليوم.`,
+        ar: `الفريق يضم ${workers.length} موظفاً (${present} حاضرون اليوم).`,
+        fr: `Équipe : ${workers.length} employés (${present} présents aujourd'hui).`,
+        en: `Team: ${workers.length} employees (${present} present today).`,
+      }),
       lang,
     };
   }
 
   // 13) TOP SELLING / الأكثر مبيعا
-  if (norm.includes('الاكثر') || norm.includes('افضل منتج') || norm.includes('top') || norm.includes('plus vendu') || norm.includes('meilleur')) {
+  if (norm.includes('الاكثر') || norm.includes('افضل منتج') || norm.includes('top') || norm.includes('plus vendu') || norm.includes('meilleur') || norm.includes('best seller')) {
     const top = Array.from(prodAgg.values()).sort((a, b) => b.qty - a.qty).slice(0, 5);
     if (top.length === 0) {
       return {
-        text:
-          lang === 'fr'
-            ? 'Pas encore assez de ventes pour afficher le classement.'
-            : 'ما زال ما كاينينش مبيعات كافية باش نبين الترتيب.',
+        text: byLang({
+          darija: 'مازال ما كاينينش مبيعات كافية باش نبين ليك اللي كيتباع بزاف.',
+          ar: 'لا توجد مبيعات كافية لعرض الترتيب حالياً.',
+          fr: 'Pas encore assez de ventes pour afficher le classement.',
+          en: 'Not enough sales yet to show the top ranking.',
+        }),
         lang,
       };
     }
-    const list = top.map((p, i) => `${i + 1}. ${p.name} - ${p.qty} (${fmtMoney(p.revenue)})`);
+    const list = top.map((p, i) => `${i + 1}. ${normalizeTextByRules(p.name, lang)} - ${p.qty} (${m(p.revenue)})`);
     return {
-      text:
-        lang === 'fr'
-          ? `Produits les plus vendus :\n${list.join('\n')}`
-          : `أكثر المنتجات مبيعا :\n${list.join('\n')}`,
+      text: `${byLang({
+        darija: 'هادو هما المنتوجات اللي كيتباعو بزاف :',
+        ar: 'المنتجات الأكثر مبيعاً :',
+        fr: 'Produits les plus vendus :',
+        en: 'Top-selling products:',
+      })}\n${list.join('\n')}`,
       lang,
     };
   }
@@ -652,18 +925,28 @@ function generateLocalReply(
   if (norm.length >= 2) {
     const matchedProds = products.filter((p) => {
       const hay = normalizeSearch(`${p.name} ${p.sku || ''} ${p.viscosityGrades || ''} ${p.size || ''}`);
-      return hay.includes(norm) || norm.split(' ').filter((w) => w.length >= 3).some((w) => normalizeSearch(p.name).includes(w));
+      return (
+        hay.includes(norm) ||
+        norm
+          .split(' ')
+          .filter((w) => w.length >= 3)
+          .some((w) => normalizeSearch(p.name).includes(w))
+      );
     });
     if (matchedProds.length > 0 && matchedProds.length <= 6) {
+      const stockWord =
+        lang === 'darija' ? 'الستوك' : lang === 'ar' ? 'المخزون' : 'Stock';
       const lines = matchedProds.map((p) => {
         const total = (Number(p.stockShop) || 0) + (Number(p.stockWarehouse) || 0);
-        return `${p.name} (${p.size}) - ${lang === 'fr' ? 'Stock' : 'الستوك'}: ${total} - ${fmtMoney(Number(p.salePrice) || 0)}`;
+        return `${normalizeTextByRules(`${p.name} ${p.size ? `(${p.size})` : ''}`, lang)} - ${stockWord}: ${total} - ${m(Number(p.salePrice) || 0)}`;
       });
       return {
-        text:
-          lang === 'fr'
-            ? `Produits trouvés (${matchedProds.length}) :\n${lines.join('\n')}`
-            : `المنتجات اللي لقيت (${matchedProds.length}) :\n${lines.join('\n')}`,
+        text: `${byLang({
+          darija: `هاهوما المنتوجات اللي لقيت (${matchedProds.length}) :`,
+          ar: `المنتجات التي تم العثور عليها (${matchedProds.length}) :`,
+          fr: `Produits trouvés (${matchedProds.length}) :`,
+          en: `Products found (${matchedProds.length}):`,
+        })}\n${lines.join('\n')}`,
         lang,
       };
     }
@@ -674,15 +957,18 @@ function generateLocalReply(
       return cName && (cName.includes(norm) || norm.includes(cName));
     });
     if (matchedClients.length > 0) {
-      const lines = matchedClients.slice(0, 5).map(
-        (c) =>
-          `${c.name} (${c.city || '—'}) - ${lang === 'fr' ? 'Dette' : 'الدين'}: ${fmtMoney(Number(c.debt) || 0)} - ${c.phone || '—'}`
-      );
+      const debtWord =
+        lang === 'darija' ? 'الكريدي' : lang === 'ar' ? 'الدين' : lang === 'en' ? 'Debt' : 'Dette';
+      const lines = matchedClients
+        .slice(0, 5)
+        .map((c) => `${c.name} (${c.city || '—'}) - ${debtWord}: ${m(Number(c.debt) || 0)} - ${c.phone || '—'}`);
       return {
-        text:
-          lang === 'fr'
-            ? `Clients trouvés :\n${lines.join('\n')}`
-            : `العملاء اللي لقيت :\n${lines.join('\n')}`,
+        text: `${byLang({
+          darija: 'هاهوما الكليان اللي لقيت :',
+          ar: 'العملاء الذين تم العثور عليهم :',
+          fr: 'Clients trouvés :',
+          en: 'Clients found:',
+        })}\n${lines.join('\n')}`,
         lang,
       };
     }
@@ -697,23 +983,27 @@ function generateLocalReply(
     norm.includes('ملخص') ||
     norm.includes('resume') ||
     norm.includes('عدد') ||
-    norm.includes('الكل')
+    norm.includes('summary')
   ) {
     return {
-      text:
-        lang === 'fr'
-          ? `Résumé STE BELHAJ SUD (mode local) :\nProduits : ${products.length} (${lowStock.length} en stock faible)\nClients : ${clients.length} (dettes : ${fmtMoney(totalDebt)})\nVentes du jour : ${fmtMoney(todaySalesTotal)}\nCaisse estimée : ${fmtMoney(expectedCash)}`
-          : `ملخص STE BELHAJ SUD (محلي) :\nالمنتجات : ${products.length} (${lowStock.length} ناقصة)\nالعملاء : ${clients.length} (الديون : ${fmtMoney(totalDebt)})\nمبيعات اليوم : ${fmtMoney(todaySalesTotal)}\nالصندوق : ${fmtMoney(expectedCash)}`,
+      text: byLang({
+        darija: `هادي هي الخلاصة ديال STE BELHAJ SUD :\nالمنتوجات : ${products.length} (${lowStock.length} ناقصة)\nالكليان : ${clients.length} (الكريدي : ${m(totalDebt)})\nمبيعات اليوم : ${m(todaySalesTotal)}\nلا كيس : ${m(expectedCash)}`,
+        ar: `ملخص شركة STE BELHAJ SUD :\nالمنتجات : ${products.length} (${lowStock.length} ناقصة)\nالعملاء : ${clients.length} (الديون : ${m(totalDebt)})\nمبيعات اليوم : ${m(todaySalesTotal)}\nالصندوق : ${m(expectedCash)}`,
+        fr: `Résumé STE BELHAJ SUD :\nProduits : ${products.length} (${lowStock.length} en stock faible)\nClients : ${clients.length} (dettes : ${m(totalDebt)})\nVentes du jour : ${m(todaySalesTotal)}\nCaisse estimée : ${m(expectedCash)}`,
+        en: `STE BELHAJ SUD summary:\nProducts: ${products.length} (${lowStock.length} low stock)\nClients: ${clients.length} (debts: ${m(totalDebt)})\nToday's sales: ${m(todaySalesTotal)}\nCash register: ${m(expectedCash)}`,
+      }),
       lang,
     };
   }
 
-  // 16) SAFE LOCAL FALLBACK (never error, always helpful + invite to repeat!)
+  // 16) EXACT FALLBACK MESSAGE IN USER'S LANGUAGE
   return {
-    text:
-      lang === 'fr'
-        ? `Je n'ai pas bien compris. Peux-tu répéter ? Tu peux me demander : ventes du jour, dettes clients, stock faible, caisse du jour. (Actuellement : ${products.length} produits, ${clients.length} clients, ventes du jour ${fmtMoney(todaySalesTotal)}).`
-        : `ما فهمتش مزيان، عاود شنو بغيتي ؟ تقدر تسولني على : مبيعات اليوم، ديون العملاء، المنتجات الناقصة، أو صندوق اليوم. (دابا عندك ${products.length} منتج و ${clients.length} كليان).`,
+    text: byLang({
+      darija: 'سمح ليا، مافهمتش مزيان، واش تقدر تعاود ليا؟',
+      ar: 'عفواً، لم أفهم جيداً، هل يمكنك إعادة السؤال؟',
+      fr: "Pardon, je n'ai pas bien compris, pouvez-vous répéter ?",
+      en: "Sorry, I didn't quite understand. Could you please repeat that?",
+    }),
     lang,
   };
 }
@@ -725,7 +1015,10 @@ export const GlobalAiAssistant: React.FC = () => {
   const [listening, setListening] = useState(false);
   const [voiceMuted, setVoiceMuted] = useState(false);
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
+  const [micAuthorized, setMicAuthorized] = useState<boolean>(false);
   const [micBlocked, setMicBlocked] = useState<boolean>(false);
+  const [micBannerDismissed, setMicBannerDismissed] = useState<boolean>(false);
+  const [micStatusText, setMicStatusText] = useState<string>('');
   const [micRequesting, setMicRequesting] = useState<boolean>(false);
   const [micSupported, setMicSupported] = useState<boolean>(false);
   const [messages, setMessages] = useState<ChatMessage[]>([
@@ -738,16 +1031,19 @@ export const GlobalAiAssistant: React.FC = () => {
   ]);
 
   const defaultLang: ReplyLang =
-    language === 'fr' ||
-    language === 'en' ||
-    language === 'es' ||
-    language === 'de' ||
-    language === 'it' ||
-    language === 'pt' ||
-    language === 'nl' ||
-    language === 'tr'
-      ? 'fr'
-      : 'darija';
+    language === 'en'
+      ? 'en'
+      : language === 'ar'
+        ? 'ar'
+        : language === 'fr' ||
+            language === 'es' ||
+            language === 'de' ||
+            language === 'it' ||
+            language === 'pt' ||
+            language === 'nl' ||
+            language === 'tr'
+          ? 'fr'
+          : 'darija';
 
   const listEndRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -796,7 +1092,7 @@ export const GlobalAiAssistant: React.FC = () => {
     lastLangRef.current = defaultLang;
   }, [defaultLang]);
 
-  // Monitor browser microphone permission so the prompt button disappears automatically once granted
+  // checkMicroAuDebut: monitor browser microphone permission so banner hides automatically when granted
   useEffect(() => {
     if (!open || typeof navigator === 'undefined' || !navigator.permissions?.query) return;
     let active = true;
@@ -805,10 +1101,14 @@ export const GlobalAiAssistant: React.FC = () => {
       if (!active || !permStatus) return;
       if (permStatus.state === 'granted') {
         micBlockedRef.current = false;
+        setMicAuthorized(true);
         setMicBlocked(false);
+        setMicStatusText('');
       } else if (permStatus.state === 'denied') {
         micBlockedRef.current = true;
+        setMicAuthorized(false);
         setMicBlocked(true);
+        setMicBannerDismissed(false);
       }
     };
     navigator.permissions
@@ -816,10 +1116,7 @@ export const GlobalAiAssistant: React.FC = () => {
       .then((status) => {
         if (!active) return;
         permStatus = status;
-        if (status.state === 'granted') {
-          micBlockedRef.current = false;
-          setMicBlocked(false);
-        }
+        syncState();
         status.onchange = syncState;
       })
       .catch(() => {
@@ -877,22 +1174,28 @@ export const GlobalAiAssistant: React.FC = () => {
         onDone?.();
         return;
       }
-      const clean = cleanPlainText(rawText);
-      if (!clean) {
+      const detected = detectReplyLang(rawText, langHint);
+      const speechText = formatForSpeech(rawText, detected);
+      if (!speechText) {
         onDone?.();
         return;
       }
       try {
         window.speechSynthesis.cancel();
-        const utter = new SpeechSynthesisUtterance(clean);
+        const utter = new SpeechSynthesisUtterance(speechText);
         const voices = window.speechSynthesis.getVoices();
-        const detected = detectReplyLang(clean, langHint);
         if (detected === 'fr') {
           const bestFr =
             voices.find((v) => /fr[-_]fr/i.test(v.lang)) ||
             voices.find((v) => /^fr/i.test(v.lang));
           utter.lang = bestFr?.lang || 'fr-FR';
           if (bestFr) utter.voice = bestFr;
+        } else if (detected === 'en') {
+          const bestEn =
+            voices.find((v) => /en[-_](gb|us)/i.test(v.lang)) ||
+            voices.find((v) => /^en/i.test(v.lang));
+          utter.lang = bestEn?.lang || 'en-US';
+          if (bestEn) utter.voice = bestEn;
         } else {
           const bestAr =
             voices.find((v) => /ar[-_]ma/i.test(v.lang)) ||
@@ -944,8 +1247,12 @@ export const GlobalAiAssistant: React.FC = () => {
     (langHint: ReplyLang) => {
       const repeatText =
         langHint === 'fr'
-          ? "Pardon, je n'ai pas bien compris, peux-tu répéter ?"
-          : 'سمح ليا، ما سمعتكش مزيان، عاود شنو قلتي ؟';
+          ? "Pardon, je n'ai pas bien compris, pouvez-vous répéter ?"
+          : langHint === 'en'
+            ? "Sorry, I didn't quite understand. Could you please repeat that?"
+            : langHint === 'ar'
+              ? 'عفواً، لم أفهم جيداً، هل يمكنك إعادة السؤال؟'
+              : 'سمح ليا، مافهمتش مزيان، واش تقدر تعاود ليا؟';
       const msgId = `rep-${Date.now()}`;
       setMessages((prev) => [
         ...prev,
@@ -1037,7 +1344,7 @@ export const GlobalAiAssistant: React.FC = () => {
       lastLangRef.current = recLang;
 
       const rec = new Ctor();
-      rec.lang = recLang === 'fr' ? 'fr-FR' : 'ar-MA';
+      rec.lang = recLang === 'fr' ? 'fr-FR' : recLang === 'en' ? 'en-US' : 'ar-MA';
       rec.continuous = true;
       rec.interimResults = true;
 
@@ -1068,11 +1375,14 @@ export const GlobalAiAssistant: React.FC = () => {
 
       rec.onstart = () => {
         micBlockedRef.current = false;
+        setMicAuthorized(true);
         setMicBlocked(false);
+        setMicStatusText('');
       };
 
       rec.onresult = (ev) => {
         micBlockedRef.current = false;
+        setMicAuthorized(true);
         setMicBlocked(false);
         const parts: string[] = [];
         for (let i = 0; i < ev.results.length; i += 1) {
@@ -1094,7 +1404,12 @@ export const GlobalAiAssistant: React.FC = () => {
           voiceErrorRef.current = true;
           micBlockedRef.current = true;
           isListeningRequestedRef.current = false;
+          setMicAuthorized(false);
           setMicBlocked(true);
+          setMicBannerDismissed(false);
+          setMicStatusText(
+            '❌ Chrome رفض الميكرو. حيد Preview، دير Publish، وحل الرابط المنشور بوحدو وعاود كليكي Autoriser.'
+          );
           stopListening();
           return;
         }
@@ -1143,15 +1458,24 @@ export const GlobalAiAssistant: React.FC = () => {
     try {
       if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        // Stop stream immediately so mic light does not stay on
         stream.getTracks().forEach((track) => track.stop());
       }
       micBlockedRef.current = false;
+      setMicAuthorized(true);
       setMicBlocked(false);
+      setMicStatusText('✅ صافي، الميكرو خدام دابا');
+      window.setTimeout(() => setMicStatusText((prev) => (prev.startsWith('✅') ? '' : prev)), 2500);
       startListeningRef.current(defaultLang);
     } catch {
-      // User declined again — keep chat fully usable by typing without blocking
+      // Browser/iframe refused mic — NO window.alert, show crisp non-blocking guidance
       micBlockedRef.current = true;
+      setMicAuthorized(false);
       setMicBlocked(true);
+      setMicBannerDismissed(false);
+      setMicStatusText(
+        '❌ Chrome رفض الميكرو. حيد Preview، دير Publish، وحل الرابط المنشور بوحدو وعاود كليكي Autoriser.'
+      );
     } finally {
       setMicRequesting(false);
     }
@@ -1170,7 +1494,7 @@ export const GlobalAiAssistant: React.FC = () => {
       }
       return;
     }
-    if (micBlocked) {
+    if (!micAuthorized) {
       void requestMicPermission();
       return;
     }
@@ -1344,7 +1668,7 @@ export const GlobalAiAssistant: React.FC = () => {
             <div ref={listEndRef} />
           </div>
 
-          {/* Live Listening / Compact Mic Permission Button */}
+          {/* Live Listening / Microphone Permission Strip */}
           {listening && (
             <div
               dir="rtl"
@@ -1354,31 +1678,53 @@ export const GlobalAiAssistant: React.FC = () => {
               <span className="truncate">كنهضر... هضر دابا... (إرسال تلقائي بعد 2 ثواني)</span>
             </div>
           )}
-          {!listening && micBlocked && micSupported && (
-            <div className="px-3 py-2 border-t border-[#1B8FE0]/40 bg-[#0A2547]/90 flex items-center justify-between gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  void requestMicPermission();
-                }}
-                disabled={micRequesting}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FF7A00] hover:bg-[#E86E00] disabled:opacity-60 text-white text-[12px] font-bold cursor-pointer transition-colors"
+          {!listening && !micAuthorized && micBlocked && !micBannerDismissed && micSupported && (
+            <div className="px-3 py-2 border-t border-[#FF7A00]/50 bg-[#0A2547]/95 space-y-1.5 shrink-0">
+              <div
+                dir="rtl"
+                className="flex items-center justify-between gap-2 bg-[#FF7A00] text-white px-3 py-2 rounded-xl font-bold text-[12px]"
               >
-                <Mic className="w-3.5 h-3.5 shrink-0" />
-                <span>{micRequesting ? 'Demande...' : 'Autoriser le micro'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  micBlockedRef.current = false;
-                  setMicBlocked(false);
-                }}
-                className="p-1 text-white/75 hover:text-white cursor-pointer shrink-0"
-                aria-label="Fermer"
-                title="Fermer"
-              >
-                <X className="w-4 h-4" />
-              </button>
+                <span className="truncate">🎤 الميكرو مازال ما تفعلش</span>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void requestMicPermission();
+                    }}
+                    disabled={micRequesting}
+                    className="bg-white text-[#E86E00] px-3 py-1 rounded-full text-[11px] font-black cursor-pointer disabled:opacity-60"
+                  >
+                    {micRequesting ? 'Demande...' : 'Autoriser le micro'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMicBannerDismissed(true)}
+                    className="p-0.5 text-white/90 hover:text-white cursor-pointer"
+                    aria-label="Fermer"
+                    title="Fermer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+              {micStatusText && (
+                <p
+                  dir="rtl"
+                  className={`text-[11px] font-semibold text-center leading-snug ${
+                    micStatusText.startsWith('✅') ? 'text-emerald-300' : 'text-amber-200'
+                  }`}
+                >
+                  {micStatusText}
+                </p>
+              )}
+            </div>
+          )}
+          {!listening && micAuthorized && micStatusText && (
+            <div
+              dir="rtl"
+              className="px-3 py-1.5 border-t border-emerald-400/40 bg-emerald-600/20 text-emerald-200 text-[11px] font-bold text-center shrink-0"
+            >
+              {micStatusText}
             </div>
           )}
 

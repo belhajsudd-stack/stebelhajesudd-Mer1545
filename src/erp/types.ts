@@ -263,7 +263,7 @@ export interface Sale {
   city: string;
 }
 
-export type OrderStatus = 'Nouveau' | 'Appelé' | 'Vendu' | 'Livré' | 'Annulé';
+export type OrderStatus = 'Nouveau' | 'Appelé' | 'Contacté' | 'Confirmé' | 'Vendu' | 'Livré' | 'Annulé';
 
 export interface OrderMessage {
   id: string;
@@ -271,6 +271,11 @@ export interface OrderMessage {
   author: string;
   text: string;
   time: string;
+}
+
+export interface OrderExtraInfo {
+  label: string;
+  val: string;
 }
 
 export interface Order {
@@ -289,6 +294,10 @@ export interface Order {
   createdAt: string;
   assignedTo: string;
   messages: OrderMessage[];
+  infos?: OrderExtraInfo[];
+  paymentMethod?: string;
+  paymentState?: 'Payé' | 'En attente';
+  note?: string;
 }
 
 export type ClientType = 'Particulier' | 'Garage' | 'Distributeur' | 'Entreprise' | 'Atelier';
