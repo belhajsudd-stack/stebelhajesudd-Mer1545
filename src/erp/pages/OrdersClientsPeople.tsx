@@ -52,6 +52,8 @@ import {
   getLoyaltyTier,
   getWhatsAppHref,
 } from '../utils/clientUtils';
+import { GlobalSelectionBar, SelectCheckbox, getSelectionGestureProps } from '../components/GlobalSelectionBar';
+import { exportRowsToCsv, moveItemsToGlobalTrash } from '../utils/globalTrash';
 import {
   calcWorkerGross,
   calcWorkerNetDue,
@@ -121,7 +123,84 @@ export const ClientsPage: React.FC = () => {
   const [deleteTarget, setDeleteTarget] = useState<Client | null>(null);
   const [highlightedClientId, setHighlightedClientId] = useState<string | null>(null);
   const [printingClient, setPrintingClient] = useState<Client | null>(null);
+  const [selectedClientIds, setSelectedClientIds] = useState<string[]>([]);
   const clientRefs = useRef<Record<string, HTMLDivElement | null>>({});
+
+  useEffect(() => {
+    setSelectedClientIds((prev) => {
+      if (prev.length === 0) return prev;
+      const valid = new Set(state.clients.map((c) => c.id));
+      const next = prev.filter((id) => valid.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [state.clients]);
+
+  const toggleClientSelection = (id: string) => {
+    setSelectedClientIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  const selectedClientObjs = state.clients.filter((c) => selectedClientIds.includes(c.id));
+
+  const handleBulkDeleteClients = () => {
+    if (!canDeleteClients || selectedClientObjs.length === 0) return;
+    const ids = new Set(selectedClientIds);
+    triggerBackup('Cloud Auto', 'Avant modification');
+    moveItemsToGlobalTrash(
+      selectedClientObjs.map((c) => ({
+        id: c.id,
+        nom: c.name,
+        type: 'Client',
+        page: 'Clients',
+        data: c,
+      })),
+      currentUser?.name || 'Utilisateur'
+    );
+    setState((prev) => ({
+      ...prev,
+      clients: prev.clients.filter((c) => !ids.has(c.id)),
+    }));
+    logTaskActivity(
+      'Suppression Clients (Corbeille)',
+      `${currentUser?.name || 'Utilisateur'} a déplacé ${selectedClientObjs.length} client(s) vers la Corbeille`
+    );
+    setSelectedClientIds([]);
+    showToast(
+      t(
+        `✅ ${selectedClientObjs.length} client(s) déplacé(s) vers la Corbeille`,
+        `✅ تمسحو ${selectedClientObjs.length} عميل و مشاو لـ Corbeille`,
+        `✅ ${selectedClientObjs.length} client(s) moved to Trash`
+      ),
+      'info'
+    );
+  };
+
+  const handleBulkExportClients = () => {
+    if (selectedClientObjs.length === 0) return;
+    exportRowsToCsv(
+      'clients-belhaj-sud',
+      ['ID', 'Nom', 'Type', 'Téléphone', 'Ville', 'Adresse', 'Dette (DH)', 'Plafond (DH)'],
+      selectedClientObjs.map((c) => [
+        c.id,
+        c.name,
+        c.type,
+        c.phone,
+        c.city,
+        c.address || '',
+        c.debt,
+        c.creditLimit,
+      ])
+    );
+    showToast(
+      t(
+        `📤 ${selectedClientObjs.length} client(s) exporté(s) en CSV`,
+        `📤 تم تصدير ${selectedClientObjs.length} عميل فـ Excel/CSV`,
+        `📤 ${selectedClientObjs.length} client(s) exported to CSV`
+      ),
+      'success'
+    );
+  };
 
   const detailClient = detailClientId
     ? state.clients.find((c) => c.id === detailClientId) || null
@@ -349,6 +428,10 @@ export const ClientsPage: React.FC = () => {
                 ref={(el) => {
                   clientRefs.current[c.id] = el;
                 }}
+                {...getSelectionGestureProps({
+                  onToggle: () => toggleClientSelection(c.id),
+                  hasSelection: selectedClientIds.length > 0,
+                })}
                 onClick={() => {
                   if (isHighlighted) setHighlightedClientId(null);
                   setDetailClientId(c.id);
@@ -360,7 +443,16 @@ export const ClientsPage: React.FC = () => {
                 }`}
               >
                 <div className="flex items-start justify-between gap-2.5">
-                  <div className="flex items-start gap-3 min-w-0 flex-1">
+                  <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                    {selectedClientIds.length > 0 && (
+                      <div className="pt-2 shrink-0">
+                        <SelectCheckbox
+                          checked={selectedClientIds.includes(c.id)}
+                          onToggle={() => toggleClientSelection(c.id)}
+                          label={t(`Sélectionner ${c.name}`, `تحديد ${c.name}`, `Select ${c.name}`)}
+                        />
+                      </div>
+                    )}
                     <div className="w-11 h-11 rounded-[12px] bg-[#0F2A4A] text-white flex items-center justify-center font-bold text-sm overflow-hidden shrink-0">
                       {c.photo ? (
                         <img src={c.photo} alt={c.name} className="w-full h-full object-cover" />
@@ -680,6 +772,16 @@ export const ClientsPage: React.FC = () => {
           </PrintLayout>
         );
       })()}
+
+      <GlobalSelectionBar
+        items={selectedClientObjs.map((c) => ({ id: c.id, nom: c.name }))}
+        pageLabel="Clients"
+        typeLabel="Client"
+        canDelete={canDeleteClients}
+        onDeleteConfirm={handleBulkDeleteClients}
+        onExport={handleBulkExportClients}
+        onClear={() => setSelectedClientIds([])}
+      />
     </div>
   );
 };
@@ -720,6 +822,57 @@ export const WorkersPage: React.FC = () => {
   const [formModal, setFormModal] = useState<{ mode: 'create' | 'edit'; worker: Worker | null } | null>(null);
   const [detailWorkerId, setDetailWorkerId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Worker | null>(null);
+  const [selectedWorkerIds, setSelectedWorkerIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    setSelectedWorkerIds((prev) => {
+      if (prev.length === 0) return prev;
+      const valid = new Set(state.workers.map((w) => w.id));
+      const next = prev.filter((id) => valid.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [state.workers]);
+
+  const toggleWorkerSelection = (id: string) =>
+    setSelectedWorkerIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+
+  const selectedWorkerObjs = state.workers.filter((w) => selectedWorkerIds.includes(w.id));
+
+  const handleBulkDeleteWorkers = () => {
+    if (!isOwner || selectedWorkerObjs.length === 0) return;
+    const ids = new Set(selectedWorkerIds);
+    triggerBackup('Cloud Auto', 'Avant modification');
+    moveItemsToGlobalTrash(
+      selectedWorkerObjs.map((w) => ({
+        id: w.id,
+        nom: w.name,
+        type: 'Employé',
+        page: 'Employés / RH',
+        data: w,
+      })),
+      currentUser?.name || 'Utilisateur'
+    );
+    setState((prev) => ({ ...prev, workers: prev.workers.filter((w) => !ids.has(w.id)) }));
+    setSelectedWorkerIds([]);
+    showToast(
+      t(
+        `✅ ${selectedWorkerObjs.length} employé(s) déplacé(s) vers la Corbeille`,
+        `✅ تمسحو ${selectedWorkerObjs.length} عامل و مشاو لـ Corbeille`,
+        `✅ ${selectedWorkerObjs.length} worker(s) moved to Trash`
+      ),
+      'info'
+    );
+  };
+
+  const handleBulkExportWorkers = () => {
+    if (selectedWorkerObjs.length === 0) return;
+    exportRowsToCsv(
+      'employes-belhaj-sud',
+      ['ID', 'Nom', 'Poste', 'Téléphone', 'Ville', 'Contrat', 'Mode Paie'],
+      selectedWorkerObjs.map((w) => [w.id, w.name, w.type, w.phone || '', w.city || '', w.contractType, w.salaryMode])
+    );
+    showToast(`📤 ${selectedWorkerObjs.length} employé(s) exporté(s)`, 'success');
+  };
   const [contractConfirmTarget, setContractConfirmTarget] = useState<Worker | null>(null);
 
   // Advance modal + mandatory confirm
@@ -1091,6 +1244,11 @@ export const WorkersPage: React.FC = () => {
               ref={(el) => {
                 workerRefs.current[w.id] = el;
               }}
+              {...getSelectionGestureProps({
+                onToggle: () => toggleWorkerSelection(w.id),
+                hasSelection: selectedWorkerIds.length > 0,
+                enabled: isOwner,
+              })}
               onClick={() => {
                 if (highlightedWorkerId === w.id) setHighlightedWorkerId(null);
                 setDetailWorkerId(w.id);
@@ -1102,7 +1260,16 @@ export const WorkersPage: React.FC = () => {
               }`}
             >
               <div className="flex items-start justify-between gap-2.5">
-                <div className="flex items-start gap-3 min-w-0 flex-1">
+                <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                  {isOwner && selectedWorkerIds.length > 0 && (
+                    <div className="pt-2 shrink-0">
+                      <SelectCheckbox
+                        checked={selectedWorkerIds.includes(w.id)}
+                        onToggle={() => toggleWorkerSelection(w.id)}
+                        label={`Sélectionner ${w.name}`}
+                      />
+                    </div>
+                  )}
                   <div className="w-12 h-12 rounded-[13px] bg-[#0F2A4A] text-white flex items-center justify-center font-bold text-sm overflow-hidden shrink-0">
                     {w.photo ? (
                       <img src={w.photo} alt={w.name} className="w-full h-full object-cover" />
@@ -1488,6 +1655,16 @@ export const WorkersPage: React.FC = () => {
           setAdvanceModal(null);
         }}
       />
+
+      <GlobalSelectionBar
+        items={selectedWorkerObjs.map((w) => ({ id: w.id, nom: w.name }))}
+        pageLabel="Employés / RH"
+        typeLabel="Employé"
+        canDelete={isOwner}
+        onDeleteConfirm={handleBulkDeleteWorkers}
+        onExport={handleBulkExportWorkers}
+        onClear={() => setSelectedWorkerIds([])}
+      />
     </div>
   );
 };
@@ -1498,6 +1675,7 @@ export const SuppliersPage: React.FC = () => {
     state,
     setState,
     currentUser,
+    isOwner,
     focusTarget,
     clearFocusTarget,
     addSecurityLog,
@@ -1511,11 +1689,62 @@ export const SuppliersPage: React.FC = () => {
   const [editingSupplier, setEditingSupplier] = useState<UnifiedPartnerRecord | null>(null);
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<UnifiedPartnerRecord | null>(null);
+  const [selectedSupplierIds, setSelectedSupplierIds] = useState<string[]>([]);
   const [orderTarget, setOrderTarget] = useState<{
     partner: UnifiedPartnerRecord;
     productName?: string;
   } | null>(null);
   const supplierRefs = useRef<Record<string, HTMLDivElement | null>>({});
+
+  useEffect(() => {
+    setSelectedSupplierIds((prev) => {
+      if (prev.length === 0) return prev;
+      const valid = new Set(state.suppliers.map((s) => s.id));
+      const next = prev.filter((id) => valid.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [state.suppliers]);
+
+  const toggleSupplierSelection = (id: string) =>
+    setSelectedSupplierIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+
+  const selectedSupplierObjs = state.suppliers.filter((s) => selectedSupplierIds.includes(s.id));
+
+  const handleBulkDeleteSuppliers = () => {
+    if (!isOwner || selectedSupplierObjs.length === 0) return;
+    const ids = new Set(selectedSupplierIds);
+    triggerBackup('Cloud Auto', 'Avant modification');
+    moveItemsToGlobalTrash(
+      selectedSupplierObjs.map((s) => ({
+        id: s.id,
+        nom: s.name,
+        type: 'Fournisseur',
+        page: 'Fournisseurs',
+        data: s,
+      })),
+      currentUser?.name || 'Utilisateur'
+    );
+    setState((prev) => ({ ...prev, suppliers: prev.suppliers.filter((s) => !ids.has(s.id)) }));
+    setSelectedSupplierIds([]);
+    showToast(
+      t(
+        `✅ ${selectedSupplierObjs.length} fournisseur(s) déplacé(s) vers la Corbeille`,
+        `✅ تمسحو ${selectedSupplierObjs.length} مورد و مشاو لـ Corbeille`,
+        `✅ ${selectedSupplierObjs.length} supplier(s) moved to Trash`
+      ),
+      'info'
+    );
+  };
+
+  const handleBulkExportSuppliers = () => {
+    if (selectedSupplierObjs.length === 0) return;
+    exportRowsToCsv(
+      'fournisseurs-belhaj-sud',
+      ['ID', 'Nom', 'Ville', 'Téléphone', 'À payer (DH)'],
+      selectedSupplierObjs.map((s) => [s.id, s.name, s.city, s.phone, s.amountWeOwe || 0])
+    );
+    showToast(`📤 ${selectedSupplierObjs.length} fournisseur(s) exporté(s)`, 'success');
+  };
 
   useEffect(() => {
     if (!focusTarget || focusTarget.page !== 'suppliers') return;
@@ -1803,6 +2032,11 @@ export const SuppliersPage: React.FC = () => {
                 ref={(el) => {
                   supplierRefs.current[s.id] = el;
                 }}
+                {...getSelectionGestureProps({
+                  onToggle: () => toggleSupplierSelection(s.id),
+                  hasSelection: selectedSupplierIds.length > 0,
+                  enabled: isOwner,
+                })}
                 onClick={() => {
                   if (highlightedSupplierId === s.id) setHighlightedSupplierId(null);
                   setDetailSupplierId(s.id);
@@ -1814,7 +2048,16 @@ export const SuppliersPage: React.FC = () => {
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-start gap-3 min-w-0">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    {isOwner && selectedSupplierIds.length > 0 && (
+                      <div className="pt-1.5 shrink-0">
+                        <SelectCheckbox
+                          checked={selectedSupplierIds.includes(s.id)}
+                          onToggle={() => toggleSupplierSelection(s.id)}
+                          label={`Sélectionner ${s.name}`}
+                        />
+                      </div>
+                    )}
                     <div className="w-10 h-10 rounded-[12px] bg-[#0F2A4A] text-white font-bold text-xs flex items-center justify-center shrink-0">
                       {getPartnerInitials(s.name)}
                     </div>
@@ -1984,6 +2227,16 @@ export const SuppliersPage: React.FC = () => {
         onCancel={() => setDeleteTarget(null)}
         onConfirmDelete={handleConfirmDelete}
       />
+
+      <GlobalSelectionBar
+        items={selectedSupplierObjs.map((s) => ({ id: s.id, nom: s.name }))}
+        pageLabel="Fournisseurs"
+        typeLabel="Fournisseur"
+        canDelete={isOwner}
+        onDeleteConfirm={handleBulkDeleteSuppliers}
+        onExport={handleBulkExportSuppliers}
+        onClear={() => setSelectedSupplierIds([])}
+      />
     </div>
   );
 };
@@ -1994,6 +2247,7 @@ export const DistributorsPage: React.FC = () => {
     state,
     setState,
     currentUser,
+    isOwner,
     addSecurityLog,
     triggerBackup,
     showToast,
@@ -2004,10 +2258,61 @@ export const DistributorsPage: React.FC = () => {
   const [editingDist, setEditingDist] = useState<UnifiedPartnerRecord | null>(null);
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<UnifiedPartnerRecord | null>(null);
+  const [selectedDistIds, setSelectedDistIds] = useState<string[]>([]);
   const [orderTarget, setOrderTarget] = useState<{
     partner: UnifiedPartnerRecord;
     productName?: string;
   } | null>(null);
+
+  useEffect(() => {
+    setSelectedDistIds((prev) => {
+      if (prev.length === 0) return prev;
+      const valid = new Set(state.distributors.map((d) => d.id));
+      const next = prev.filter((id) => valid.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [state.distributors]);
+
+  const toggleDistSelection = (id: string) =>
+    setSelectedDistIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+
+  const selectedDistObjs = state.distributors.filter((d) => selectedDistIds.includes(d.id));
+
+  const handleBulkDeleteDists = () => {
+    if (!isOwner || selectedDistObjs.length === 0) return;
+    const ids = new Set(selectedDistIds);
+    triggerBackup('Cloud Auto', 'Avant modification');
+    moveItemsToGlobalTrash(
+      selectedDistObjs.map((d) => ({
+        id: d.id,
+        nom: d.name,
+        type: 'Distributeur',
+        page: 'Distributeurs',
+        data: d,
+      })),
+      currentUser?.name || 'Utilisateur'
+    );
+    setState((prev) => ({ ...prev, distributors: prev.distributors.filter((d) => !ids.has(d.id)) }));
+    setSelectedDistIds([]);
+    showToast(
+      t(
+        `✅ ${selectedDistObjs.length} distributeur(s) déplacé(s) vers la Corbeille`,
+        `✅ تمسحو ${selectedDistObjs.length} موزع و مشاو لـ Corbeille`,
+        `✅ ${selectedDistObjs.length} distributor(s) moved to Trash`
+      ),
+      'info'
+    );
+  };
+
+  const handleBulkExportDists = () => {
+    if (selectedDistObjs.length === 0) return;
+    exportRowsToCsv(
+      'distributeurs-belhaj-sud',
+      ['ID', 'Nom', 'Zone', 'Ville', 'Téléphone', 'Remise (%)', 'À payer (DH)'],
+      selectedDistObjs.map((d) => [d.id, d.name, d.territory || '', d.city, d.phone, d.specialDiscountPct, d.amountWeOwe || 0])
+    );
+    showToast(`📤 ${selectedDistObjs.length} distributeur(s) exporté(s)`, 'success');
+  };
 
   const activeDetailDist = detailDistId
     ? state.distributors.find((d) => d.id === detailDistId)
@@ -2268,11 +2573,23 @@ export const DistributorsPage: React.FC = () => {
                 return (
                   <div
                     key={d.id}
+                    {...getSelectionGestureProps({
+                      onToggle: () => toggleDistSelection(d.id),
+                      hasSelection: selectedDistIds.length > 0,
+                      enabled: isOwner,
+                    })}
                     onClick={() => setDetailDistId(d.id)}
                     className="rounded-2xl border border-[#E2EAF4] dark:border-white/10 bg-[#F8FAFD] dark:bg-white/5 p-3.5 space-y-2.5 text-xs cursor-pointer hover:border-[#FF7A00]/60"
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0 flex items-center gap-2.5">
+                      <div className="min-w-0 flex items-center gap-2">
+                        {isOwner && selectedDistIds.length > 0 && (
+                          <SelectCheckbox
+                            checked={selectedDistIds.includes(d.id)}
+                            onToggle={() => toggleDistSelection(d.id)}
+                            label={`Sélectionner ${d.name}`}
+                          />
+                        )}
                         <div className="w-9 h-9 rounded-[10px] bg-[#0F2A4A] text-white font-bold text-[11px] flex items-center justify-center shrink-0">
                           {getPartnerInitials(d.name)}
                         </div>
@@ -2359,6 +2676,18 @@ export const DistributorsPage: React.FC = () => {
               <table className="w-full text-start border-collapse text-xs">
                 <thead>
                   <tr className="border-b border-[#E2EAF4] dark:border-white/10 text-[#777777]">
+                    {isOwner && selectedDistIds.length > 0 && (
+                      <th className="py-2.5 pe-2 w-9 text-center">
+                        <SelectCheckbox
+                          checked={filteredDistributors.length > 0 && filteredDistributors.every((d) => selectedDistIds.includes(d.id))}
+                          onToggle={() => {
+                            const allSel = filteredDistributors.length > 0 && filteredDistributors.every((d) => selectedDistIds.includes(d.id));
+                            setSelectedDistIds(allSel ? [] : filteredDistributors.map((d) => d.id));
+                          }}
+                          label="Tout sélectionner"
+                        />
+                      </th>
+                    )}
                     <th className="py-2.5 pe-3 text-start">{t('Distributeur', 'الموزّع', 'Distributor')}</th>
                     <th className="py-2.5 px-2 text-start">{t('Zone / Ville', 'المنطقة / المدينة', 'Zone / City')}</th>
                     <th className="py-2.5 px-2 text-start">{t('Remise', 'الخصم', 'Discount')}</th>
@@ -2377,9 +2706,23 @@ export const DistributorsPage: React.FC = () => {
                     return (
                       <tr
                         key={d.id}
+                        {...getSelectionGestureProps({
+                          onToggle: () => toggleDistSelection(d.id),
+                          hasSelection: selectedDistIds.length > 0,
+                          enabled: isOwner,
+                        })}
                         onClick={() => setDetailDistId(d.id)}
-                        className="border-b border-[#F2F6FC] dark:border-white/10 last:border-0 hover:bg-[#F8FAFD] dark:hover:bg-white/5 cursor-pointer transition-colors"
+                        className={`border-b border-[#F2F6FC] dark:border-white/10 last:border-0 hover:bg-[#F8FAFD] dark:hover:bg-white/5 cursor-pointer transition-colors ${selectedDistIds.includes(d.id) ? 'bg-[#FFF4E8]/70' : ''}`}
                       >
+                        {isOwner && selectedDistIds.length > 0 && (
+                          <td className="py-3 pe-2 text-center" onClick={(e) => e.stopPropagation()}>
+                            <SelectCheckbox
+                              checked={selectedDistIds.includes(d.id)}
+                              onToggle={() => toggleDistSelection(d.id)}
+                              label={`Sélectionner ${d.name}`}
+                            />
+                          </td>
+                        )}
                         <td className="py-3 pe-3">
                           <div className="flex items-center gap-2.5">
                             <div className="w-8 h-8 rounded-[10px] bg-[#0F2A4A] text-white font-bold text-[10px] flex items-center justify-center shrink-0">
@@ -2504,6 +2847,16 @@ export const DistributorsPage: React.FC = () => {
         }
         onCancel={() => setDeleteTarget(null)}
         onConfirmDelete={handleConfirmDelete}
+      />
+
+      <GlobalSelectionBar
+        items={selectedDistObjs.map((d) => ({ id: d.id, nom: d.name }))}
+        pageLabel="Distributeurs"
+        typeLabel="Distributeur"
+        canDelete={isOwner}
+        onDeleteConfirm={handleBulkDeleteDists}
+        onExport={handleBulkExportDists}
+        onClear={() => setSelectedDistIds([])}
       />
     </div>
   );

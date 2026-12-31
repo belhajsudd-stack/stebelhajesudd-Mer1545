@@ -41,6 +41,8 @@ import { OfficialDocumentSheet, paginateDocumentItems } from '../components/Offi
 import { PrintLayout } from '../components/PrintLayout';
 import { MISSING_PRICE_MESSAGE, computeDocumentFinancials, parseNumericValue } from '../utils/documentTotals';
 import { normSize } from '../utils/variantStock';
+import { GlobalSelectionBar, SelectCheckbox, getSelectionGestureProps } from '../components/GlobalSelectionBar';
+import { exportRowsToCsv, moveItemsToGlobalTrash } from '../utils/globalTrash';
 import {
   extractDocSequence,
   extractDocYear,
@@ -103,6 +105,82 @@ export const DocumentsPage: React.FC = () => {
   const [confirmDeleteDoc, setConfirmDeleteDoc] = useState<BusinessDocument | null>(null);
   const [confirmEditDoc, setConfirmEditDoc] = useState<BusinessDocument | null>(null);
   const [confirmConvertDoc, setConfirmConvertDoc] = useState<BusinessDocument | null>(null);
+  const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    setSelectedDocIds((prev) => {
+      if (prev.length === 0) return prev;
+      const valid = new Set(state.documents.map((d) => d.id));
+      const next = prev.filter((id) => valid.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [state.documents]);
+
+  const toggleDocSelection = (id: string) => {
+    setSelectedDocIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  const selectedDocObjs = state.documents.filter((d) => selectedDocIds.includes(d.id));
+
+  const handleBulkDeleteDocs = () => {
+    if (!canDeleteDoc || selectedDocObjs.length === 0) return;
+    const ids = new Set(selectedDocIds);
+    triggerBackup('Cloud Auto', 'Avant modification');
+    moveItemsToGlobalTrash(
+      selectedDocObjs.map((d) => ({
+        id: d.id,
+        nom: `${d.type} ${formatDocNumberDisplay(d.type, d.number, d.date)} — ${d.partyName}`,
+        type: 'Document',
+        page: 'Documents',
+        data: d,
+      })),
+      currentUser?.name || 'Utilisateur'
+    );
+    setState((prev) => ({
+      ...prev,
+      documents: prev.documents.filter((d) => !ids.has(d.id)),
+    }));
+    logTaskActivity(
+      'Suppression Documents (Corbeille)',
+      `${currentUser?.name || 'Utilisateur'} a déplacé ${selectedDocObjs.length} document(s) vers la Corbeille`
+    );
+    setSelectedDocIds([]);
+    showToast(
+      t(
+        `✅ ${selectedDocObjs.length} document(s) déplacé(s) vers la Corbeille`,
+        `✅ تمسحو ${selectedDocObjs.length} وثيقة و مشاو لـ Corbeille`,
+        `✅ ${selectedDocObjs.length} document(s) moved to Trash`
+      ),
+      'info'
+    );
+  };
+
+  const handleBulkExportDocs = () => {
+    if (selectedDocObjs.length === 0) return;
+    exportRowsToCsv(
+      'documents-belhaj-sud',
+      ['ID', 'Type', 'Numéro', 'Date', 'Client', 'Paiement', 'Total (DH)'],
+      selectedDocObjs.map((d) => [
+        d.id,
+        d.type,
+        formatDocNumberDisplay(d.type, d.number, d.date),
+        d.date,
+        d.partyName,
+        d.payment || '',
+        computeDocumentFinancials(d, state.products).total,
+      ])
+    );
+    showToast(
+      t(
+        `📤 ${selectedDocObjs.length} document(s) exporté(s) en CSV`,
+        `📤 تم تصدير ${selectedDocObjs.length} وثيقة فـ Excel/CSV`,
+        `📤 ${selectedDocObjs.length} document(s) exported to CSV`
+      ),
+      'success'
+    );
+  };
 
   // External document modal state
   const [externalOpen, setExternalOpen] = useState(false);
@@ -486,6 +564,18 @@ export const DocumentsPage: React.FC = () => {
           <table className="w-full text-xs text-start border-collapse">
             <thead>
               <tr className="bg-[#F8FAFD] border-b border-[#E2EAF4] text-[#5A6B7A] uppercase">
+                {selectedDocIds.length > 0 && (
+                  <th className="px-3 py-3 w-10 text-center">
+                    <SelectCheckbox
+                      checked={docs.length > 0 && docs.every((d) => selectedDocIds.includes(d.id))}
+                      onToggle={() => {
+                        const allSel = docs.length > 0 && docs.every((d) => selectedDocIds.includes(d.id));
+                        setSelectedDocIds(allSel ? [] : docs.map((d) => d.id));
+                      }}
+                      label={t('Tout sélectionner', 'تحديد الكل', 'Select all')}
+                    />
+                  </th>
+                )}
                 <th className="px-4 py-3 text-start font-semibold">Type</th>
                 <th className="px-4 py-3 text-start font-semibold">Numéro</th>
                 <th className="px-4 py-3 text-start font-semibold">Date</th>
@@ -497,19 +587,33 @@ export const DocumentsPage: React.FC = () => {
             <tbody className="divide-y divide-[#EEF2F7]">
               {docs.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-6 text-center text-[#64748B]">
+                  <td colSpan={7} className="px-4 py-6 text-center text-[#64748B]">
                     Aucun document trouvé.
                   </td>
                 </tr>
               ) : (
                 docs.map((doc) => {
                   const rowFin = computeDocumentFinancials(doc, state.products);
+                  const isDocChecked = selectedDocIds.includes(doc.id);
                   return (
                     <tr
                       key={`tbl-${doc.id}`}
+                      {...getSelectionGestureProps({
+                        onToggle: () => toggleDocSelection(doc.id),
+                        hasSelection: selectedDocIds.length > 0,
+                      })}
                       onClick={() => setDetailDoc(doc)}
-                      className="hover:bg-[#F2F6FC]/70 cursor-pointer transition-colors"
+                      className={`hover:bg-[#F2F6FC]/70 cursor-pointer transition-colors ${isDocChecked ? 'bg-[#FFF4E8]/70' : ''}`}
                     >
+                      {selectedDocIds.length > 0 && (
+                        <td className="px-3 py-2.5 text-center" onClick={(e) => e.stopPropagation()}>
+                          <SelectCheckbox
+                            checked={isDocChecked}
+                            onToggle={() => toggleDocSelection(doc.id)}
+                            label={`Sélectionner ${doc.number}`}
+                          />
+                        </td>
+                      )}
                       <td className="px-4 py-2.5 whitespace-nowrap">
                         <div className="inline-flex items-center gap-1.5">
                           <span className="font-semibold text-[#0F2A4A]">
@@ -1463,6 +1567,19 @@ export const DocumentsPage: React.FC = () => {
           });
         })}
       </PrintLayout>
+
+      <GlobalSelectionBar
+        items={selectedDocObjs.map((d) => ({
+          id: d.id,
+          nom: `${d.type} ${formatDocNumberDisplay(d.type, d.number, d.date)} — ${d.partyName}`,
+        }))}
+        pageLabel="Documents"
+        typeLabel="Document"
+        canDelete={canDeleteDoc}
+        onDeleteConfirm={handleBulkDeleteDocs}
+        onExport={handleBulkExportDocs}
+        onClear={() => setSelectedDocIds([])}
+      />
     </div>
   );
 };
@@ -1472,10 +1589,68 @@ export const CaissePage: React.FC = () => <DailyCaisseView />;
 
 /* ---------------- 12. RETURNS (Bon de Retour) ---------------- */
 export const ReturnsPage: React.FC = () => {
-  const { state, setState, currentUser, showToast, t, language } = useApp();
+  const { state, setState, currentUser, isOwner, showToast, t, language } = useApp();
   const [showForm, setShowForm] = useState(true);
   const [printingReturn, setPrintingReturn] = useState<ReturnRecord | null>(null);
+  const [selectedReturnIds, setSelectedReturnIds] = useState<string[]>([]);
   const printAreaRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setSelectedReturnIds((prev) => {
+      if (prev.length === 0) return prev;
+      const valid = new Set(state.returns.map((r) => r.id));
+      const next = prev.filter((id) => valid.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [state.returns]);
+
+  const toggleReturnSelection = (id: string) =>
+    setSelectedReturnIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+
+  const selectedReturnObjs = state.returns.filter((r) => selectedReturnIds.includes(r.id));
+
+  const handleBulkDeleteReturns = () => {
+    if (!isOwner || selectedReturnObjs.length === 0) return;
+    const ids = new Set(selectedReturnIds);
+    moveItemsToGlobalTrash(
+      selectedReturnObjs.map((r) => ({
+        id: r.id,
+        nom: `${formatDocNumberDisplay('Bon Retour', r.number, r.date)} — ${r.clientName}`,
+        type: 'Retour',
+        page: 'Bons de Retour',
+        data: r,
+      })),
+      currentUser?.name || 'Utilisateur'
+    );
+    setState((prev) => ({ ...prev, returns: prev.returns.filter((r) => !ids.has(r.id)) }));
+    setSelectedReturnIds([]);
+    showToast(
+      t(
+        `✅ ${selectedReturnObjs.length} retour(s) déplacé(s) vers la Corbeille`,
+        `✅ تمسحو ${selectedReturnObjs.length} مرجوع و مشاو لـ Corbeille`,
+        `✅ ${selectedReturnObjs.length} return(s) moved to Trash`
+      ),
+      'info'
+    );
+  };
+
+  const handleBulkExportReturns = () => {
+    if (selectedReturnObjs.length === 0) return;
+    exportRowsToCsv(
+      'retours-belhaj-sud',
+      ['ID', 'Numéro', 'Date', 'Type', 'Client / Fournisseur', 'Motif', 'Montant (DH)'],
+      selectedReturnObjs.map((r) => [
+        r.id,
+        formatDocNumberDisplay('Bon Retour', r.number, r.date),
+        r.date,
+        r.returnType || 'Client',
+        r.clientName,
+        r.reason || '',
+        r.totalAmount,
+      ])
+    );
+    showToast(`📤 ${selectedReturnObjs.length} retour(s) exporté(s)`, 'success');
+  };
 
   useEffect(() => {
     if (!printingReturn) {
@@ -1675,16 +1850,29 @@ export const ReturnsPage: React.FC = () => {
               {state.returns.map((r) => (
                 <div
                   key={r.id}
-                  className="rounded-2xl border border-[#E2EAF4] dark:border-white/10 bg-[#F8FAFD] dark:bg-white/5 p-4 space-y-2 text-xs"
+                  {...getSelectionGestureProps({
+                    onToggle: () => toggleReturnSelection(r.id),
+                    hasSelection: selectedReturnIds.length > 0,
+                  })}
+                  className={`rounded-2xl border p-4 space-y-2 text-xs ${selectedReturnIds.includes(r.id) ? 'border-[#FF7A00] ring-2 ring-[#FF7A00]/30 bg-[#FFF4E8]/40' : 'border-[#E2EAF4] dark:border-white/10 bg-[#F8FAFD] dark:bg-white/5'}`}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <span className="font-bold text-[#0F2A4A] dark:text-white tabular-nums block">
-                        {formatDocNumberDisplay('Bon Retour', r.number, r.date)}
-                      </span>
-                      <span className="text-[11px] text-[#64748B] tabular-nums">
-                        {r.date} · {r.returnType === 'Fournisseur' ? 'Fournisseur' : 'Client'}
-                      </span>
+                    <div className="flex items-start gap-2 min-w-0">
+                      {selectedReturnIds.length > 0 && (
+                        <SelectCheckbox
+                          checked={selectedReturnIds.includes(r.id)}
+                          onToggle={() => toggleReturnSelection(r.id)}
+                          label={`Sélectionner ${r.number}`}
+                        />
+                      )}
+                      <div>
+                        <span className="font-bold text-[#0F2A4A] dark:text-white tabular-nums block">
+                          {formatDocNumberDisplay('Bon Retour', r.number, r.date)}
+                        </span>
+                        <span className="text-[11px] text-[#64748B] tabular-nums">
+                          {r.date} · {r.returnType === 'Fournisseur' ? 'Fournisseur' : 'Client'}
+                        </span>
+                      </div>
                     </div>
                     <span className="font-extrabold text-[#000000] dark:text-white tabular-nums shrink-0 text-sm">
                       {formatMAD(r.totalAmount)}
@@ -1720,6 +1908,18 @@ export const ReturnsPage: React.FC = () => {
               <table className="w-full text-start border-collapse text-xs">
                 <thead>
                   <tr className="border-b border-[#E2EAF4] text-[#64748B] uppercase tracking-wide">
+                    {selectedReturnIds.length > 0 && (
+                      <th className="py-2.5 pe-2 w-9 text-center">
+                        <SelectCheckbox
+                          checked={state.returns.length > 0 && state.returns.every((r) => selectedReturnIds.includes(r.id))}
+                          onToggle={() => {
+                            const allSel = state.returns.length > 0 && state.returns.every((r) => selectedReturnIds.includes(r.id));
+                            setSelectedReturnIds(allSel ? [] : state.returns.map((r) => r.id));
+                          }}
+                          label="Tout sélectionner"
+                        />
+                      </th>
+                    )}
                     <th className="py-2.5 pe-3 text-start">N° Retour</th>
                     <th className="py-2.5 px-2 text-start">Date</th>
                     <th className="py-2.5 px-2 text-start">Type</th>
@@ -1735,8 +1935,21 @@ export const ReturnsPage: React.FC = () => {
                   {state.returns.map((r) => (
                     <tr
                       key={r.id}
-                      className="border-b border-[#F2F6FC] last:border-0 hover:bg-[#F8FAFD]/70"
+                      {...getSelectionGestureProps({
+                        onToggle: () => toggleReturnSelection(r.id),
+                        hasSelection: selectedReturnIds.length > 0,
+                      })}
+                      className={`border-b border-[#F2F6FC] last:border-0 hover:bg-[#F8FAFD]/70 ${selectedReturnIds.includes(r.id) ? 'bg-[#FFF4E8]/70' : ''}`}
                     >
+                      {selectedReturnIds.length > 0 && (
+                        <td className="py-3 pe-2 text-center">
+                          <SelectCheckbox
+                            checked={selectedReturnIds.includes(r.id)}
+                            onToggle={() => toggleReturnSelection(r.id)}
+                            label={`Sélectionner ${r.number}`}
+                          />
+                        </td>
+                      )}
                       <td className="py-3 pe-3 font-bold text-[#0F2A4A] dark:text-white tabular-nums whitespace-nowrap">
                         {formatDocNumberDisplay('Bon Retour', r.number, r.date)}
                       </td>
@@ -1823,6 +2036,19 @@ export const ReturnsPage: React.FC = () => {
           </ModalPortal>
         );
       })()}
+
+      <GlobalSelectionBar
+        items={selectedReturnObjs.map((r) => ({
+          id: r.id,
+          nom: `${formatDocNumberDisplay('Bon Retour', r.number, r.date)} — ${r.clientName}`,
+        }))}
+        pageLabel="Bons de Retour"
+        typeLabel="Retour"
+        canDelete={isOwner}
+        onDeleteConfirm={handleBulkDeleteReturns}
+        onExport={handleBulkExportReturns}
+        onClear={() => setSelectedReturnIds([])}
+      />
     </div>
   );
 };

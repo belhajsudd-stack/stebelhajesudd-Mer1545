@@ -75,6 +75,10 @@ import { LANGUAGE_OPTIONS, getRoleLabel, translateTerm } from '../i18n';
 import { RolesPermissionsSection } from '../components/RolesPermissionsSection';
 import { DataTransferPanel } from '../components/DataTransferPanel';
 import { DeliveryPricingSection } from '../components/DeliveryPricingSection';
+import { ProductTrashSection, getTotalUnifiedTrashCount } from '../components/ProductTrashSection';
+import { TRASH_UPDATED_EVENT } from '../utils/productTrash';
+import { GlobalSelectionBar, SelectCheckbox, getSelectionGestureProps } from '../components/GlobalSelectionBar';
+import { GLOBAL_TRASH_EVENT, exportRowsToCsv, moveItemsToGlobalTrash } from '../utils/globalTrash';
 import { getAssignedTasksForRole, getLegacyMatrixForRole } from '../utils/permissions';
 
 /* ---------------- SHARED HELPERS ---------------- */
@@ -418,6 +422,77 @@ export const NotificationsPage: React.FC = () => {
   const [clearAllOpen, setClearAllOpen] = useState(false);
   const [printOpen, setPrintOpen] = useState(false);
   const [printSingle, setPrintSingle] = useState<NotificationItem | null>(null);
+  const [selectedNotifIds, setSelectedNotifIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    setSelectedNotifIds((prev) => {
+      if (prev.length === 0) return prev;
+      const valid = new Set(state.notifications.map((n) => n.id));
+      const next = prev.filter((id) => valid.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [state.notifications]);
+
+  const toggleNotifSelection = (id: string) => {
+    setSelectedNotifIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  const selectedNotifObjs = state.notifications.filter((n) => selectedNotifIds.includes(n.id));
+
+  const handleBulkDeleteNotifs = () => {
+    if (selectedNotifObjs.length === 0) return;
+    const ids = new Set(selectedNotifIds);
+    moveItemsToGlobalTrash(
+      selectedNotifObjs.map((n) => ({
+        id: n.id,
+        nom: n.title,
+        type: 'Notification',
+        page: 'Notifications',
+        data: n,
+      })),
+      currentUser?.name || 'Utilisateur'
+    );
+    setState((prev) => ({
+      ...prev,
+      notifications: prev.notifications.filter((n) => !ids.has(n.id)),
+    }));
+    setSelectedNotifIds([]);
+    showToast(
+      t(
+        `✅ ${selectedNotifObjs.length} notification(s) déplacée(s) vers la Corbeille`,
+        `✅ تمسحو ${selectedNotifObjs.length} إشعار و مشاو لـ Corbeille`,
+        `✅ ${selectedNotifObjs.length} notification(s) moved to Trash`
+      ),
+      'info'
+    );
+  };
+
+  const handleBulkExportNotifs = () => {
+    if (selectedNotifObjs.length === 0) return;
+    exportRowsToCsv(
+      'notifications-belhaj-sud',
+      ['ID', 'Titre', 'Message', 'Catégorie', 'Date', 'Heure', 'Lu'],
+      selectedNotifObjs.map((n) => [
+        n.id,
+        n.title,
+        n.message,
+        n.category,
+        n.date || '',
+        n.time,
+        n.read ? 'Oui' : 'Non',
+      ])
+    );
+    showToast(
+      t(
+        `📤 ${selectedNotifObjs.length} notification(s) exportée(s) en CSV`,
+        `📤 تم تصدير ${selectedNotifObjs.length} إشعار فـ Excel/CSV`,
+        `📤 ${selectedNotifObjs.length} notification(s) exported to CSV`
+      ),
+      'success'
+    );
+  };
 
   const [draft, setDraft] = useState<{
     title: string;
@@ -698,6 +773,18 @@ export const NotificationsPage: React.FC = () => {
           <table className="w-full text-start border-collapse text-[13px]">
             <thead>
               <tr className="bg-[#0F2A4A]">
+                {selectedNotifIds.length > 0 && (
+                  <th className="py-2.5 px-2 text-center w-10 text-white">
+                    <SelectCheckbox
+                      checked={filtered.length > 0 && filtered.every((n) => selectedNotifIds.includes(n.id))}
+                      onToggle={() => {
+                        const allSel = filtered.length > 0 && filtered.every((n) => selectedNotifIds.includes(n.id));
+                        setSelectedNotifIds(allSel ? [] : filtered.map((n) => n.id));
+                      }}
+                      label={t('Tout sélectionner', 'تحديد الكل', 'Select all')}
+                    />
+                  </th>
+                )}
                 <th className="py-2.5 px-3 text-center font-semibold w-14 text-white">{t('Icône', 'أيقونة', 'Icon')}</th>
                 <th className="py-2.5 px-3 text-start font-semibold text-white">{t('Titre', 'العنوان', 'Title')}</th>
                 <th className="py-2.5 px-3 text-start font-semibold text-white">{t('Message', 'الرسالة', 'Message')}</th>
@@ -710,7 +797,7 @@ export const NotificationsPage: React.FC = () => {
             <tbody>
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="p-8 text-center text-[13px] text-[#5A6B7A]">
+                  <td colSpan={8} className="p-8 text-center text-[13px] text-[#5A6B7A]">
                     {t('Aucune notification dans cette catégorie.', 'لا توجد إشعارات في هذه الفئة.', 'No notifications in this category.')}
                   </td>
                 </tr>
@@ -718,6 +805,10 @@ export const NotificationsPage: React.FC = () => {
                 filtered.map((n) => (
                   <tr
                     key={n.id}
+                    {...getSelectionGestureProps({
+                      onToggle: () => toggleNotifSelection(n.id),
+                      hasSelection: selectedNotifIds.length > 0,
+                    })}
                     onClick={() => handleOpenLink(n)}
                     role="button"
                     tabIndex={0}
@@ -728,11 +819,22 @@ export const NotificationsPage: React.FC = () => {
                       }
                     }}
                     className={`border-b border-[#E2EAF4] last:border-0 cursor-pointer transition-colors ${
-                      !n.read
-                        ? 'bg-[#FFF4E8] hover:bg-[#FFECD6]'
-                        : 'bg-white hover:bg-[#F2F6FC]'
+                      selectedNotifIds.includes(n.id)
+                        ? 'bg-[#FFF4E8] ring-1 ring-inset ring-[#FF7A00]'
+                        : !n.read
+                          ? 'bg-[#FFF4E8] hover:bg-[#FFECD6]'
+                          : 'bg-white hover:bg-[#F2F6FC]'
                     }`}
                   >
+                    {selectedNotifIds.length > 0 && (
+                      <td className="py-2.5 px-2 text-center" onClick={(e) => e.stopPropagation()}>
+                        <SelectCheckbox
+                          checked={selectedNotifIds.includes(n.id)}
+                          onToggle={() => toggleNotifSelection(n.id)}
+                          label={`Sélectionner ${n.title}`}
+                        />
+                      </td>
+                    )}
                     <td className="py-2.5 px-3 text-center">
                       <div className="relative inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white border border-[#D6E2F0]">
                         {getNotifIcon(n.category, n.read)}
@@ -1015,6 +1117,16 @@ export const NotificationsPage: React.FC = () => {
         onCancel={() => setClearAllOpen(false)}
         onConfirm={clearAll}
       />
+
+      <GlobalSelectionBar
+        items={selectedNotifObjs.map((n) => ({ id: n.id, nom: n.title }))}
+        pageLabel="Notifications"
+        typeLabel="Notification"
+        canDelete={true}
+        onDeleteConfirm={handleBulkDeleteNotifs}
+        onExport={handleBulkExportNotifs}
+        onClear={() => setSelectedNotifIds([])}
+      />
     </div>
   );
 };
@@ -1030,6 +1142,76 @@ export const NotesPage: React.FC = () => {
   const [deleteTarget, setDeleteTarget] = useState<NoteItem | null>(null);
   const [printOpen, setPrintOpen] = useState(false);
   const [printSingle, setPrintSingle] = useState<NoteItem | null>(null);
+  const [selectedNoteIds, setSelectedNoteIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    setSelectedNoteIds((prev) => {
+      if (prev.length === 0) return prev;
+      const valid = new Set(state.notes.map((n) => n.id));
+      const next = prev.filter((id) => valid.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [state.notes]);
+
+  const toggleNoteSelection = (id: string) => {
+    setSelectedNoteIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  const selectedNoteObjs = state.notes.filter((n) => selectedNoteIds.includes(n.id));
+
+  const handleBulkDeleteNotes = () => {
+    if (selectedNoteObjs.length === 0) return;
+    const ids = new Set(selectedNoteIds);
+    moveItemsToGlobalTrash(
+      selectedNoteObjs.map((n) => ({
+        id: n.id,
+        nom: n.title || n.text.slice(0, 40) || 'Note',
+        type: 'Note',
+        page: 'Notes',
+        data: n,
+      })),
+      currentUser?.name || 'Utilisateur'
+    );
+    setState((prev) => ({
+      ...prev,
+      notes: prev.notes.filter((n) => !ids.has(n.id)),
+    }));
+    setSelectedNoteIds([]);
+    showToast(
+      t(
+        `✅ ${selectedNoteObjs.length} note(s) déplacée(s) vers la Corbeille`,
+        `✅ تمسحو ${selectedNoteObjs.length} ملاحظة و مشاو لـ Corbeille`,
+        `✅ ${selectedNoteObjs.length} note(s) moved to Trash`
+      ),
+      'info'
+    );
+  };
+
+  const handleBulkExportNotes = () => {
+    if (selectedNoteObjs.length === 0) return;
+    exportRowsToCsv(
+      'notes-belhaj-sud',
+      ['ID', 'Titre', 'Texte', 'Date Rappel', 'Épinglée', 'Terminée'],
+      selectedNoteObjs.map((n) => [
+        n.id,
+        n.title || '',
+        n.text,
+        n.reminderDate || '',
+        n.pinned ? 'Oui' : 'Non',
+        n.done ? 'Oui' : 'Non',
+      ])
+    );
+    showToast(
+      t(
+        `📤 ${selectedNoteObjs.length} note(s) exportée(s) en CSV`,
+        `📤 تم تصدير ${selectedNoteObjs.length} ملاحظة فـ Excel/CSV`,
+        `📤 ${selectedNoteObjs.length} note(s) exported to CSV`
+      ),
+      'success'
+    );
+  };
 
   const [draft, setDraft] = useState<{
     title: string;
@@ -1258,10 +1440,27 @@ export const NotesPage: React.FC = () => {
             return (
               <div
                 key={n.id}
-                className={`mx-card p-4 flex flex-col justify-between gap-3 border ${meta.cardCls} ${meta.borderCls}`}
+                {...getSelectionGestureProps({
+                  onToggle: () => toggleNoteSelection(n.id),
+                  hasSelection: selectedNoteIds.length > 0,
+                })}
+                className={`mx-card p-4 flex flex-col justify-between gap-3 border transition-all ${meta.cardCls} ${
+                  selectedNoteIds.includes(n.id)
+                    ? '!border-[#FF7A00] !ring-2 !ring-[#FF7A00]'
+                    : meta.borderCls
+                }`}
               >
                 <div className="space-y-2">
                   <div className="flex items-start justify-between gap-2">
+                    {selectedNoteIds.length > 0 && (
+                      <div className="pt-0.5 shrink-0">
+                        <SelectCheckbox
+                          checked={selectedNoteIds.includes(n.id)}
+                          onToggle={() => toggleNoteSelection(n.id)}
+                          label={`Sélectionner ${n.title || 'note'}`}
+                        />
+                      </div>
+                    )}
                     <button
                       type="button"
                       onClick={() => toggleDone(n.id)}
@@ -1496,6 +1695,19 @@ export const NotesPage: React.FC = () => {
         confirmLabel={t('Oui, Supprimer', 'نعم، حذف', 'Yes, Delete')}
         onCancel={() => setDeleteTarget(null)}
         onConfirm={() => deleteTarget && deleteOne(deleteTarget.id)}
+      />
+
+      <GlobalSelectionBar
+        items={selectedNoteObjs.map((n) => ({
+          id: n.id,
+          nom: n.title || n.text.slice(0, 40) || 'Note',
+        }))}
+        pageLabel="Notes"
+        typeLabel="Note"
+        canDelete={true}
+        onDeleteConfirm={handleBulkDeleteNotes}
+        onExport={handleBulkExportNotes}
+        onClear={() => setSelectedNoteIds([])}
       />
     </div>
   );
@@ -3747,11 +3959,31 @@ export const SecurityPage: React.FC = () => {
 
 /* ---------------- 6. SETTINGS (OWNER ONLY) ---------------- */
 export const SettingsPage: React.FC = () => {
-  const { state, setState, setActivePage, language, setLanguage, isOwner, taskPermissions, triggerBackup, addSecurityLog, showToast, resetDemoData, t } = useApp();
+  const { state, setState, setActivePage, focusTarget, clearFocusTarget, language, setLanguage, isOwner, taskPermissions, triggerBackup, addSecurityLog, showToast, resetDemoData, t } = useApp();
   const s = state.settings;
   const company = useMemo(() => getCompanyInfo(state.settings), [state.settings]);
-  const [settingsTab, setSettingsTab] = useState<'general' | 'roles' | 'company'>('general');
+  const [settingsTab, setSettingsTab] = useState<'general' | 'roles' | 'company' | 'trash'>('general');
+  const [trashCount, setTrashCount] = useState<number>(() => getTotalUnifiedTrashCount());
   const [newPins, setNewPins] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    const syncTrashCount = () => setTrashCount(getTotalUnifiedTrashCount());
+    window.addEventListener(TRASH_UPDATED_EVENT, syncTrashCount);
+    window.addEventListener(GLOBAL_TRASH_EVENT, syncTrashCount);
+    window.addEventListener('storage', syncTrashCount);
+    return () => {
+      window.removeEventListener(TRASH_UPDATED_EVENT, syncTrashCount);
+      window.removeEventListener(GLOBAL_TRASH_EVENT, syncTrashCount);
+      window.removeEventListener('storage', syncTrashCount);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (focusTarget?.page === 'settings' && focusTarget.query === 'trash') {
+      setSettingsTab('trash');
+      clearFocusTarget();
+    }
+  }, [focusTarget, clearFocusTarget]);
   const [editingUser, setEditingUser] = useState<UserAccount | null>(null);
   const [deleteUserTarget, setDeleteUserTarget] = useState<UserAccount | null>(null);
   const [printOpen, setPrintOpen] = useState(false);
@@ -3997,18 +4229,29 @@ export const SettingsPage: React.FC = () => {
           { id: 'general' as const, label: 'Général', ar: 'عام' },
           { id: 'roles' as const, label: 'Rôles & Permissions', ar: 'الأدوار والصلاحيات' },
           { id: 'company' as const, label: 'Zones & Données', ar: 'المناطق والبيانات' },
+          { id: 'trash' as const, label: 'Corbeille', ar: 'Corbeille · المحذوفات' },
         ].map((tab) => (
           <button
             key={tab.id}
             type="button"
             onClick={() => setSettingsTab(tab.id)}
-            className={`h-9 px-4 rounded-[8px] border text-[13px] font-semibold cursor-pointer transition-colors ${
+            className={`h-9 px-4 rounded-[8px] border text-[13px] font-semibold cursor-pointer transition-colors inline-flex items-center gap-1.5 ${
               settingsTab === tab.id
                 ? 'bg-[#FF7A00] text-white border-[#FF7A00]'
                 : 'bg-white border-[#E2EAF4] text-[#0F2A4A] hover:bg-[#F2F6FC]'
             }`}
           >
-            {t(tab.label, tab.ar, tab.label)}
+            {tab.id === 'trash' && <Trash2 className="w-3.5 h-3.5 shrink-0" />}
+            <span>{t(tab.label, tab.ar, tab.label)}</span>
+            {tab.id === 'trash' && trashCount > 0 && (
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-black tabular-nums leading-none ${
+                  settingsTab === tab.id ? 'bg-white text-[#FF7A00]' : 'bg-red-100 text-red-600'
+                }`}
+              >
+                {trashCount}
+              </span>
+            )}
           </button>
         ))}
       </div>
@@ -4270,6 +4513,11 @@ export const SettingsPage: React.FC = () => {
         </div>
       )}
 
+      {/* Trash / Corbeille Tab */}
+      {settingsTab === 'trash' && (
+        <ProductTrashSection />
+      )}
+
       {/* User Editor Modal */}
       {editingUser && editDraft && (
         <ModalPortal onClose={requestCloseEditUser} ariaLabel={editingUser.name} overlayClassName="bg-[#0F2A4A]/55 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
@@ -4379,12 +4627,13 @@ export const SettingsPage: React.FC = () => {
 
 /* ---------------- 7. COMPANY ADVICE ---------------- */
 export const AdvicePage: React.FC = () => {
-  const { state, setState, showToast, t } = useApp();
+  const { state, setState, currentUser, isOwner, showToast, t } = useApp();
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<AdviceItem | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AdviceItem | null>(null);
   const [printOpen, setPrintOpen] = useState(false);
   const [printSingle, setPrintSingle] = useState<AdviceItem | null>(null);
+  const [selectedAdviceIds, setSelectedAdviceIds] = useState<string[]>([]);
   const [draft, setDraft] = useState<{ title: string; text: string; kind: 'do' | 'avoid'; date: string }>({
     title: '',
     text: '',
@@ -4397,6 +4646,49 @@ export const AdvicePage: React.FC = () => {
 
   const ensureList = (prev: AppState): AdviceItem[] =>
     prev.adviceItems && prev.adviceItems.length > 0 ? prev.adviceItems : DEFAULT_ADVICE_ITEMS;
+
+  const toggleAdviceSelection = (id: string) =>
+    setSelectedAdviceIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+
+  const selectedAdviceObjs = items.filter((it) => selectedAdviceIds.includes(it.id));
+
+  const handleBulkDeleteAdvice = () => {
+    if (!isOwner || selectedAdviceObjs.length === 0) return;
+    const ids = new Set(selectedAdviceIds);
+    moveItemsToGlobalTrash(
+      selectedAdviceObjs.map((it) => ({
+        id: it.id,
+        nom: it.title,
+        type: 'Conseil',
+        page: 'Conseils',
+        data: it,
+      })),
+      currentUser?.name || 'Utilisateur'
+    );
+    setState((prev) => ({
+      ...prev,
+      adviceItems: ensureList(prev).filter((it) => !ids.has(it.id)),
+    }));
+    setSelectedAdviceIds([]);
+    showToast(
+      t(
+        `✅ ${selectedAdviceObjs.length} conseil(s) déplacé(s) vers la Corbeille`,
+        `✅ تمسحو ${selectedAdviceObjs.length} نصيحة و مشاو لـ Corbeille`,
+        `✅ ${selectedAdviceObjs.length} advice item(s) moved to Trash`
+      ),
+      'info'
+    );
+  };
+
+  const handleBulkExportAdvice = () => {
+    if (selectedAdviceObjs.length === 0) return;
+    exportRowsToCsv(
+      'conseils-belhaj-sud',
+      ['ID', 'Type', 'Titre', 'Texte', 'Date'],
+      selectedAdviceObjs.map((it) => [it.id, it.kind === 'do' ? 'À faire' : 'À éviter', it.title, it.text, it.date])
+    );
+    showToast(`📤 ${selectedAdviceObjs.length} conseil(s) exporté(s)`, 'success');
+  };
 
   const openAdd = () => {
     setEditing(null);
@@ -4503,6 +4795,18 @@ export const AdvicePage: React.FC = () => {
           <table className="w-full text-start border-collapse text-[13px]">
             <thead>
               <tr className="bg-[#0F2A4A] text-white">
+                {selectedAdviceIds.length > 0 && (
+                  <th className="py-2.5 px-2 w-10 text-center">
+                    <SelectCheckbox
+                      checked={items.length > 0 && items.every((it) => selectedAdviceIds.includes(it.id))}
+                      onToggle={() => {
+                        const allSel = items.length > 0 && items.every((it) => selectedAdviceIds.includes(it.id));
+                        setSelectedAdviceIds(allSel ? [] : items.map((it) => it.id));
+                      }}
+                      label="Tout sélectionner"
+                    />
+                  </th>
+                )}
                 <th className="py-2.5 px-4 text-start font-semibold">{t('Type', 'النوع', 'Type')}</th>
                 <th className="py-2.5 px-4 text-start font-semibold">{t('Titre', 'العنوان', 'Title')}</th>
                 <th className="py-2.5 px-4 text-start font-semibold">{t('Texte', 'النص', 'Text')}</th>
@@ -4512,7 +4816,23 @@ export const AdvicePage: React.FC = () => {
             </thead>
             <tbody>
               {items.map((item, idx) => (
-                <tr key={item.id} className={`border-b border-[#E2EAF4] last:border-0 ${idx % 2 === 0 ? 'bg-white' : 'bg-[#F2F6FC]'}`}>
+                <tr
+                  key={item.id}
+                  {...getSelectionGestureProps({
+                    onToggle: () => toggleAdviceSelection(item.id),
+                    hasSelection: selectedAdviceIds.length > 0,
+                  })}
+                  className={`border-b border-[#E2EAF4] last:border-0 ${selectedAdviceIds.includes(item.id) ? 'bg-[#FFF4E8]/80' : idx % 2 === 0 ? 'bg-white' : 'bg-[#F2F6FC]'}`}
+                >
+                  {selectedAdviceIds.length > 0 && (
+                    <td className="py-2.5 px-2 text-center">
+                      <SelectCheckbox
+                        checked={selectedAdviceIds.includes(item.id)}
+                        onToggle={() => toggleAdviceSelection(item.id)}
+                        label={`Sélectionner ${item.title}`}
+                      />
+                    </td>
+                  )}
                   <td className="py-2.5 px-4 whitespace-nowrap">
                     <span
                       className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold inline-flex items-center gap-1 ${
@@ -4637,6 +4957,16 @@ export const AdvicePage: React.FC = () => {
         confirmLabel={t('Oui, Supprimer', 'نعم، حذف', 'Yes, Delete')}
         onCancel={() => setDeleteTarget(null)}
         onConfirm={() => deleteTarget && deleteAdvice(deleteTarget.id)}
+      />
+
+      <GlobalSelectionBar
+        items={selectedAdviceObjs.map((it) => ({ id: it.id, nom: it.title }))}
+        pageLabel="Conseils"
+        typeLabel="Conseil"
+        canDelete={isOwner}
+        onDeleteConfirm={handleBulkDeleteAdvice}
+        onExport={handleBulkExportAdvice}
+        onClear={() => setSelectedAdviceIds([])}
       />
     </div>
   );

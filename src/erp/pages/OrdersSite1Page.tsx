@@ -27,6 +27,8 @@ import { ModalCloseButton, ModalPortal } from '../components/ModalPortal';
 import { ConfirmActionModal } from '../components/ConfirmActionModal';
 import { getWhatsAppHref } from '../utils/clientUtils';
 import { canRoleDoAction } from '../utils/rolesStore';
+import { GlobalSelectionBar, SelectCheckbox, getSelectionGestureProps } from '../components/GlobalSelectionBar';
+import { exportRowsToCsv, moveItemsToGlobalTrash } from '../utils/globalTrash';
 
 const AUTO_STEPS: OrderStatus[] = ['Nouveau', 'Contacté', 'Confirmé', 'Vendu', 'Livré'];
 const STATUS_LIST: OrderStatus[] = ['Nouveau', 'Contacté', 'Confirmé', 'Vendu', 'Livré', 'Annulé'];
@@ -111,6 +113,7 @@ export const OrdersSite1Page: React.FC = () => {
     setActivePage,
     showToast,
     triggerBackup,
+    logTaskActivity,
     t,
     language,
   } = useApp();
@@ -136,10 +139,91 @@ export const OrdersSite1Page: React.FC = () => {
   const [editError, setEditError] = useState('');
   const [verifyTarget, setVerifyTarget] = useState<Order | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Order | null>(null);
+  const [selectedOrderIds, setSelectedOrderIds] = useState<string[]>([]);
   const [msgText, setMsgText] = useState('');
 
   const orderRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setSelectedOrderIds((prev) => {
+      if (prev.length === 0) return prev;
+      const valid = new Set(state.orders.map((o) => o.id));
+      const next = prev.filter((id) => valid.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [state.orders]);
+
+  const toggleOrderSelection = (id: string) => {
+    setSelectedOrderIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  const selectedOrderObjs = useMemo(
+    () => state.orders.filter((o) => selectedOrderIds.includes(o.id)),
+    [state.orders, selectedOrderIds]
+  );
+
+  const handleBulkDeleteOrders = () => {
+    if (!canDelete || selectedOrderObjs.length === 0) return;
+    const ids = new Set(selectedOrderIds);
+    triggerBackup('Cloud Auto', 'Avant modification');
+    moveItemsToGlobalTrash(
+      selectedOrderObjs.map((o) => ({
+        id: o.id,
+        nom: o.clientName,
+        type: 'Commande',
+        page: 'Commandes Site 1',
+        data: o,
+      })),
+      currentUser?.name || 'Utilisateur'
+    );
+    setState((prev) => ({
+      ...prev,
+      orders: prev.orders.filter((o) => !ids.has(o.id)),
+    }));
+    logTaskActivity(
+      'Suppression Commandes (Corbeille)',
+      `${currentUser?.name || 'Utilisateur'} a déplacé ${selectedOrderObjs.length} commande(s) vers la Corbeille`
+    );
+    setSelectedOrderIds([]);
+    showToast(
+      t(
+        `✅ ${selectedOrderObjs.length} commande(s) déplacée(s) vers la Corbeille`,
+        `✅ تمسحو ${selectedOrderObjs.length} كوموند و مشاو لـ Corbeille`,
+        `✅ ${selectedOrderObjs.length} order(s) moved to Trash`
+      ),
+      'info'
+    );
+  };
+
+  const handleBulkExportOrders = () => {
+    if (selectedOrderObjs.length === 0) return;
+    exportRowsToCsv(
+      'commandes-site1-belhaj-sud',
+      ['ID', 'Client', 'Téléphone', 'Ville', 'Adresse', 'Total (DH)', 'Livraison (DH)', 'Statut', 'Date'],
+      selectedOrderObjs.map((o) => [
+        o.id,
+        o.clientName,
+        o.phone,
+        o.city,
+        o.address,
+        o.total,
+        o.deliveryFee,
+        o.status,
+        o.createdAt,
+      ])
+    );
+    showToast(
+      t(
+        `📤 ${selectedOrderObjs.length} commande(s) exportée(s) en CSV`,
+        `📤 تم تصدير ${selectedOrderObjs.length} كوموند فـ Excel/CSV`,
+        `📤 ${selectedOrderObjs.length} order(s) exported to CSV`
+      ),
+      'success'
+    );
+  };
 
   useEffect(() => {
     if (!focusTarget || focusTarget.page !== 'orders') return;
@@ -675,6 +759,10 @@ export const OrdersSite1Page: React.FC = () => {
                   ref={(el) => {
                     orderRefs.current[o.id] = el;
                   }}
+                  {...getSelectionGestureProps({
+                    onToggle: () => toggleOrderSelection(o.id),
+                    hasSelection: selectedOrderIds.length > 0,
+                  })}
                   onClick={() => {
                     setHighlightedOrderId(null);
                     setActiveOrderId(o.id);
@@ -688,7 +776,16 @@ export const OrdersSite1Page: React.FC = () => {
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-start gap-3 min-w-0">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      {selectedOrderIds.length > 0 && (
+                        <div className="pt-1.5 shrink-0">
+                          <SelectCheckbox
+                            checked={selectedOrderIds.includes(o.id)}
+                            onToggle={() => toggleOrderSelection(o.id)}
+                            label={t(`Sélectionner ${o.clientName}`, `تحديد ${o.clientName}`, `Select ${o.clientName}`)}
+                          />
+                        </div>
+                      )}
                       <div className="w-10 h-10 rounded-full bg-[#0F2A4A] dark:bg-[#FF7A00] text-white flex items-center justify-center font-black text-base shrink-0">
                         {getInitial(o.clientName)}
                       </div>
@@ -1386,6 +1483,16 @@ export const OrdersSite1Page: React.FC = () => {
         variant="danger"
         onConfirm={handleConfirmDelete}
         onCancel={() => setDeleteTarget(null)}
+      />
+
+      <GlobalSelectionBar
+        items={selectedOrderObjs.map((o) => ({ id: o.id, nom: o.clientName }))}
+        pageLabel="Commandes Site 1"
+        typeLabel="Commande"
+        canDelete={canDelete}
+        onDeleteConfirm={handleBulkDeleteOrders}
+        onExport={handleBulkExportOrders}
+        onClear={() => setSelectedOrderIds([])}
       />
     </div>
   );

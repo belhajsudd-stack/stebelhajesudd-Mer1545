@@ -34,6 +34,8 @@ import {
   Flame,
   Gift,
   Tag,
+  Check,
+  Copy,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useApp } from '../store';
@@ -100,6 +102,10 @@ import {
   normalizePaymentDisplay,
   validatePaymentRef,
 } from '../utils/paymentHelpers';
+import { TRASH_UPDATED_EVENT, moveProductsToTrash } from '../utils/productTrash';
+import { GlobalSelectionBar, SelectCheckbox, getSelectionGestureProps } from '../components/GlobalSelectionBar';
+import { getTotalUnifiedTrashCount } from '../components/ProductTrashSection';
+import { GLOBAL_TRASH_EVENT, exportRowsToCsv, moveItemsToGlobalTrash } from '../utils/globalTrash';
 
 /* ---------------- 1. DASHBOARD ---------------- */
 export const DashboardPage: React.FC = () => {
@@ -526,7 +532,7 @@ export const DashboardPage: React.FC = () => {
 
 /* ---------------- 2. PRODUCTS ---------------- */
 export const ProductsPage: React.FC = () => {
-  const { state, setState, canSeeFinance, isOwner, rolesStore, canDo, logTaskActivity, currentUser, showToast, triggerBackup, addSecurityLog, getStockLevel, setActivePage, focusTarget, clearFocusTarget, language, t } = useApp();
+  const { state, setState, canSeeFinance, isOwner, rolesStore, canDo, logTaskActivity, currentUser, showToast, triggerBackup, addSecurityLog, getStockLevel, setActivePage, setFocusTarget, focusTarget, clearFocusTarget, language, t } = useApp();
   const canDeleteProduct = canDo('delete_records');
   const canCreateProduct = canRoleDoAction(currentUser, 'products', 'create', rolesStore);
   const canEditProduct = canRoleDoAction(currentUser, 'products', 'edit', rolesStore);
@@ -553,8 +559,35 @@ export const ProductsPage: React.FC = () => {
   const [promoFilter, setPromoFilter] = useState<'ALL' | 'PROMO'>('ALL');
   const [viewingOffer, setViewingOffer] = useState<{ offer: OfferRecord; productImage?: string } | null>(null);
   const [printListOpen, setPrintListOpen] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkEditOpen, setBulkEditOpen] = useState(false);
+  const [bulkPriceInput, setBulkPriceInput] = useState('');
+  const [bulkApplyAllVariants, setBulkApplyAllVariants] = useState(false);
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+  const [trashCount, setTrashCount] = useState<number>(() => getTotalUnifiedTrashCount());
   const company = useMemo(() => getCompanyInfo(state.settings), [state.settings]);
   const todayPromoDate = getTodayIso();
+
+  useEffect(() => {
+    const syncTrash = () => setTrashCount(getTotalUnifiedTrashCount());
+    window.addEventListener(TRASH_UPDATED_EVENT, syncTrash);
+    window.addEventListener(GLOBAL_TRASH_EVENT, syncTrash);
+    window.addEventListener('storage', syncTrash);
+    return () => {
+      window.removeEventListener(TRASH_UPDATED_EVENT, syncTrash);
+      window.removeEventListener(GLOBAL_TRASH_EVENT, syncTrash);
+      window.removeEventListener('storage', syncTrash);
+    };
+  }, []);
+
+  useEffect(() => {
+    setSelectedIds((prev) => {
+      if (prev.length === 0) return prev;
+      const validSet = new Set(state.products.map((p) => p.id));
+      const next = prev.filter((id) => validSet.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [state.products]);
 
   // Open product detail or create modal when navigated from Stock Total detail modal, notification, or global + button
   useEffect(() => {
@@ -810,9 +843,348 @@ export const ProductsPage: React.FC = () => {
       return;
     }
     triggerBackup('Cloud Auto', 'Avant modification');
+    moveProductsToTrash([p], currentUser?.name || t('Utilisateur', 'مستخدم', 'User'));
     setState((prev) => ({ ...prev, products: prev.products.filter((x) => x.id !== p.id) }));
-    logTaskActivity('Suppression Produit', `${currentUser?.name || 'Utilisateur'} a supprimé ${p.name}`);
-    showToast(t(`${p.name} supprimé (backup sauvegardé)`, `تم حذف ${p.name} (تم حفظ نسخة احتياطية)`, `${p.name} deleted (backup saved)`), 'info');
+    logTaskActivity('Suppression Produit (Corbeille)', `${currentUser?.name || 'Utilisateur'} a déplacé ${p.name} vers la Corbeille`);
+    showToast(
+      t(
+        `✅ ${p.name} déplacé vers la Corbeille (restaurable dans Paramètres)`,
+        `✅ تمسح ${p.name} و مشى لـ Corbeille. تقدر ترجعو من الإعدادات.`,
+        `✅ ${p.name} moved to Trash (restore in Settings)`
+      ),
+      'info'
+    );
+  };
+
+  const selectedProducts = useMemo(
+    () => state.products.filter((p) => selectedIds.includes(p.id)),
+    [state.products, selectedIds]
+  );
+
+  const visibleIds = filtered.map((p) => p.id);
+  const allVisibleSelected =
+    visibleIds.length > 0 && visibleIds.every((id) => selectedIds.includes(id));
+
+  const toggleProductSelection = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  const toggleSelectAllVisible = () => {
+    if (visibleIds.length === 0) return;
+    if (allVisibleSelected) {
+      const visibleSet = new Set(visibleIds);
+      setSelectedIds((prev) => prev.filter((id) => !visibleSet.has(id)));
+    } else {
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...visibleIds])));
+    }
+  };
+
+  const clearSelection = () => setSelectedIds([]);
+
+  useEffect(() => {
+    if (
+      selectedIds.length === 0 ||
+      bulkEditOpen ||
+      bulkDeleteOpen ||
+      detailProduct ||
+      editing ||
+      scanOpen ||
+      qrProduct ||
+      historyProduct ||
+      pdfViewerProduct
+    ) {
+      return;
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSelectedIds([]);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    selectedIds.length,
+    bulkEditOpen,
+    bulkDeleteOpen,
+    detailProduct,
+    editing,
+    scanOpen,
+    qrProduct,
+    historyProduct,
+    pdfViewerProduct,
+  ]);
+
+  const handleBulkSell = () => {
+    if (!canCreateSale) {
+      showToast(
+        t('Action non autorisée pour votre rôle', 'غير مسموح بهذا الإجراء لدورك', 'Action not allowed for your role'),
+        'error'
+      );
+      return;
+    }
+    if (selectedProducts.length === 0) return;
+    const payload = selectedProducts.map((p) => ({
+      id: p.id,
+      size:
+        activeCardSize[p.id] ||
+        (sizeFilter !== 'ALL' ? sizeFilter : p.size),
+    }));
+    try {
+      sessionStorage.setItem('mx_sales_prefill_ids', JSON.stringify(payload));
+    } catch {
+      // ignore storage errors
+    }
+    clearSelection();
+    setActivePage('sales');
+    showToast(
+      t(
+        `${payload.length} produit(s) envoyé(s) vers Ventes`,
+        `تم إرسال ${payload.length} منتج إلى المبيعات`,
+        `${payload.length} product(s) sent to Sales`
+      ),
+      'success'
+    );
+  };
+
+  const openBulkEditPrice = () => {
+    if (!canEditProduct || !canEditPrices) {
+      showToast(
+        t('Action non autorisée pour votre rôle', 'غير مسموح بهذا الإجراء لدورك', 'Action not allowed for your role'),
+        'error'
+      );
+      return;
+    }
+    if (selectedProducts.length === 0) return;
+    setBulkPriceInput(
+      selectedProducts.length === 1 ? String(selectedProducts[0].salePrice || '') : ''
+    );
+    setBulkApplyAllVariants(false);
+    setBulkEditOpen(true);
+  };
+
+  const handleBulkPriceSave = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canEditProduct || !canEditPrices) return;
+    const parsed = Number(bulkPriceInput.replace(',', '.').trim());
+    if (!Number.isFinite(parsed) || parsed < 0 || bulkPriceInput.trim() === '') {
+      showToast(
+        t('Veuillez saisir un prix valide (>= 0 DH)', 'يرجى إدخال سعر صالح', 'Please enter a valid price (>= 0 MAD)'),
+        'error'
+      );
+      return;
+    }
+    const targetIds = new Set(selectedIds);
+    const count = selectedProducts.length;
+    triggerBackup('Cloud Auto', 'Avant modification');
+    setState((prev) => ({
+      ...prev,
+      products: prev.products.map((p) => {
+        if (!targetIds.has(p.id)) return p;
+        const updatedVariants = Array.isArray(p.variants)
+          ? p.variants.map((v) =>
+              bulkApplyAllVariants || normSize(v.size) === normSize(p.size)
+                ? { ...v, price: parsed }
+                : v
+            )
+          : p.variants;
+        return {
+          ...p,
+          salePrice: parsed,
+          variants: updatedVariants,
+          history: [
+            {
+              id: `ph-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              date: nowTimestamp(),
+              by: currentUser?.name || t('Système', 'النظام', 'System'),
+              action: t('Modification prix (lot)', 'تعديل السعر (مجموعة)', 'Bulk price update'),
+              details: `${t('Nouveau prix', 'السعر الجديد', 'New price')}: ${parsed} ${t('DH', 'د.م', 'MAD')}`,
+            },
+            ...p.history,
+          ],
+        };
+      }),
+    }));
+    logTaskActivity(
+      'Modification Prix (Lot)',
+      `${currentUser?.name || 'Utilisateur'} a modifié le prix de ${count} produit(s) → ${parsed} DH`
+    );
+    addSecurityLog('Modification Prix Lot', `${count} produit(s) → ${parsed} DH`);
+    setBulkEditOpen(false);
+    setBulkPriceInput('');
+    clearSelection();
+    showToast(
+      t(
+        `Prix mis à jour pour ${count} produit(s) : ${parsed} DH`,
+        `تم تحديث السعر لـ ${count} منتج: ${parsed} درهم`,
+        `Price updated for ${count} product(s): ${parsed} MAD`
+      ),
+      'success'
+    );
+  };
+
+  const handleBulkDuplicate = () => {
+    if (!canCreateProduct) {
+      showToast(
+        t('Action non autorisée pour votre rôle', 'غير مسموح بهذا الإجراء لدورك', 'Action not allowed for your role'),
+        'error'
+      );
+      return;
+    }
+    if (selectedProducts.length === 0) return;
+    const stamp = Date.now();
+    const copies: Product[] = selectedProducts.map((p, idx) => {
+      const newId = `p-${stamp}-${idx}-${Math.random().toString(36).slice(2, 6)}`;
+      const clonedVariants = Array.isArray(p.variants)
+        ? p.variants.map((v, vIdx) => ({
+            ...v,
+            id: `${newId}-v-${vIdx}`,
+          }))
+        : undefined;
+      const clonedImages = Array.isArray(p.images)
+        ? p.images.map((img, iIdx) => ({
+            ...img,
+            id: `${newId}-img-${iIdx}`,
+          }))
+        : undefined;
+      return {
+        ...p,
+        id: newId,
+        sku: p.sku ? `${p.sku}-COPY` : `MX-${String(stamp + idx).slice(-5)}`,
+        barcode: '',
+        name: `${p.name} (copie)`,
+        isNew: true,
+        soldThisMonth: 0,
+        variants: clonedVariants,
+        images: clonedImages,
+        history: [
+          {
+            id: `ph-${stamp}-${idx}`,
+            date: nowTimestamp(),
+            by: currentUser?.name || t('Système', 'النظام', 'System'),
+            action: t('Dupliqué', 'تم النسخ', 'Duplicated'),
+            details: `${t('Copie de', 'نسخة من', 'Copy of')} ${p.name}`,
+          },
+        ],
+      };
+    });
+    triggerBackup('Cloud Auto', 'Avant modification');
+    setState((prev) => ({
+      ...prev,
+      products: [...copies, ...prev.products],
+    }));
+    logTaskActivity(
+      'Duplication Produits (Lot)',
+      `${currentUser?.name || 'Utilisateur'} a dupliqué ${copies.length} produit(s)`
+    );
+    clearSelection();
+    showToast(
+      t(
+        `${copies.length} produit(s) dupliqué(s) avec succès`,
+        `تم نسخ ${copies.length} منتج بنجاح`,
+        `${copies.length} product(s) duplicated successfully`
+      ),
+      'success'
+    );
+  };
+
+  const handleBulkExportCsv = () => {
+    if (selectedProducts.length === 0) return;
+    const csvCell = (val: unknown) => {
+      const s = String(val ?? '').replace(/\r?\n/g, ' ');
+      return `"${s.replace(/"/g, '""')}"`;
+    };
+    const headers: string[] = [
+      'SKU',
+      'Code-barres',
+      'Nom',
+      'Catégorie',
+      'Taille',
+      'Stock Boutique',
+      'Stock Dépôt',
+      'Stock Total',
+    ];
+    if (showPurchasePrice) headers.push('Prix Achat (DH)');
+    if (showSalePrice) headers.push('Prix Vente (DH)');
+    headers.push('Statut');
+
+    const rows = selectedProducts.map((p) => {
+      const vRows = getProductVariantRows(p);
+      const totalStock = vRows.reduce((acc, v) => acc + Math.max(0, Number(v.stock) || 0), 0);
+      const cols: (string | number)[] = [
+        p.sku || '',
+        p.barcode || '',
+        p.name || '',
+        p.category || '',
+        vRows.length > 1 ? vRows.map((v) => v.size).join(' / ') : p.size || '',
+        Number(p.stockShop) || 0,
+        Number(p.stockWarehouse) || 0,
+        totalStock,
+      ];
+      if (showPurchasePrice) cols.push(Number(p.purchasePrice) || 0);
+      if (showSalePrice) cols.push(Number(p.salePrice) || 0);
+      cols.push(p.status || '');
+      return cols.map(csvCell).join(';');
+    });
+
+    const csvContent = `\uFEFF${headers.map(csvCell).join(';')}\r\n${rows.join('\r\n')}`;
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `produits-belhaj-sud-${todayDate()}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+
+    showToast(
+      t(
+        `${selectedProducts.length} produit(s) exporté(s) en CSV`,
+        `تم تصدير ${selectedProducts.length} منتج بصيغة CSV`,
+        `${selectedProducts.length} product(s) exported to CSV`
+      ),
+      'success'
+    );
+  };
+
+  const handleBulkDeleteConfirm = () => {
+    if (!canDeleteProduct) {
+      setBulkDeleteOpen(false);
+      showToast(
+        t('Seul le Gérant (ou rôle autorisé) peut supprimer des produits', 'يمكن للمالك فقط حذف المنتجات', 'Only Manager (or authorized role) can delete products'),
+        'error'
+      );
+      return;
+    }
+    const targetIds = new Set(selectedIds);
+    const toTrash = selectedProducts;
+    const count = toTrash.length;
+    if (count === 0) {
+      setBulkDeleteOpen(false);
+      return;
+    }
+    triggerBackup('Cloud Auto', 'Avant modification');
+    moveProductsToTrash(toTrash, currentUser?.name || t('Utilisateur', 'مستخدم', 'User'));
+    setState((prev) => ({
+      ...prev,
+      products: prev.products.filter((p) => !targetIds.has(p.id)),
+    }));
+    logTaskActivity(
+      'Suppression Produits (Corbeille)',
+      `${currentUser?.name || 'Utilisateur'} a déplacé ${count} produit(s) vers la Corbeille`
+    );
+    setBulkDeleteOpen(false);
+    clearSelection();
+    showToast(
+      t(
+        `✅ ${count} produit(s) déplacé(s) vers la Corbeille. Restaurables depuis Paramètres > Corbeille.`,
+        `✅ تمسحو ${count} منتوج و مشاو لـ Corbeille. تقدر ترجعهم من الإعدادات.`,
+        `✅ ${count} product(s) moved to Trash. Restore from Settings > Trash.`
+      ),
+      'info'
+    );
   };
 
   const extractViscosity = (p: Product) => {
@@ -1017,19 +1389,61 @@ export const ProductsPage: React.FC = () => {
             <option value="Programmé">{t('Programmé', 'مجدول', 'Scheduled')}</option>
           </select>
         </div>
-        <div className="flex items-center gap-1.5 flex-wrap">
-          {(['ALL', '1L', '1.8L', '4L', '5L', '20L', '200L', '500GM', '1KGS', '5KGS', '15KGS', '180KGS'] as const).map((sz) => (
-            <button
-              key={sz}
-              onClick={() => {
-                setSizeFilter(sz);
-                setActiveCardSize({});
-              }}
-              className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-colors ${ sizeFilter === sz ? 'bg-[#FF7A00] text-white' : 'bg-[#F2F6FC] text-[#000000] hover:bg-[#E2EAF4]' }`}
-            >
-              {sz === 'ALL' ? t('Toutes tailles', 'جميع الأحجام', 'All sizes') : sz}
-            </button>
-          ))}
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {(['ALL', '1L', '1.8L', '4L', '5L', '20L', '200L', '500GM', '1KGS', '5KGS', '15KGS', '180KGS'] as const).map((sz) => (
+              <button
+                key={sz}
+                onClick={() => {
+                  setSizeFilter(sz);
+                  setActiveCardSize({});
+                }}
+                className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-colors ${ sizeFilter === sz ? 'bg-[#FF7A00] text-white' : 'bg-[#F2F6FC] text-[#000000] hover:bg-[#E2EAF4]' }`}
+              >
+                {sz === 'ALL' ? t('Toutes tailles', 'جميع الأحجام', 'All sizes') : sz}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+            {isOwner && (
+              <button
+                type="button"
+                onClick={() => {
+                  setFocusTarget({ page: 'settings', query: 'trash' });
+                  setActivePage('settings');
+                }}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 border ${
+                  trashCount > 0
+                    ? 'bg-red-50 text-red-700 border-red-200 hover:bg-red-100'
+                    : 'bg-white text-[#64748B] border-[#CBD5E1] hover:border-red-300 hover:text-red-600'
+                }`}
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{t('Corbeille', 'Corbeille', 'Trash')}</span>
+                <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-black tabular-nums leading-none ${trashCount > 0 ? 'bg-red-600 text-white' : 'bg-[#E2E8F0] text-[#475569]'}`}>
+                  {trashCount}
+                </span>
+              </button>
+            )}
+            {filtered.length > 0 && (
+              <button
+                type="button"
+                onClick={toggleSelectAllVisible}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 border ${
+                  allVisibleSelected
+                    ? 'bg-[#FF7A00] text-white border-[#FF7A00]'
+                    : 'bg-white text-[#0F2A4A] border-[#CBD5E1] hover:border-[#FF7A00] hover:text-[#FF7A00]'
+                }`}
+              >
+                <Check className="w-3.5 h-3.5" />
+                <span>
+                  {allVisibleSelected
+                    ? t('Tout désélectionner', 'إلغاء تحديد الكل', 'Deselect all')
+                    : `${t('Tout sélectionner', 'تحديد الكل', 'Select all')} (${filtered.length})`}
+                </span>
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
@@ -1041,7 +1455,7 @@ export const ProductsPage: React.FC = () => {
           </div>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
+        <div className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6 ${selectedProducts.length > 0 ? 'pb-24' : ''}`}>
           {filtered.map((p) => {
             const variantRows = getProductVariantRows(p);
             const cardImages = Array.isArray(p.images) ? p.images : [];
@@ -1096,18 +1510,28 @@ export const ProductsPage: React.FC = () => {
                 : buildInfoLine(p, effectiveSize);
 
             const cardPromo = getBestCatalogPromo(p, activeVariant?.price || p.salePrice);
+            const isCardChecked = selectedIds.includes(p.id);
 
             return (
               <div
                 key={p.id}
+                {...getSelectionGestureProps({
+                  onToggle: () => toggleProductSelection(p.id),
+                  hasSelection: selectedIds.length > 0,
+                })}
                 className={`group min-w-0 bg-white rounded-[18px] overflow-hidden flex flex-col shadow-[0_4px_20px_-8px_rgba(15,42,74,0.08),0_1px_4px_rgba(15,42,74,0.04)] hover:-translate-y-1 hover:shadow-[0_14px_30px_-10px_rgba(15,42,74,0.16),0_4px_10px_rgba(15,42,74,0.06)] transition-all duration-200 ease-out border ${
-                  cardPromo ? 'border-[#FF7A00]/60' : 'border-[#E8ECF1]'
+                  isCardChecked
+                    ? '!border-[#FF7A00] !ring-2 !ring-[#FF7A00]'
+                    : cardPromo
+                      ? 'border-[#FF7A00]/60'
+                      : 'border-[#E8ECF1]'
                 }`}
               >
                 {/* Top image area */}
                 <div className="relative h-[165px] w-full bg-[#F7F8FA] p-4 flex items-center justify-center">
                   <button
                     type="button"
+                    data-card-open="true"
                     onClick={() => {
                       setDetailSize(effectiveSize);
                       setDetailProduct(p);
@@ -1116,11 +1540,38 @@ export const ProductsPage: React.FC = () => {
                   >
                     <ProductImage src={displayImage} alt={p.name} className="w-auto h-auto max-h-full max-w-full object-contain" />
                   </button>
+                  {/* Multi-select checkbox (visible only in Selection Mode) */}
+                  {selectedIds.length > 0 && (
+                    <button
+                      type="button"
+                      onTouchStart={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleProductSelection(p.id);
+                      }}
+                      aria-label={
+                        isCardChecked
+                          ? t(`Désélectionner ${p.name}`, `إلغاء تحديد ${p.name}`, `Deselect ${p.name}`)
+                          : t(`Sélectionner ${p.name}`, `تحديد ${p.name}`, `Select ${p.name}`)
+                      }
+                      aria-pressed={isCardChecked}
+                      title={isCardChecked ? t('Désélectionner', 'إلغاء التحديد', 'Deselect') : t('Sélectionner', 'تحديد', 'Select')}
+                      className={`absolute top-2.5 left-2.5 z-10 w-7 h-7 rounded-lg border-2 flex items-center justify-center transition-all cursor-pointer ${
+                        isCardChecked
+                          ? 'bg-[#FF7A00] border-[#FF7A00] text-white shadow-md scale-105'
+                          : 'bg-white/95 border-[#CBD5E1] text-transparent hover:border-[#FF7A00] hover:text-[#FF7A00]/50 shadow-xs'
+                      }`}
+                    >
+                      <Check className="w-4 h-4 stroke-[3]" />
+                    </button>
+                  )}
                   {cardPromo ? (
                     <>
                       <span
                         title={cardPromo.offer.title}
-                        className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-[#FF7A00] text-white text-[11px] font-black shadow-xs inline-flex items-center gap-1 pointer-events-none"
+                        className={`absolute top-3 px-2 py-1 rounded-full bg-[#FF7A00] text-white text-[10px] font-black shadow-xs inline-flex items-center gap-1 pointer-events-none transition-all ${
+                          selectedIds.length > 0 ? 'left-11' : 'left-3'
+                        }`}
                         dir="ltr"
                       >
                         <Tag className="w-3 h-3 shrink-0" />
@@ -1131,7 +1582,7 @@ export const ProductsPage: React.FC = () => {
                       </span>
                     </>
                   ) : (
-                    <span className="absolute top-3 start-3 px-2.5 py-1 rounded-full bg-[#0F2A4A]/[0.08] text-[#0F2A4A] text-[11px] font-bold uppercase max-w-[55%] truncate pointer-events-none">
+                    <span className="absolute top-3 left-11 px-2 py-1 rounded-full bg-[#0F2A4A]/[0.08] text-[#0F2A4A] text-[10px] font-bold uppercase max-w-[46%] truncate pointer-events-none">
                       {p.category}
                     </span>
                   )}
@@ -1737,11 +2188,15 @@ export const ProductsPage: React.FC = () => {
         open={Boolean(confirmDeleteProd)}
         variant="danger"
         zIndexClass="z-[135]"
-        title="Supprimer le produit ?"
-        message={`Es-tu sûr de vouloir supprimer le produit ${confirmDeleteProd?.name || ''} ?`}
-        details={confirmDeleteProd ? `Marque : ${confirmDeleteProd.brand || 'MOTORXIA'} · Catégorie : ${confirmDeleteProd.category} · SKU : ${confirmDeleteProd.sku}` : undefined}
-        cancelLabel="Annuler"
-        confirmLabel="Oui, Supprimer"
+        title={t('Déplacer vers la Corbeille ?', 'واش متأكد بغيتي تمسح؟', 'Move to Trash?')}
+        message={t(
+          `"${confirmDeleteProd?.name || ''}" sera déplacé vers la Corbeille (pas supprimé définitivement).`,
+          `"${confirmDeleteProd?.name || ''}" غادي يمشي لـ Corbeille، ماشي مسح نهائي.`,
+          `"${confirmDeleteProd?.name || ''}" will be moved to Trash (not permanently deleted).`
+        )}
+        details={confirmDeleteProd ? `Marque : ${confirmDeleteProd.brand || 'MOTORXIA'} · Catégorie : ${confirmDeleteProd.category} · SKU : ${confirmDeleteProd.sku} · Restaurable dans Paramètres > Corbeille` : undefined}
+        cancelLabel={t('Non, garder', 'لا، خليّه', 'No, keep it')}
+        confirmLabel={t('Oui, déplacer vers Corbeille', 'اه، مسحو', 'Yes, move to Trash')}
         onCancel={() => setConfirmDeleteProd(null)}
         onConfirm={() => {
           if (confirmDeleteProd) {
@@ -2061,6 +2516,251 @@ export const ProductsPage: React.FC = () => {
           </PrintLayout>
         );
       })()}
+
+      {/* Floating Multi-Select Action Bar */}
+      {selectedProducts.length > 0 && (
+        <div
+          id="barSelection"
+          role="region"
+          aria-label={t('Actions groupées produits', 'إجراءات المنتجات المحددة', 'Bulk product actions')}
+          className="fixed bottom-20 lg:bottom-5 left-1/2 -translate-x-1/2 bg-[#0F2A4A] text-white px-4 py-3 rounded-2xl shadow-2xl border border-white/15 z-[60] w-[95%] max-w-[780px]"
+        >
+          <div className="flex items-center justify-between flex-wrap gap-2.5">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="px-2.5 py-1 rounded-full bg-[#FF7A00] text-white text-xs font-black tabular-nums shrink-0">
+                {selectedProducts.length}
+              </span>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="font-black text-sm leading-tight">
+                    {selectedProducts.length}{' '}
+                    {selectedProducts.length > 1
+                      ? t('sélectionnés', 'محدد', 'selected')
+                      : t('sélectionné', 'محدد', 'selected')}
+                  </span>
+                  <span className="text-[11px] text-white/70 hidden sm:inline whitespace-nowrap">
+                    {t('PC: Ctrl + Clic · Échap', 'الحاسوب: Ctrl + ضغطة · Échap', 'PC: Ctrl + Click · Esc')}
+                  </span>
+                  <span className="text-[11px] text-white/70 sm:hidden whitespace-nowrap">
+                    {t('Téléphone: Long Press', 'الهاتف: ضغطة مطولة', 'Phone: Long Press')}
+                  </span>
+                </div>
+                <div className="text-[11px] text-white/70 truncate max-w-[180px] sm:max-w-[260px]">
+                  {selectedProducts.slice(0, 2).map((p) => p.name).join(', ')}
+                  {selectedProducts.length > 2 ? ` +${selectedProducts.length - 2}` : ''}
+                </div>
+              </div>
+            </div>
+            <div className="flex gap-1.5 flex-wrap items-center">
+              {canCreateSale && (
+                <button
+                  type="button"
+                  onClick={handleBulkSell}
+                  className="bg-[#FF7A00] hover:bg-[#E56D00] text-white px-3 py-2 rounded-full text-xs font-black inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <ShoppingCart className="w-3.5 h-3.5" />
+                  <span>{t('Vendre', 'بيع', 'Sell')}</span>
+                </button>
+              )}
+              {canEditProduct && canEditPrices && (
+                <button
+                  type="button"
+                  onClick={openBulkEditPrice}
+                  className="bg-white hover:bg-slate-100 text-[#0F2A4A] px-3 py-2 rounded-full text-xs font-black inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  <span>{t('Modifier', 'تعديل', 'Edit')}</span>
+                </button>
+              )}
+              {canCreateProduct && (
+                <button
+                  type="button"
+                  onClick={handleBulkDuplicate}
+                  className="bg-blue-500 hover:bg-blue-600 text-white px-3 py-2 rounded-full text-xs font-black inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>{t('Dupliquer', 'نسخ', 'Duplicate')}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleBulkExportCsv}
+                className="bg-emerald-500 hover:bg-emerald-600 text-white px-3 py-2 rounded-full text-xs font-black inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>{t('Exporter', 'تصدير', 'Export')}</span>
+              </button>
+              {canDeleteProduct && (
+                <button
+                  type="button"
+                  onClick={() => setBulkDeleteOpen(true)}
+                  className="bg-red-500 hover:bg-red-600 text-white px-3 py-2 rounded-full text-xs font-black inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>{t('Supprimer la sélection', 'حذف المحدد', 'Delete selection')}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={clearSelection}
+                className="bg-white/15 hover:bg-white/25 text-white px-3 py-2 rounded-full text-xs font-black inline-flex items-center gap-1 transition-colors cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>{t('Annuler', 'إلغاء', 'Cancel')}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Bulk Edit Price Modal */}
+      {bulkEditOpen && (
+        <ModalPortal
+          onClose={() => setBulkEditOpen(false)}
+          ariaLabel={t('Modifier le prix en lot', 'تعديل السعر للمجموعة', 'Bulk edit price')}
+          overlayClassName="bg-[#0F2A4A]/50 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <form
+            onSubmit={handleBulkPriceSave}
+            onClick={(e) => e.stopPropagation()}
+            className="mx-card w-full max-w-md overflow-hidden shadow-2xl"
+          >
+            <div className="px-5 py-4 bg-white dark:bg-[#163063] border-b border-[#E8ECF1] flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Edit3 className="w-5 h-5 text-[#FF7A00] shrink-0" />
+                <h3 className="text-[15px] font-bold text-[#0F2A4A] dark:text-white truncate">
+                  {t('Modifier le prix de vente', 'تعديل سعر البيع', 'Edit sale price')} ({selectedProducts.length})
+                </h3>
+              </div>
+              <ModalCloseButton
+                onClick={() => setBulkEditOpen(false)}
+                label={t('Fermer', 'إغلاق', 'Close')}
+              />
+            </div>
+            <div className="p-5 space-y-4">
+              <div className="text-xs text-[#64748B] bg-[#F8FAFD] border border-[#E8ECF1] rounded-xl p-3 max-h-28 overflow-y-auto space-y-1">
+                {selectedProducts.map((p) => (
+                  <div key={p.id} className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-[#0F2A4A] truncate">{p.name}</span>
+                    <span className="tabular-nums text-[#64748B] shrink-0">{formatMAD(p.salePrice)}</span>
+                  </div>
+                ))}
+              </div>
+              <label className="block space-y-1.5">
+                <span className="text-xs font-bold text-[#0F2A4A] dark:text-white">
+                  {t('Nouveau prix de vente (DH)', 'سعر البيع الجديد (درهم)', 'New sale price (MAD)')}
+                </span>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  required
+                  autoFocus
+                  value={bulkPriceInput}
+                  onChange={(e) => setBulkPriceInput(e.target.value)}
+                  placeholder="Ex: 185"
+                  className="mx-input w-full px-3.5 py-2.5 text-sm font-bold tabular-nums"
+                />
+              </label>
+              <label className="flex items-center gap-2 text-xs text-[#475569] cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={bulkApplyAllVariants}
+                  onChange={(e) => setBulkApplyAllVariants(e.target.checked)}
+                  className="w-4 h-4 rounded accent-[#FF7A00]"
+                />
+                <span>
+                  {t(
+                    'Appliquer aussi à toutes les tailles (variantes) des produits sélectionnés',
+                    'تطبيق أيضًا على جميع الأحجام للمنتجات المحددة',
+                    'Also apply to all sizes (variants) of selected products'
+                  )}
+                </span>
+              </label>
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setBulkEditOpen(false)}
+                  className="mx-btn-outline px-4 py-2 text-xs font-bold cursor-pointer"
+                >
+                  {t('Annuler', 'إلغاء', 'Cancel')}
+                </button>
+                <button
+                  type="submit"
+                  className="mx-btn-primary px-5 py-2 text-xs font-bold cursor-pointer"
+                >
+                  {t('Appliquer le prix', 'تطبيق السعر', 'Apply price')}
+                </button>
+              </div>
+            </div>
+          </form>
+        </ModalPortal>
+      )}
+
+      {/* Bulk Delete Confirmation Modal (Moves to Corbeille) */}
+      {bulkDeleteOpen && (
+        <ModalPortal
+          onClose={() => setBulkDeleteOpen(false)}
+          ariaLabel={t('Confirmer la suppression vers la Corbeille', 'تأكيد النقل إلى سلة المحذوفات', 'Confirm move to Trash')}
+          zIndexClass="z-[140]"
+          overlayClassName="bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="mx-card bg-white w-full max-w-[430px] rounded-3xl p-5 text-center shadow-2xl border border-[#E2EAF4]"
+          >
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-red-50 border border-red-200 flex items-center justify-center">
+              <Trash2 className="w-7 h-7 text-red-600" />
+            </div>
+            <h3 className="font-black text-lg text-[#0F2A4A] mt-3">
+              {t('Êtes-vous sûr de vouloir supprimer ?', 'واش متأكد بغيتي تمسح؟', 'Are you sure you want to delete?')}
+            </h3>
+            <p className="text-sm text-[#64748B] mt-1">
+              {t(
+                `${selectedProducts.length} produit(s) vont aller dans la Corbeille, pas de suppression définitive.`,
+                `غادي يمشيو ${selectedProducts.length} منتوج لـ Corbeille، ماشي مسح نهائي`,
+                `${selectedProducts.length} product(s) will move to Trash, not permanently deleted.`
+              )}
+            </p>
+            <div className="bg-orange-50 border border-orange-200 rounded-2xl p-3 text-sm text-start mt-3">
+              <b className="text-[#9A3412] text-xs">
+                {t('Produits concernés :', 'غادي يتمسحو:', 'Will be moved to Trash:')}
+              </b>
+              <div className="mt-1.5 text-[#334155] text-xs max-h-36 overflow-y-auto space-y-1">
+                {selectedProducts.map((p) => (
+                  <div key={p.id} className="flex items-center justify-between gap-2">
+                    <span className="truncate font-semibold">• {p.name}</span>
+                    <span className="text-[11px] text-[#64748B] tabular-nums shrink-0">{p.id}</span>
+                  </div>
+                ))}
+              </div>
+              <p className="text-[11px] text-[#9A3412]/80 mt-2.5 font-medium">
+                {t(
+                  'Astuce : vous pouvez les restaurer plus tard depuis Paramètres > Corbeille.',
+                  'تقدر ترجعهم من بعد من الإعدادات > Corbeille',
+                  'Tip: you can restore them later from Settings > Trash.'
+                )}
+              </p>
+            </div>
+            <div className="flex gap-2 mt-4">
+              <button
+                type="button"
+                onClick={() => setBulkDeleteOpen(false)}
+                className="flex-1 bg-[#F1F5F9] hover:bg-[#E2E8F0] text-[#0F2A4A] py-3 rounded-xl font-bold text-sm transition-colors cursor-pointer"
+              >
+                {t('Non, les garder', 'لا، خليهم', 'No, keep them')}
+              </button>
+              <button
+                type="button"
+                onClick={handleBulkDeleteConfirm}
+                className="flex-1 bg-red-600 hover:bg-red-700 text-white py-3 rounded-xl font-black text-sm transition-colors cursor-pointer"
+              >
+                {t('Oui, supprimer', 'اه، مسحهم', 'Yes, delete')}
+              </button>
+            </div>
+          </div>
+        </ModalPortal>
+      )}
     </div>
   );
 };
@@ -2082,6 +2782,84 @@ export const SalesPage: React.FC = () => {
     [state.sales, isCommercialScopedSales, currentUser?.id]
   );
   const [cart, setCart] = useState<SaleItem[]>([]);
+  const [selectedSaleIds, setSelectedSaleIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    setSelectedSaleIds((prev) => {
+      if (prev.length === 0) return prev;
+      const valid = new Set(state.sales.map((s) => s.id));
+      const next = prev.filter((id) => valid.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [state.sales]);
+
+  const toggleSaleSelection = (id: string) => {
+    setSelectedSaleIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  const selectedSaleObjs = useMemo(
+    () => visibleSales.filter((s) => selectedSaleIds.includes(s.id)),
+    [visibleSales, selectedSaleIds]
+  );
+
+  const handleBulkDeleteSales = () => {
+    if (!canDeleteSale || selectedSaleObjs.length === 0) return;
+    const ids = new Set(selectedSaleIds);
+    triggerBackup('Cloud Auto', 'Avant modification');
+    moveItemsToGlobalTrash(
+      selectedSaleObjs.map((s) => ({
+        id: s.id,
+        nom: `${formatDocNumberDisplay('Facture', s.invoiceNumber, s.date)} — ${s.clientName}`,
+        type: 'Vente',
+        page: 'Ventes / Factures',
+        data: s,
+      })),
+      currentUser?.name || 'Utilisateur'
+    );
+    setState((prev) => ({
+      ...prev,
+      sales: prev.sales.filter((s) => !ids.has(s.id)),
+    }));
+    logTaskActivity(
+      'Suppression Ventes (Corbeille)',
+      `${currentUser?.name || 'Utilisateur'} a déplacé ${selectedSaleObjs.length} vente(s) vers la Corbeille`
+    );
+    setSelectedSaleIds([]);
+    showToast(
+      t(
+        `✅ ${selectedSaleObjs.length} vente(s) déplacée(s) vers la Corbeille`,
+        `✅ تمسحو ${selectedSaleObjs.length} فاتورة و مشاو لـ Corbeille`,
+        `✅ ${selectedSaleObjs.length} sale(s) moved to Trash`
+      ),
+      'info'
+    );
+  };
+
+  const handleBulkExportSales = () => {
+    if (selectedSaleObjs.length === 0) return;
+    exportRowsToCsv(
+      'ventes-factures-belhaj-sud',
+      ['ID', 'Facture', 'Date', 'Client', 'Paiement', 'Total (DH)'],
+      selectedSaleObjs.map((s) => [
+        s.id,
+        formatDocNumberDisplay('Facture', s.invoiceNumber, s.date),
+        s.date,
+        s.clientName,
+        normalizePaymentDisplay(s.payment),
+        s.total,
+      ])
+    );
+    showToast(
+      t(
+        `📤 ${selectedSaleObjs.length} vente(s) exportée(s) en CSV`,
+        `📤 تم تصدير ${selectedSaleObjs.length} فاتورة فـ Excel/CSV`,
+        `📤 ${selectedSaleObjs.length} sale(s) exported to CSV`
+      ),
+      'success'
+    );
+  };
   const [clientId, setClientId] = useState<string>(state.clients[0]?.id || '');
   const [payment, setPayment] = useState<PaymentMethod>('Espèces');
   const [paymentRef, setPaymentRef] = useState('');
@@ -2368,6 +3146,108 @@ export const SalesPage: React.FC = () => {
       ];
     });
   };
+
+  // Pre-fill cart when navigated from Products multi-select bar ("Vendre")
+  useEffect(() => {
+    let raw: string | null = null;
+    try {
+      raw = sessionStorage.getItem('mx_sales_prefill_ids');
+    } catch {
+      return;
+    }
+    if (!raw || state.products.length === 0) return;
+    try {
+      sessionStorage.removeItem('mx_sales_prefill_ids');
+    } catch {
+      // ignore
+    }
+    let itemsToAdd: Array<{ id: string; size?: string }> = [];
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) itemsToAdd = parsed;
+    } catch {
+      return;
+    }
+    if (itemsToAdd.length === 0) return;
+
+    const newSaleItems: SaleItem[] = [];
+    let skippedOutOfStock = 0;
+
+    for (const req of itemsToAdd) {
+      const prod = state.products.find((p) => p.id === req.id);
+      if (!prod) continue;
+      const sv = getSaleVariants(prod);
+      const preferredVariant =
+        sv.length > 0
+          ? sv.find((v) => req.size && normSize(v.size) === normSize(req.size)) ||
+            sv.find((v) => Math.max(0, parseNumericValue(v.stock)) > 0) ||
+            sv[0]
+          : undefined;
+      const targetSize = preferredVariant?.size || prod.size;
+      const availStock = preferredVariant
+        ? Math.max(0, parseNumericValue(preferredVariant.stock))
+        : Math.max(0, (prod.stockShop || 0) + (prod.stockWarehouse || 0));
+      if (availStock <= 0) {
+        skippedOutOfStock += 1;
+        continue;
+      }
+      const rawVarPrice = preferredVariant ? parseNumericValue(preferredVariant.price) : 0;
+      const parentFallback =
+        !preferredVariant || normSize(preferredVariant.size) === normSize(prod.size)
+          ? parseNumericValue(prod.salePrice)
+          : 0;
+      const unitSalePrice = Math.max(0, rawVarPrice > 0 ? rawVarPrice : parentFallback);
+      const unitPurchasePrice = preferredVariant
+        ? Math.max(0, parseNumericValue(preferredVariant.purchasePrice ?? prod.purchasePrice))
+        : Math.max(0, parseNumericValue(prod.purchasePrice));
+      newSaleItems.push({
+        productId: prod.id,
+        name: prod.name,
+        size: targetSize as ProductSize,
+        qty: 1,
+        unitSalePrice,
+        unitPurchasePrice,
+      });
+    }
+
+    if (newSaleItems.length > 0) {
+      setPlafondBlock(null);
+      setCart((prev) => {
+        const next = [...prev];
+        for (const it of newSaleItems) {
+          const key = getCartKey(it.productId, it.size);
+          if (!next.some((x) => getCartKey(x.productId, x.size) === key)) {
+            next.push(it);
+          }
+        }
+        return next;
+      });
+      showToast(
+        skippedOutOfStock > 0
+          ? t(
+              `${newSaleItems.length} produit(s) ajouté(s) au panier (${skippedOutOfStock} en rupture ignoré(s))`,
+              `تمت إضافة ${newSaleItems.length} منتج للسلة (تم تجاهل ${skippedOutOfStock} بدون مخزون)`,
+              `${newSaleItems.length} product(s) added to cart (${skippedOutOfStock} out of stock skipped)`
+            )
+          : t(
+              `${newSaleItems.length} produit(s) ajouté(s) au panier`,
+              `تمت إضافة ${newSaleItems.length} منتج للسلة`,
+              `${newSaleItems.length} product(s) added to cart`
+            ),
+        'success'
+      );
+    } else if (skippedOutOfStock > 0) {
+      showToast(
+        t(
+          'Les produits sélectionnés sont en rupture de stock',
+          'المنتجات المحددة غير متوفرة في المخزون',
+          'Selected products are out of stock'
+        ),
+        'error'
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.products]);
 
   const handleScanEnter = (e: React.FormEvent) => {
     e.preventDefault();
@@ -3015,11 +3895,27 @@ export const SalesPage: React.FC = () => {
         {/* Mobile Cards */}
         <div className="md:hidden space-y-3">
           {visibleSales.map((s) => (
-            <div key={s.id} className="rounded-2xl border border-[#E2EAF4] dark:border-white/10 bg-[#F8FAFD] dark:bg-white/5 p-3.5 space-y-2 text-xs">
+            <div
+              key={s.id}
+              {...getSelectionGestureProps({
+                onToggle: () => toggleSaleSelection(s.id),
+                hasSelection: selectedSaleIds.length > 0,
+              })}
+              className={`rounded-2xl border p-3.5 space-y-2 text-xs ${selectedSaleIds.includes(s.id) ? 'border-[#FF7A00] ring-2 ring-[#FF7A00]/30 bg-[#FFF4E8]/40' : 'border-[#E2EAF4] dark:border-white/10 bg-[#F8FAFD] dark:bg-white/5'}`}
+            >
               <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="font-bold text-[#0F2A4A] dark:text-white tabular-nums">{formatDocNumberDisplay('Facture', s.invoiceNumber, s.date)}</div>
-                  <div className="text-[#64748B] tabular-nums">{s.date}</div>
+                <div className="flex items-start gap-2 min-w-0">
+                  {selectedSaleIds.length > 0 && (
+                    <SelectCheckbox
+                      checked={selectedSaleIds.includes(s.id)}
+                      onToggle={() => toggleSaleSelection(s.id)}
+                      label={`Sélectionner ${s.invoiceNumber}`}
+                    />
+                  )}
+                  <div className="min-w-0">
+                    <div className="font-bold text-[#0F2A4A] dark:text-white tabular-nums">{formatDocNumberDisplay('Facture', s.invoiceNumber, s.date)}</div>
+                    <div className="text-[#64748B] tabular-nums">{s.date}</div>
+                  </div>
                 </div>
                 <div className="text-end shrink-0">
                   <div className="font-bold text-[#0F2A4A] dark:text-white tabular-nums">{formatMAD(s.total)}</div>
@@ -3110,6 +4006,18 @@ export const SalesPage: React.FC = () => {
           <table className="w-full text-start border-collapse text-xs">
             <thead>
               <tr className="border-b border-[#E2EAF4] text-[#777777]">
+                {selectedSaleIds.length > 0 && (
+                  <th className="py-2 pe-2 w-9 text-center">
+                    <SelectCheckbox
+                      checked={visibleSales.length > 0 && visibleSales.every((s) => selectedSaleIds.includes(s.id))}
+                      onToggle={() => {
+                        const allSel = visibleSales.length > 0 && visibleSales.every((s) => selectedSaleIds.includes(s.id));
+                        setSelectedSaleIds(allSel ? [] : visibleSales.map((s) => s.id));
+                      }}
+                      label={t('Tout sélectionner', 'تحديد الكل', 'Select all')}
+                    />
+                  </th>
+                )}
                 <th className="py-2 pe-2 text-start">{t('Facture', 'الفاتورة', 'Invoice')}</th>
                 <th className="py-2 px-2 text-start">{t('Date', 'التاريخ', 'Date')}</th>
                 <th className="py-2 px-2 text-start">{t('Client', 'العميل', 'Client')}</th>
@@ -3121,7 +4029,23 @@ export const SalesPage: React.FC = () => {
             </thead>
             <tbody>
               {visibleSales.map((s) => (
-                <tr key={s.id} className="border-b border-[#F2F6FC] last:border-0">
+                <tr
+                  key={s.id}
+                  {...getSelectionGestureProps({
+                    onToggle: () => toggleSaleSelection(s.id),
+                    hasSelection: selectedSaleIds.length > 0,
+                  })}
+                  className={`border-b border-[#F2F6FC] last:border-0 ${selectedSaleIds.includes(s.id) ? 'bg-[#FFF4E8]/70' : ''}`}
+                >
+                  {selectedSaleIds.length > 0 && (
+                    <td className="py-2.5 pe-2 text-center">
+                      <SelectCheckbox
+                        checked={selectedSaleIds.includes(s.id)}
+                        onToggle={() => toggleSaleSelection(s.id)}
+                        label={`Sélectionner ${s.invoiceNumber}`}
+                      />
+                    </td>
+                  )}
                   <td className="py-2.5 pe-2 font-semibold text-[#000000] tabular-nums">{formatDocNumberDisplay('Facture', s.invoiceNumber, s.date)}</td>
                   <td className="py-2.5 px-2 tabular-nums text-[#64748B]">{s.date}</td>
                   <td className="py-2.5 px-2">{s.clientName}</td>
@@ -3565,6 +4489,19 @@ export const SalesPage: React.FC = () => {
           if (confirmEditSale) executeEditSale(confirmEditSale);
           setConfirmEditSale(null);
         }}
+      />
+
+      <GlobalSelectionBar
+        items={selectedSaleObjs.map((s) => ({
+          id: s.id,
+          nom: `${formatDocNumberDisplay('Facture', s.invoiceNumber, s.date)} — ${s.clientName}`,
+        }))}
+        pageLabel="Ventes / Factures"
+        typeLabel="Vente"
+        canDelete={canDeleteSale}
+        onDeleteConfirm={handleBulkDeleteSales}
+        onExport={handleBulkExportSales}
+        onClear={() => setSelectedSaleIds([])}
       />
     </div>
   );
