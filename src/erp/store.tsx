@@ -463,7 +463,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (lastBackPressRef.current > 0 && now - lastBackPressRef.current <= EXIT_WINDOW_MS) {
         resetExitAttempt();
         allowExitRef.current = true;
-        if (nextState?.isSentinel) {
+        if (nextState?.isSentinel || !nextState?.__sbsNav) {
           window.history.back();
         }
         return;
@@ -479,9 +479,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       showToast(
         tr(
           languageRef.current,
-          'Appuyez à nouveau pour quitter',
-          'اضغط مرة أخرى للخروج',
-          'Press back again to exit'
+          'Cliquez à nouveau sur Retour pour quitter ↩️',
+          'كليكي على رجوع عاود باش تخرج ↩️',
+          'Press Back again to exit ↩️'
         ),
         'info',
         EXIT_WINDOW_MS
@@ -495,9 +495,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }, EXIT_WINDOW_MS);
     };
 
+    const handleBackspaceNav = (event: KeyboardEvent) => {
+      if (event.key !== 'Backspace' || event.ctrlKey || event.metaKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target) {
+        const tag = target.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) {
+          return;
+        }
+        if (target.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]')) {
+          return;
+        }
+      }
+      event.preventDefault();
+      window.history.back();
+    };
+
     window.addEventListener('popstate', handlePopState);
+    window.addEventListener('keydown', handleBackspaceNav);
     return () => {
       window.removeEventListener('popstate', handlePopState);
+      window.removeEventListener('keydown', handleBackspaceNav);
       if (exitTimerRef.current !== null) {
         window.clearTimeout(exitTimerRef.current);
         exitTimerRef.current = null;
