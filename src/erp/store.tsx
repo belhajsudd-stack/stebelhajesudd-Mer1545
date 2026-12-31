@@ -17,6 +17,12 @@ import { INITIAL_STATE } from './seedData';
 import { nowTimestamp } from './components/Brand';
 import { formatDocNumberDisplay } from './utils/docCounters';
 import {
+  S2_COMMANDES_KEY,
+  S2_SYNC_INTERVAL_MS,
+  buildIncomingOrderNotifications,
+  pullNewSite1Orders,
+} from './utils/site1OrdersSync';
+import {
   DEFAULT_TASK_PERMISSIONS,
   buildActorLabel,
   canRoleAccessPageWithTasks,
@@ -356,6 +362,52 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const t = (fr: string, ar: string, en?: string) => tr(language, fr, ar, en ?? fr);
+
+  // Auto-sync incoming Site 1 orders from localStorage['s2_commandes'] every 5s & across tabs
+  const languageForSyncRef = useRef<Language>(language);
+  languageForSyncRef.current = language;
+  const ordersForSyncRef = useRef(state.orders);
+  ordersForSyncRef.current = state.orders;
+  useEffect(() => {
+    const chargerCommandesS2 = () => {
+      const ts = nowTimestamp();
+      const added = pullNewSite1Orders(ordersForSyncRef.current, ts);
+      if (added.length === 0) return;
+
+      const incomingNotifs = buildIncomingOrderNotifications(added, ts);
+      const addedIds = new Set(added.map((o) => o.id));
+      const notifIds = new Set(incomingNotifs.map((n) => n.id));
+      setState((prev) => ({
+        ...prev,
+        orders: [...added, ...prev.orders.filter((o) => !addedIds.has(o.id))],
+        notifications: [...incomingNotifs, ...prev.notifications.filter((n) => !notifIds.has(n.id))],
+      }));
+      showToast(
+        tr(
+          languageForSyncRef.current,
+          `📥 ${added.length} nouvelle(s) commande(s) reçue(s) depuis Site 1`,
+          `📥 وصلات ${added.length} كوموند جديدة من الموقع 1`,
+          `📥 ${added.length} new order(s) received from Site 1`
+        ),
+        'success',
+        4000
+      );
+    };
+
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === S2_COMMANDES_KEY || e.key === null) {
+        chargerCommandesS2();
+      }
+    };
+
+    chargerCommandesS2();
+    const intervalId = window.setInterval(chargerCommandesS2, S2_SYNC_INTERVAL_MS);
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, [showToast]);
 
   // Global History API navigation + double-back-to-exit refs
   const activePageRef = useRef<PageId>(activePage);
